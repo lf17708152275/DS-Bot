@@ -139,9 +139,11 @@ UI 结构与安卓 RN 版一一对应：会话是栈底、团队列表在抽屉�
 
 ### 工具链说明
 
-鸿蒙官方 Command Line Tools 有 Linux 版，但下载中心需登录，CI 无法自动获取。workflow 用社区镜像
-`ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image`（第三方维护）。
-若该镜像不可用，可改为自托管 runner 预装一次工具链。
+鸿蒙官方 Command Line Tools 有 Linux 版，但下载中心需登录，CI 无法自动获取。workflow 用
+`ErBWs/setup-ohos@v2` 拉取 Linux 版 Command Line Tools **26.0.0.821（API 26）**，
+与工程的 `modelVersion: 26.0.0` 配套。注意工具链版本必须与工程 `modelVersion` 对齐：
+旧社区镜像 `harmony-next-pipeline-docker` 固定 API 12 工具链，只认 `modelVersion 6.0.2`，会报
+`00303028 Configuration Error`。若该 action 不可用，可改为自托管 runner 预装一次工具链。
 
 ---
 

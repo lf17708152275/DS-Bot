@@ -138,7 +138,33 @@ jobs:
           draft: false
           prerelease: false
           body: |
-            DS Bot 鸿蒙端（HarmonyOS NEXT / ArkTS）${{ github.ref_name }}
+            # DS Bot 鸿蒙端 ${{ github.ref_name }}
+
+            电脑端 [DS Bot](https://github.com/Fei-Craft/DS-Bot) 的**手机远程控制器**，
+            HarmonyOS NEXT / ArkTS 原生实现。扫码配对后经 Noise IK 端到端加密链路，
+            在手机上查看和指挥你的 Bot 团队。
+
+            ## 本项目与原项目
+
+            | | |
+            |---|---|
+            | 原项目 | Fei-Craft/DS-Bot（Apache-2.0） |
+            | 本项目 | 其 HarmonyOS 移植版（衍生作品），同样 Apache-2.0 |
+            | 移植基线 | `v0.4.7`（commit `75ad7f7`） |
+            | 本包版本 | `0.4.7` / `400799` |
+            | 包名 | `io.github.fei2411.dsbot` |
+
+            代码是**重写的，不是拷贝的**：原手机端是 React Native，本项目按同一套协议与 UI 规格用 ArkTS / ArkUI 实现。
+            协议与数据模型必须与电脑端一致，否则无法通信；正确性由 `ohosTest` 的密码学已知答案测试与对拍测试保证。
+            **非官方发布，与 DeepSeek 无隶属关系。**
+
+            ## 已实现
+
+            扫码 / 深链配对、Noise IK 加密链路与中转、团队与群聊、会话与附件、Markdown 渲染、
+            docx 预览、通知轮询与回补、设置与八个管理页、深浅色主题、生物识别闸门。
+
+            **已知限制**：尚未接入 Push Kit —— 当前是应用存活期内的轮询 + 本地通知，无离线推送；
+            `deviceTypes` 仅 `phone` / `tablet`。
 
             ## ⚠️ 这是未签名包，无法直接安装
 
@@ -164,7 +190,8 @@ jobs:
             | `*-signed.hap`（发布证书） | ❌ 只能上架应用市场 |
             | `*-signed.hap`（他人调试证书） | ❌ 绑的是别人设备 UDID |
 
-            ---
+            ## 验证
 
-            本项目是 [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的 HarmonyOS 移植版，
-            沿用其 Apache-2.0 许可，详见仓库 README 与 NOTICE。
+            CI 使用 `ErBWs/setup-ohos@v2`（Linux 版 Command Line Tools 26.0.0.821 = API 26）
+            编译，本 tag 对应构建已通过；`ohosTest` 40 个用例全绿。
+            迁移进度、差异决策与功能复刻清单见仓库 `docs/migration/`。
