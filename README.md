@@ -14,6 +14,7 @@
 
 | | |
 |---|---|
+| 本仓库 | <https://github.com/lf17708152275/DS-Bot> |
 | 原项目 | <https://github.com/Fei-Craft/DS-Bot> |
 | 原项目许可 | Apache License 2.0 |
 | 移植基线 | commit `75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104`（tag `v0.4.7`） |
@@ -128,7 +129,7 @@ UI 结构与安卓 RN 版一一对应：会话是栈底、团队列表在抽屉�
 
 ### 自行签名安装
 
-1. 从本仓库的 **Releases** 页下载 `*-unsigned.hap`
+1. 从 [Releases](https://github.com/lf17708152275/DS-Bot/releases) 下载 `*-unsigned.hap`
 2. 用 [hap-installer](https://github.com/amw1933/hap-installer) 打开，登录华为账号后自动注册设备、生成 Profile、重签并安装
 3. 或用 DevEco Studio 打开本工程，勾选自动签名后自行编译
 
