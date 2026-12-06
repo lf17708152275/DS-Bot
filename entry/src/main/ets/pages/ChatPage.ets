@@ -119,6 +119,9 @@ export struct ChatPageInternal {
   @Monitor('kind')
   onKindChange(): void {
     this.items = [];
+    // 立刻同步数据源，不等 `@Monitor('items')` 的异步回调 —— 否则 LazyForEach 会拿着
+    // 旧数据的 index 去渲染一帧，而 `this.items` 已经是空数组。
+    this.dataSource.setItems(this.items);
     this.syncActiveChat();
     this.loadInitial();
   }
@@ -126,6 +129,7 @@ export struct ChatPageInternal {
   @Monitor('chatId')
   onIdChange(): void {
     this.items = [];
+    this.dataSource.setItems(this.items);
     this.syncActiveChat();
     this.loadInitial();
   }
@@ -443,6 +447,13 @@ export struct ChatPageInternal {
     }
     const prev = this.items[index - 1];
     const curr = this.items[index];
+    // `LazyForEach` 的 index 来自数据源，而 `this.items` 在切会话时会被立刻换成新数组
+    // （`onIdChange` / `onKindChange` 里 `this.items = []`），两者之间存在一帧不同步窗口：
+    // 这一帧里按旧 index 取 `this.items[index]` 会越界拿到 undefined，直接读 `.time`
+    // 会抛 TypeError 把进程带崩（切到没有消息的新会话时必现）。这里必须先判空。
+    if (prev === undefined || curr === undefined) {
+      return false;
+    }
     if (prev.time === undefined || curr.time === undefined) {
       return false;
     }
