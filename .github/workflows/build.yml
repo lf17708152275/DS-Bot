@@ -38,22 +38,39 @@ jobs:
       - name: 安装依赖
         run: ohpm install --all
 
+      - name: 环境探针
+        # 编译若失败，先从这几行判断是工具链缺失还是工程问题
+        run: |
+          echo "--- hvigorw ---"; command -v hvigorw || echo "NOT FOUND"
+          echo "--- ohpm ---";    command -v ohpm    || echo "NOT FOUND"
+          echo "--- node ---";    node --version     || echo "NOT FOUND"
+          echo "--- java ---";    java -version 2>&1 | head -1 || echo "NOT FOUND"
+          echo "--- SDK 相关环境变量 ---"
+          env | grep -i "deveco\|hos_sdk\|ohos\|sdk" || echo "(无)"
+          echo "--- build-profile.json5 头部 ---"
+          head -20 build-profile.json5
+
       - name: 编译 HAP
         run: |
           hvigorw clean --no-daemon
-          hvigorw assembleHap --mode module -p product=default --no-daemon
+          hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
 
       - name: 定位产物
         id: hap
         run: |
-          HAP=$(find entry/build/default/outputs -name "*-unsigned.hap" | head -1)
+          echo "--- entry/build 下的全部 .hap ---"
+          find entry/build -name "*.hap" -exec ls -l {} \; || true
+          HAP=$(find entry/build -name "*-unsigned.hap" | head -1)
           if [ -z "$HAP" ]; then
-            echo "::error::未找到未签名 HAP，签名配置可能没去掉干净"
+            echo "::error::未找到未签名 HAP"
+            echo "--- 目录树（诊断用）---"
+            find entry/build -maxdepth 4 -type d | head -40 || true
             exit 1
           fi
-          echo "path=$HAP" >> "$GITHUB_OUTPUT"
-          echo "找到产物：$HAP"
-          ls -l "$HAP"
+          HAP_ABS=$(realpath "$HAP")
+          echo "path=$HAP_ABS" >> "$GITHUB_OUTPUT"
+          echo "找到产物：$HAP_ABS"
+          ls -l "$HAP_ABS"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
