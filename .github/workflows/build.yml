@@ -24,8 +24,11 @@ jobs:
       image: ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image:latest
 
     steps:
+      # 注意：GitHub 已于 2026-09-23 从托管 runner 移除 Node.js 20。
+      # checkout@v4 / upload-artifact@v4 都跑在 Node 20 上，在 container job 里
+      # 会被强制改用容器内的 Node，版本不匹配就 exit 255。必须用 Node 24 的版本。
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 去掉签名配置引用
         # 仓库的 build-profile.json5 里 products 引用了 signingConfig: default，
@@ -73,7 +76,7 @@ jobs:
           ls -l "$HAP_ABS"
 
       - name: 上传产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: dsbot-harmonyos-unsigned
           path: ${{ steps.hap.outputs.path }}
@@ -90,7 +93,7 @@ jobs:
 
     steps:
       - name: 下载产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsbot-harmonyos-unsigned
           path: ./dist
@@ -105,7 +108,7 @@ jobs:
           ls -l ./dist
 
       - name: 创建 Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: DS Bot 鸿蒙端 ${{ github.ref_name }}
           files: ./dist/${{ steps.rename.outputs.name }}
