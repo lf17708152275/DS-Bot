@@ -31,7 +31,9 @@ jobs:
         # 仓库的 build-profile.json5 里 products 引用了 signingConfig: default，
         # 但签名材料（.sign/）不入库。CI 上留着引用会直接失败，
         # 去掉后 hvigor 只 WARN「No signingConfig found」并产出未签名包。
-        run: sed -i '/"signingConfig": "default",/d' build-profile.json5
+        # 注意：sed 表达式里有 ": "，必须用块标量（|）包住，否则 YAML 会解析失败。
+        run: |
+          sed -i '/"signingConfig": "default",/d' build-profile.json5
 
       - name: 安装依赖
         run: ohpm install --all
