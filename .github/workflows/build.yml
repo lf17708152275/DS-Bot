@@ -1,0 +1,125 @@
+name: Build HAP
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一分支多次推送时，取消仍在跑的旧任务（打 tag 除外）
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: 编译未签名 HAP
+    runs-on: ubuntu-latest
+
+    # 鸿蒙工具链（hvigor / ohpm / SDK）来自社区镜像。
+    # 华为官方 Command Line Tools 虽有 Linux 版，但下载中心需登录，CI 无法自动获取。
+    container:
+      image: ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image:latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 去掉签名配置引用
+        # 仓库的 build-profile.json5 里 products 引用了 signingConfig: default，
+        # 但签名材料（.sign/）不入库。CI 上留着引用会直接失败，
+        # 去掉后 hvigor 只 WARN「No signingConfig found」并产出未签名包。
+        run: sed -i '/"signingConfig": "default",/d' build-profile.json5
+
+      - name: 安装依赖
+        run: ohpm install --all
+
+      - name: 编译 HAP
+        run: |
+          hvigorw clean --no-daemon
+          hvigorw assembleHap --mode module -p product=default --no-daemon
+
+      - name: 定位产物
+        id: hap
+        run: |
+          HAP=$(find entry/build/default/outputs -name "*-unsigned.hap" | head -1)
+          if [ -z "$HAP" ]; then
+            echo "::error::未找到未签名 HAP，签名配置可能没去掉干净"
+            exit 1
+          fi
+          echo "path=$HAP" >> "$GITHUB_OUTPUT"
+          echo "找到产物：$HAP"
+          ls -l "$HAP"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsbot-harmonyos-unsigned
+          path: ${{ steps.hap.outputs.path }}
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    name: 发布 Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: 下载产物
+        uses: actions/download-artifact@v4
+        with:
+          name: dsbot-harmonyos-unsigned
+          path: ./dist
+
+      - name: 重命名
+        id: rename
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          SRC=$(find ./dist -name "*.hap" | head -1)
+          mv "$SRC" "./dist/dsbot-harmonyos-${TAG}-unsigned.hap"
+          echo "name=dsbot-harmonyos-${TAG}-unsigned.hap" >> "$GITHUB_OUTPUT"
+          ls -l ./dist
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: DS Bot 鸿蒙端 ${{ github.ref_name }}
+          files: ./dist/${{ steps.rename.outputs.name }}
+          draft: false
+          prerelease: false
+          body: |
+            DS Bot 鸿蒙端（HarmonyOS NEXT / ArkTS）${{ github.ref_name }}
+
+            ## ⚠️ 这是未签名包，无法直接安装
+
+            鸿蒙的信任模型要求：hdc 侧载只认「调试证书 + 调试 Profile」，
+            而调试 Profile **绑定包名和设备 UDID**，须登录华为账号生成。
+            因此 CI 无法产出人人可装的包 —— 这不是本项目的取舍，是系统限制。
+
+            ### 安装方式
+
+            1. 下载 `dsbot-harmonyos-${{ github.ref_name }}-unsigned.hap`
+            2. 用 [hap-installer](https://github.com/amw1933/hap-installer) 打开，
+               登录华为账号后自动注册设备、生成 Profile、重签并安装
+            3. 或用 DevEco Studio 打开本工程，`File → Project Structure → Signing Configs`
+               勾选自动签名后自行编译
+
+            签名环节请关闭系统代理 —— 华为签名服务器拦截非中国大陆 IP。
+
+            ### 不要下错包
+
+            | 包名 | 能否 hdc 安装 |
+            |---|---|
+            | `*-unsigned.hap` | ✅ 需自行签名 |
+            | `*-signed.hap`（发布证书） | ❌ 只能上架应用市场 |
+            | `*-signed.hap`（他人调试证书） | ❌ 绑的是别人设备 UDID |
+
+            ---
+
+            本项目是 [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的 HarmonyOS 移植版，
+            沿用其 Apache-2.0 许可，详见仓库 README 与 NOTICE。

@@ -116,6 +116,34 @@ UI 结构与安卓 RN 版一一对应：会话是栈底、团队列表在抽屉�
 
 ---
 
+## CI 与侧载
+
+`.github/workflows/build.yml` 在每次推送 `main`、PR 和打 `v*` tag 时编译 HAP；打 tag 时自动发 Release。
+
+**产出的未签名包无法直接安装** —— 这是鸿蒙的信任模型决定的，不是本项目的取舍：
+
+- hdc 侧载只认「调试证书 + 调试 Profile」
+- 调试 Profile **绑定包名和设备 UDID**，须登录华为账号在 AGC 生成
+- 因此 CI 无法为任意设备预生成 Profile；发布证书签的包只能上架应用市场，hdc 同样被拒
+
+### 自行签名安装
+
+1. 从本仓库的 **Releases** 页下载 `*-unsigned.hap`
+2. 用 [hap-installer](https://github.com/amw1933/hap-installer) 打开，登录华为账号后自动注册设备、生成 Profile、重签并安装
+3. 或用 DevEco Studio 打开本工程，勾选自动签名后自行编译
+
+签名环节请**关闭系统代理** —— 华为签名服务器拦截非中国大陆 IP。
+
+> ⚠️ 别下错包：`-signed.hap` 若是发布证书则只能上架；若是他人调试证书则绑的是别人设备 UDID，hdc 必拒（`9568322 not trusted app source`）。侧载只认 `unsigned`。
+
+### 工具链说明
+
+鸿蒙官方 Command Line Tools 有 Linux 版，但下载中心需登录，CI 无法自动获取。workflow 用社区镜像
+`ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image`（第三方维护）。
+若该镜像不可用，可改为自托管 runner 预装一次工具链。
+
+---
+
 ## 许可
 
 [Apache License 2.0](LICENSE)。按"原样"提供，不附带任何担保。
