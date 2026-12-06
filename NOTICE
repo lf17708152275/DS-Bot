@@ -1,0 +1,46 @@
+DS Bot (HarmonyOS NEXT / ArkTS)
+Copyright 2026 Fei2411 and the DS Bot contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+==============================================================================
+Relationship to the upstream project
+==============================================================================
+
+This repository is a HarmonyOS NEXT port of DS Bot:
+
+  Upstream project : https://github.com/Fei-Craft/DS-Bot
+  Upstream license : Apache License, Version 2.0
+  Upstream baseline: commit 75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104 (tag v0.4.7)
+
+This port is a derivative work distributed under the same Apache License 2.0.
+It re-implements the upstream Android (React Native) mobile client in ArkTS /
+ArkUI. No upstream source files are copied verbatim; the UI, the Noise IK
+link protocol, the RPC surface and the data models are re-written against the
+HarmonyOS SDK, following the upstream implementation as the specification.
+
+The application icon (AppScope/resources/base/media/{background,foreground}.png)
+is derived from the upstream project's brand assets
+(mobile/assets/android-icon-{background,foreground}.png), Copyright 2026
+Fei2411 and the DS Bot contributors, Apache License 2.0.
+
+==============================================================================
+Third-party code in this repository
+==============================================================================
+
+None. This port has no third-party runtime dependencies; it only uses the
+HarmonyOS SDK and the system kits (@kit.*) shipped with it.
+
+Test-only dependencies (Apache License 2.0, OpenHarmony):
+  - @ohos/hypium — https://gitee.com/openharmony/testfwk_arkxtest
+  - @ohos/hamock — https://gitee.com/openharmony/testfwk_arkxtest
+
+==============================================================================
+Trademarks
+==============================================================================
+
+"DeepSeek", "DeepSeek Harness" and "DSH" are trademarks of their respective
+owners. DS Bot is an independent community project and is NOT an official
+DeepSeek product; it is not affiliated with, endorsed by, or sponsored by
+DeepSeek. These names are used here only to describe what this client
+connects to.

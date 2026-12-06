@@ -1,0 +1,139 @@
+{
+  "routerMap": [
+    {
+      "name": "Pair",
+      "pageSourceFile": "src/main/ets/pages/PairPage.ets",
+      "buildFunction": "PairBuilder"
+    },
+    {
+      "name": "Computers",
+      "pageSourceFile": "src/main/ets/pages/ComputersPage.ets",
+      "buildFunction": "ComputersBuilder"
+    },
+    {
+      "name": "Chat",
+      "pageSourceFile": "src/main/ets/pages/ChatPage.ets",
+      "buildFunction": "ChatBuilder"
+    },
+    {
+      "name": "Settings",
+      "pageSourceFile": "src/main/ets/pages/settings/SettingsHomePage.ets",
+      "buildFunction": "SettingsBuilder"
+    },
+    {
+      "name": "Needs",
+      "pageSourceFile": "src/main/ets/pages/NeedsYouPage.ets",
+      "buildFunction": "NeedsBuilder"
+    },
+    {
+      "name": "Side",
+      "pageSourceFile": "src/main/ets/pages/SidePage.ets",
+      "buildFunction": "SideBuilder"
+    },
+    {
+      "name": "TeamUsage",
+      "pageSourceFile": "src/main/ets/pages/TeamUsagePage.ets",
+      "buildFunction": "TeamUsageBuilder"
+    },
+    {
+      "name": "BotDetails",
+      "pageSourceFile": "src/main/ets/pages/mgmt/BotDetailsPage.ets",
+      "buildFunction": "BotDetailsBuilder"
+    },
+    {
+      "name": "BotEdit",
+      "pageSourceFile": "src/main/ets/pages/mgmt/BotEditPage.ets",
+      "buildFunction": "BotEditBuilder"
+    },
+    {
+      "name": "BotNew",
+      "pageSourceFile": "src/main/ets/pages/mgmt/BotNewPage.ets",
+      "buildFunction": "BotNewBuilder"
+    },
+    {
+      "name": "GroupDetails",
+      "pageSourceFile": "src/main/ets/pages/mgmt/GroupDetailsPage.ets",
+      "buildFunction": "GroupDetailsBuilder"
+    },
+    {
+      "name": "GroupSettings",
+      "pageSourceFile": "src/main/ets/pages/mgmt/GroupSettingsPage.ets",
+      "buildFunction": "GroupSettingsBuilder"
+    },
+    {
+      "name": "GroupNew",
+      "pageSourceFile": "src/main/ets/pages/mgmt/GroupNewPage.ets",
+      "buildFunction": "GroupNewBuilder"
+    },
+    {
+      "name": "Memory",
+      "pageSourceFile": "src/main/ets/pages/mgmt/MemoryPage.ets",
+      "buildFunction": "MemoryBuilder"
+    },
+    {
+      "name": "Schedules",
+      "pageSourceFile": "src/main/ets/pages/mgmt/SchedulesPage.ets",
+      "buildFunction": "SchedulesBuilder"
+    },
+    {
+      "name": "Folder",
+      "pageSourceFile": "src/main/ets/pages/mgmt/FolderPage.ets",
+      "buildFunction": "FolderBuilder"
+    },
+    {
+      "name": "BotUsage",
+      "pageSourceFile": "src/main/ets/pages/mgmt/BotUsagePage.ets",
+      "buildFunction": "BotUsageBuilder"
+    },
+    {
+      "name": "Secrets",
+      "pageSourceFile": "src/main/ets/pages/mgmt/SecretsPage.ets",
+      "buildFunction": "SecretsBuilder"
+    },
+    {
+      "name": "BotBrowser",
+      "pageSourceFile": "src/main/ets/pages/mgmt/BotBrowserPage.ets",
+      "buildFunction": "BotBrowserBuilder"
+    },
+    {
+      "name": "SetProviders",
+      "pageSourceFile": "src/main/ets/pages/settings/ProvidersPage.ets",
+      "buildFunction": "SetProvidersBuilder"
+    },
+    {
+      "name": "SetConnectors",
+      "pageSourceFile": "src/main/ets/pages/settings/ConnectorsPage.ets",
+      "buildFunction": "SetConnectorsBuilder"
+    },
+    {
+      "name": "SetCapabilities",
+      "pageSourceFile": "src/main/ets/pages/settings/CapabilitiesPage.ets",
+      "buildFunction": "SetCapabilitiesBuilder"
+    },
+    {
+      "name": "SetLocation",
+      "pageSourceFile": "src/main/ets/pages/settings/LocationPage.ets",
+      "buildFunction": "SetLocationBuilder"
+    },
+    {
+      "name": "SetUpdates",
+      "pageSourceFile": "src/main/ets/pages/settings/UpdatesPage.ets",
+      "buildFunction": "SetUpdatesBuilder"
+    },
+    {
+      "name": "SetAbout",
+      "pageSourceFile": "src/main/ets/pages/settings/AboutPage.ets",
+      "buildFunction": "SetAboutBuilder"
+    },
+    {
+      "name": "SetNotices",
+      "pageSourceFile": "src/main/ets/pages/NoticeSettingsPage.ets",
+      "buildFunction": "SetNoticesBuilder"
+    },
+    {
+      "name": "SetAppUpdate",
+      "pageSourceFile": "src/main/ets/pages/AppUpdatePage.ets",
+      "buildFunction": "SetAppUpdateBuilder"
+    }
+  ]
+}

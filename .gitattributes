@@ -1,0 +1,15 @@
+# 只声明二进制资源，避免 Git 对图片做行尾/文本转换。
+# 文本文件不做 eol 强制：工程在 Windows 上开发，混合行尾是既有状态，
+# 强行归一化会改动大量文件并可能与构建产物不一致。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.p12 binary
+*.cer binary
+*.p7b binary
+*.keystore binary
+*.jks binary
+*.hap binary
+*.app binary

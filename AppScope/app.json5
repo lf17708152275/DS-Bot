@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "io.github.fei2411.dsbot",
+    "vendor": "DS Bot",
+    "versionCode": 400799,
+    "versionName": "0.4.7",
+    "buildVersion": "0.4.7",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

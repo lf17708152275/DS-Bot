@@ -1,0 +1,164 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "DS Bot remote controller"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "DS Bot"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DS Bot"
+    },
+    {
+      "name": "camera_reason",
+      "value": "Used to scan the pairing QR code shown by DS Bot on your computer."
+    },
+    {
+      "name": "biometric_reason",
+      "value": "用于在写入密钥、删除记忆或计划任务前做一次本地身份确认。"
+    },
+    {
+      "name": "app_name",
+      "value": "DS Bot"
+    },
+    {
+      "name": "pair_unsupported",
+      "value": "此设备不支持密钥协商，无法建立加密连接。"
+    },
+    {
+      "name": "status_update_required",
+      "value": "请更新电脑上的 DS Bot 后使用本手机。"
+    },
+    {
+      "name": "error_rejected",
+      "value": "电脑未接受此手机，请在电脑上显示新的二维码并重新扫描。"
+    },
+    {
+      "name": "error_host_offline",
+      "value": "电脑未连接到服务器，请确认 DS Bot 已打开且手机访问已开启。"
+    },
+    {
+      "name": "error_server_unreachable",
+      "value": "无法连接服务器，请检查网络。"
+    },
+    {
+      "name": "error_offline",
+      "value": "尚未连接到电脑。"
+    },
+    {
+      "name": "error_generic",
+      "value": "出错了"
+    },
+    {
+      "name": "pair_start",
+      "value": "开始配对"
+    },
+    {
+      "name": "pair_paste",
+      "value": "粘贴"
+    },
+    {
+      "name": "pair_footnote_complete",
+      "value": "配对只交换公钥与中继地址 · 私钥不出本机 · 有效期 5 分钟 · 一次性"
+    },
+    {
+      "name": "pairing_progress",
+      "value": "正在配对…"
+    },
+    {
+      "name": "pair_scan_qr",
+      "value": "扫描二维码"
+    },
+    {
+      "name": "pair_scan_guide_step1",
+      "value": "在电脑上打开 DS Bot"
+    },
+    {
+      "name": "pair_scan_guide_step2",
+      "value": "Settings → Connect → Phone → Pair a phone → Show QR code"
+    },
+    {
+      "name": "pair_scan_guide_step3",
+      "value": "然后用本机「扫描二维码」扫它"
+    },
+    {
+      "name": "pair_manual_entry",
+      "value": "或粘贴/输入配对链接"
+    },
+    {
+      "name": "chat_empty",
+      "value": "还没有消息"
+    },
+    {
+      "name": "error_invalid_format",
+      "value": "这不是 DS Bot 配对码，请检查后重试。"
+    },
+    {
+      "name": "pair_ttl_desc",
+      "value": "有效期 5 分钟 · 一次性"
+    },
+    {
+      "name": "pair_ready",
+      "value": "已就绪"
+    },
+    {
+      "name": "pair_load_identity_failed",
+      "value": "无法加载身份信息"
+    },
+    {
+      "name": "pair_camera_unavailable",
+      "value": "相机不可用或权限被拒绝，请改用粘贴链接。"
+    },
+    {
+      "name": "pair_linked_ready",
+      "value": "链路就绪 · {name} 已加入设备列表"
+    },
+    {
+      "name": "pair_title",
+      "value": "配对"
+    },
+    {
+      "name": "pair_step_badge",
+      "value": "第 {n}/4 步"
+    },
+    {
+      "name": "pair_read_code",
+      "value": "已读取配对码 {name}"
+    },
+    {
+      "name": "pair_wait_scan",
+      "value": "等待扫描配对码"
+    },
+    {
+      "name": "pair_connected_host",
+      "value": "已连接 {host}"
+    },
+    {
+      "name": "pair_handshake_fp",
+      "value": "Noise-IK 密钥握手中 · 期望指纹 {fp}\n请确认两台设备显示的指纹一致"
+    },
+    {
+      "name": "chat_send_failed",
+      "value": "发送失败，点按重试"
+    },
+    {
+      "name": "pair_scan_qr_acc",
+      "value": "扫描二维码"
+    },
+    {
+      "name": "pair_paste_acc",
+      "value": "粘贴配对链接"
+    },
+    {
+      "name": "chat_say_something",
+      "value": "说点什么…"
+    },
+    {
+      "name": "pair_idle_badge",
+      "value": "待配对"
+    }
+  ]
+}

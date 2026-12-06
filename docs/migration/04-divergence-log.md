@@ -1,0 +1,678 @@
+# 04 · 差异台账（Divergence Log）
+
+> **摘要版见 `00-current-state.md §3`**（30 条一行一个）。
+> 从 `02-architecture.md §附录 A` 迁出（条目超 15 条，按 `§6.2` 规则独立成文）。
+> 表头与字段定义见 `02-architecture.md §6.2`，此处只记事实与决定。
+>
+> **读法**：`决策` 列写 `已定` 的条目，行为已按鸿蒙列落地；写 `待定` 的，说明当下**没有**对应能力，不要按 Android 行为预期它。
+> `状态` 列对应 `03-contract-map.md` 的同一单元，两表必须一致。
+
+| 编号 | 功能 | Android 行为 | 鸿蒙行为 | 原因类别 | 影响面 | 决策 | 日期 | 上游锚点 |
+|---|---|---|---|---|---|---|---|---|
+| D-001 | 应用自更新 | 应用内下载 APK → SHA256 双校验 → FileProvider 拉起安装器 | 只做「检查更新 + 跳分发渠道」，安装由系统承担（三方不能自装 HAP） | 平台限制 | `AppUpdatePage.ets`、设置主页更新行 | **已定**（用户 12-05） | 2026-12-05 | `rn:mobile/plugins/android-native/DsBotUpdaterModule.kt:install@1-440` `endpoint:update-check` |
+| D-002 | 离线推送 | UnifiedPush v2：用户自选分发器、自建服务器、端点注册/轮转 | **暂不实现 Push Kit**，走服务端轮询（`PollingTransport`）；无自选分发器生态 | 平台限制 + 产品决策 | `NoticeCenter.ets`、A 组全部 | **已定**（用户 12-05）；Push Kit 挂待办 | 2026-12-05 | `rn:mobile/plugins/android-native/DsBotUnifiedPushReceiver.kt@1-109` `endpoint:push-register` |
+| D-003 | 后台实时保活 | `remoteMessaging` 前台服务常驻，断线 4s 宽限，秒级推送 | **只做①**：退后台申请短时任务 + 4s 断链，回前台归还 + 重连。②延迟任务 / ③持续任务**放弃** | 平台限制 + 产品决策 | `BackgroundPolicy.ets`（199 行）、连接稳定性 | **已定**（用户 12-06，实测通过） | 2026-12-06 | `rn:mobile/plugins/android-native/DsBotBackgroundService.kt@70-133`、`rn:mobile/src/team/link.ts:BACKGROUND_DISCONNECT_MS@20` |
+| D-004 | 周期同步间隔 | JobScheduler 15min 精确 | **不做**。随 D-003 撤销 `WorkSchedulerExtensionAbility`，等 Push Kit | 产品决策 | 离线通知回补延迟 | **已定**（随 D-003 撤销） | 2026-12-06 | `rn:mobile/plugins/android-native/DsBotSyncJobService.kt@21-65` `endpoint:notices` |
+| D-005 | 电池优化豁免 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 一键跳转 | 无对等 API，改为文案引导到「设置-应用-耗电管理」 | 平台限制 | `NoticeSettingsPage.ets` hint | **已定**（文案引导已落） | 2026-12-06 | `rn:mobile/src/screens/NotificationsSettings.tsx:224-229` |
+| D-006 | 逐渠道通知设置 | 跳系统「通知渠道」页 | 鸿蒙无逐渠道设置页，降级为应用级通知设置；总开关关闭时子项 `disabled` + hint 说明 | 平台限制 | `NoticeSettingsPage.ets` 三组内容 | **已定**（降级实现） | 2026-12-06 | `rn:mobile/src/screens/NotificationsSettings.tsx:164-174` |
+| D-007 | `setOnlyAlertOnce` | 更新同 tag 通知不重复响铃 | 以「同 id 覆盖 `publish`」近似，未逐项核实 NotificationKit 等价项 | 平台限制 | 长任务进度通知 | **已定**（近似方案） | 2026-12-06 | `rn:mobile/plugins/android-native/DsBotNotifyHelper.kt@51-89` |
+| D-008 | ShownView 公式 | `deep-view/core` 求值 `{ '=': expr }` | **真移植**：`common/Formula.ets` 1022 行，`compileFormula` / `show` / `formatNumber`；非占位 | 平台限制 | `ShownView.ets`、`memory-ask` 视图、`Goal` | **已定**（用户 12-05 选「移植」） | 2026-12-06 | `rn:mobile/src/screens/chat/view.tsx:val@40-49`、`rn:mobile/src/deep-view.d.ts@1-12` |
+| D-009 | docx 预览 | `fflate` + `htmlparser2` + `marked` 解压/净化，渲染 HTML | **已实现**：`common/DocxText.ets`（WordprocessingML → Markdown：标题按 `w:pStyle`、段落、`w:br`、`w:tab`、表格）+ `services/DocxPreview.ets`（`@ohos.zlib.decompressFile` 解 zip）。阅读器对 `.docx` 用 `MarkdownView` 排版 | 平台限制（无 `DocumentView`/WebView 预览层） | `views` 无、`ChatPage.readLong`、`services/DocxPreview` | **已定**（12-06，用户要求补全） | 2026-12-06 | `rn:mobile/src/team/file-preview.ts@1-4,121-179` `endpoint:file-text` |
+| D-010 | Markdown 渲染 | `marked@18` 全量 + 自研 table/image 扩展 | **已实现**：`view/Markdown.ets` 手写 tokenizer，覆盖代码块/标题/引用/有序无序任务列表/**GFM 表格**/**独立图片**（`markdown-image` → data URI）/分隔线，内联粗斜体、`~~删除线~~`、行内码、链接；**嵌套列表**按 RN 的 `• ◦ ▪` 分档缩进，有序列表按「起点 + 序号」重排 | 平台限制（无 marked） | 聊天全部文本 | **已定**（12-06） | 2026-12-06 | `rn:mobile/src/screens/chat/markdown.tsx@54-542`、`markdown-model.ts:76-113` |
+| D-011 | 深链 | `dsbot://pair`、`dsbot://open?kind=&id=&host=` | **已实现**：`module.json5` 注册 `dsbot` scheme（`entity.system.browsable` + `ohos.want.action.viewData`）；`common/DeepLink.ets` 按 RN `parseOpenChatUrl` 口径解析（authority 必须是 `open`、大小写敏感、`+` 当空格）；`EntryAbility.onCreate/onNewWant` → `AppState.deliverLink`（回调直投，不用 `@Monitor`）；通知点按用 `wantAgent` 携带同一条 uri | 待定 → 已定 | 通知点按、外部唤起 | **已定**（12-06） | 2026-12-06 | `rn:mobile/App.tsx:135-152`、`rn:mobile/src/team/notifications.ts:198-213` |
+| D-012 | 头像绘制 | 假 canvas → SVG 字符串（`paint.ts`） | **已实现**：`common/Characters.ets` 一比一移植角色表/别名/墨色双档/fnv1a 派生；`view/CharacterMark.ets` 用 ArkUI Canvas 重画 SVG 剪影（`Path2D` + `destination-out` 挖透明眼睛 + 渐变）；`view/RoomAvatar.ets` 复刻群头像拼座 | 平台限制（无 SVG 渲染） | 全部头像/群头像 | **已定**（12-06） | 2026-12-06 | `rn:mobile/src/ui/marks.tsx`、`rn:mobile/src/ui/avatar/paint.ts@1-200`、`ds-bot/src/client/characters.js` |
+| D-013 | 附件端到端 | 选图 → 压缩 → `stage-image` → 上传 → 下载 → 预览 → 分享 | **三个端点都有调用点**：`stage-image`（`Composer` 选图 → `ChatPage.send`）、`file-text`（附件点按「读取全文」→ 阅读器）、`markdown-image`（`Markdown` 内嵌图 → data URI）；`file-download` 补齐 `seq`/`index` 老附件定位 | 待定 → 已定 | `ChatItems` / `Composer` / `Markdown` / `ChatPage` | **已定**（12-06；端到端需电脑端发文件复验） | 2026-12-06 | `rn:mobile/src/screens/chat/items.tsx@99-140`、`rn:mobile/src/screens/Chat.tsx:354-381` |
+| D-014 | 应用包名 | `io.github.fei2411.dsbot`（Android `applicationId`） | **同名沿用**：鸿蒙 `bundleName` = `io.github.fei2411.dsbot` | 产品决策（对齐优先） | 上架、设备配对、后续所有构建 | **已定**（2026-12-06，我推荐 + 用户授权自定） | 2026-12-06 | `rn:mobile/app.json:android.package@33` |
+| D-015 | 通知回补与已读游标 | 连上后按 `{boot, since}` 调 `notices` 拉回补；`notice-cursor-store` 按电脑 `hostDeviceId` 持久化 `{boot, seq}`；`reset`/换 `boot` 时回放该轮保留条目 | **两半都接上**：① 已读游标 `SEEN_KEY`（状态轮询用，200 条上限、3s 节流）；② v3.0 起 `CursorTransport` 走 `notices` 回补 —— 首连按 `hello.seq` 播种（历史不回放）、之后按游标推进，`reset`/换 `boot` 有历史游标才回放；游标按电脑存 `dsbot.notice.cursor`；`RoutingTransport` 在「`hello.capabilities` 含 `notices`」与「状态轮询」之间选路（连续 3 次失败退回），两者互斥，不会双弹 | 对齐（无差异） | 通知去重、断网/重启回补 | **已定**（12-06 第四批） | 2026-12-06 | `rn:mobile/src/team/notices.ts@1-48`、`rn:mobile/src/team/notice-cursor-store.ts@1-150`、`rn:mobile/src/team/link.ts@341-390` `endpoint:notices` |
+| D-016 | 添加 DSH Agent 入口 | `ShellB.tsx:57` 新建弹层第三项：`hello.capabilities` 含 `agents` 且 `team.agents` 为空时出现，`call('add-agent')` → 关弹层关抽屉 → `refresh` → 打开该 agent 会话；失败红字留弹层底部 | **同口径已实现**：调用点在 `pages/Index.ets:addAgent`（新建弹层在 `Index` 的 `newSheet` builder，不在 `DrawerContent`），条件同 RN；12-06 补上失败红字（不关弹层）与行尾转圈 + 置灰 | 对齐（无差异） | `pages/Index.ets`、`ChatApi.addAgent` | **已定**（12-06；曾误记为「无调用点」，见 `03 §D-5`） | 2026-12-06 | `rn:mobile/src/nav/ShellB.tsx:57-74,132-141` `endpoint:add-agent` |
+| D-017 | 单测对拍基础设施 | `node --test` 语义对拍 | **已建**：`ohosTest/.../Parity.test.ets`，25 个用例对拍「角色派生 / 墨色表 / 深链解析 / 回车语义 / 长文标记 / Markdown 块与行内」，期望值由 Node 直接跑 RN 源码生成；另有 docx 管线 4 例（造 zip → 解压 → 解析）。当前 `aa test` **51/51 通过** | 待定 → 已定 | `03-contract-map` 的 `验证方式` 列可信度 | **已定**（12-06） | 2026-12-06 | `rn:mobile/src/team/link.ts@1-491`、`rn:mobile/src/team/notifications.test.ts` |
+| D-018 | 底部导航结构 | **无底部 tab**：`ShellB.tsx` 是单栈，主屏为团队列表，`Chat` 是普通栈屏，设置在嵌套栈里；配对是未配对时的全屏页，Computers 位于 `Settings → Computers` | **已改回与 RN 一致**：`Index.ets` 的 `Navigation` 根内容就是会话页，团队列表在左侧抽屉（`view/AppDrawer` + `view/DrawerContent`），`Settings/Needs/NewBot/NewGroup` 走独立 `sheetNav` 栈做 modal 升起，**没有底部 tab**。（4 档 tab 方案已撤销，`router_map.json` 30 → 27 条） | 产品决策（用户 12-06 先定 4 档，后要求「一比一按照安卓的转」→ 撤销） | `Index.ets`、`router_map.json` | **已定（改为一比一）** | 2026-12-06 | `rn:mobile/src/nav/ShellB.tsx@340-411` |
+| D-019 | 配对时的客户端标识 | `hello.name = phoneName(Platform.OS, Platform.constants)`：Android 取 `Manufacturer + Model`，iOS 取 `iPhone`/`iPad` | `hello.name = deviceLabel()`：**`品牌 型号代码 - 型号名称`**，如 `HUAWEI SGT-AL10 - HUAWEI Mate 80`；代码与名称相同则折叠，缺名称只发品牌 + 代码，都取不到回落 `HarmonyOS`。模拟器系统字段本身为 `emulator`，所以显示 `HUAWEI emulator`，这不是旧格式残留 | 产品决策（用户 2026-12-06 指定「当前手机实际机型：型号代码-型号名称」） | 电脑端「设备」列表显示的手机名 | **已定**（2026-12-06 20:45 修订） | 2026-12-06 | `rn:mobile/src/phone-name.ts@1-5`、`rn:mobile/src/connection.ts:openLink@224-242` |
+| D-020 | 设置页「电脑」入口 | `Settings.tsx:68` 手机组第一项 `Row label={t('Computers')} value={computer?.name} → navigate('Computers')` | **与 RN 一致**：设置页手机组第一项就是「电脑 / <电脑名> >」。曾一度移除（4 档 tab 时期），一比一重构后已恢复。（`router_map.json` 的 `Computers` 路由在引擎里，会话内不再作为主 tab） | 对齐（无差异） | `pages/settings/SettingsHomePage.ets` | **已定**（12-06 回滚后复核） | 2026-12-06 | `rn:mobile/src/screens/Settings.tsx@67-96` |
+| D-021 | 新建入口位置 | `ShellB.tsx:123/128` 把 `NewBot / NewGroup` 放在**常驻抽屉底部**（抽屉属导航层，鸿蒙侧没有对应常驻抽屉） | 团队页标题行最右一个「＋」圆钮，点开 `bindMenu` 两项（新建成员 / 新建群）。能力等价（同两条路由、同样流程），只是入口形态不同 | 产品决策 + 平台差异 | `view/TeamList.ets:MainContent.build()` 头部 `Row` | **已定**（用户 2026-12-06：「＋号就可以放右上角了」） | 2026-12-06 | `rn:mobile/src/nav/ShellB.tsx:123-131` |
+| D-022 | 链路可视化（`LinkBand` / 诊断行） | **RN 侧完全没有**：`mobile/src` 里搜不到 `rtt` / `心跳` / `链路` / `隧道` / `revision` 的展示 | 保留 demo 自建的链路卡（PH—RL—PC 三段 + 隧道 + agents + `726ms · 心跳 15s`），位置收敛为「团队详情页顶部」「当前设备卡片内部」；调试字段 `rev` 已全量下线 | 产品决策（demo 既有资产，用户认可可读性） | `view/LinkBand.ets`、`TeamList` 详情、`ComputersPage` 当前设备卡片 | **已定**（2026-12-06） | 2026-12-06 | —（无上游：demo 独创，见 `03 §D-18`） |
+| D-023 | 团队/设备的状态展示粒度 | RN 团队列表**不展示在线状态**（只有未读与会话预览） | 每个团队卡片自带状态点 + `在线 / 连接中 / 已断开`，主团队卡片额外带 `726ms · 心跳 15s`；页面顶部只留汇总 `N 个团队 · M 在线` | 产品决策（用户 2026-12-06：「每个团队都有状态，放到卡片上」） | `view/TeamList.ets:TeamCard`、`ComputersPage` | **已定** | 2026-12-06 | `rn:mobile/src/screens/TeamList.tsx@1-200` |
+| D-024 | 调试模式开关 | **无对应设置**：`Settings.tsx` / `settings-pages.tsx` 里没有任何 telemetry / debug 开关，RN 也不展示 rtt、心跳、隧道 | 「设置 → 连接诊断 → 调试」里的**调试模式**总开关，控制全App 的 RTT / 心跳 / 遥测条显示；**缺省关闭**，代码保留 | 产品决策（用户 2026-12-06：「整体链路已经通了，可以不展示了，代码可保留…统一加个开关」） | `common/AppState.ets:debugMode`、`pages/DiagnosticsPage.ets`、`TeamList`、`ComputersPage`、`DevDrawer`、`ChatPage` | **已定** | 2026-12-06 | —（无上游：demo 自造的诊断层） |
+| D-025 | 团队级配置的入口位置 | `Settings.tsx:97-107`：Models / Connectors / Capabilities / Usage / Secrets / Location 全在**设置页**的「Team」组里，与手机设置混在一起 | 设置页只留「这端 App」的东西（手机 / 通知与更新 / 应用）；团队级 6 项移到**团队设置**页（`pages/TeamSettingsPage.ets`，路由 `TeamSettings`），入口 = 团队详情页右上角**齿轮**；团队主页仍用「+」新建成员 / 群 → 两个入口按「列表=增，详情=配」分工 | 产品决策（用户 2026-12-06：「设置中的团队入口放到团队详情中，加号只在团队主页展示，腾出位置给团队设置」） | `SettingsHomePage.ets`（9 项 / 3 组）、`TeamSettingsPage.ets`（新）、`TeamList.ets` 头部、`router_map.json`（+1 条） | **已定** | 2026-12-06 | `rn:mobile/src/screens/Settings.tsx:97-107` |
+| D-026 | 输入卡的「＋」与问询卡片的收起 | 「＋」= `expo-image-picker.launchImageLibraryAsync`（**只拉相册**，只能发照片）；问询卡片点标题 = `onExpand(null)`，而 `null` 又会被 `active` 回落到第一条需要你的卡片 | ①「＋」= `DocumentViewPicker`（**系统文件管理器**，任意文件）：图片压 2048 JPEG 走 `stage-image`，其余原字节走 `stage-file` → `send.files[]`；②问询卡片点已展开的标题 = **真的收起全部**（`Dock` 加 `manual` 标记） | 用户诉求（2026-12-06：「发送只能选图片，应该拉起手机的文件系统，不是图库系统」「审核弹窗无法缩小」） | `common/FilePick.ets`（新，替代并删除 `common/ImagePick.ets`）、`view/Composer.ets`、`view/Dock.ets`、`data/api/ChatApi.ets`（+`stageFile` / `send.files`）、`data/TeamStore.ets`（`sendText` +`files`）、`pages/ChatPage.ets` | **已定**（真机验证：txt 与 png 各发一条，回显正常） | 2026-12-06 | `rn:mobile/src/screens/chat/composer.tsx@60-71`、`rn:mobile/src/screens/chat/dock.tsx@112-125`、`rn:ds-bot/src/host/channel.js:1481`（`stage-file`）、`:1494`（`send.files`） |
+
+| D-027 | 管理八页的细粒度版式 | `manage.tsx` 的 `Memory / Folder / Schedules / Secrets / BotBrowser / Usage / NewBot / NewGroup`：居中弹层编辑记忆、`Working folder` 统一标题、`N entries` / `Nothing saved yet`、`Schedules` / `New task`、`Secrets` / `Add`、`Usage`/`Model`/`Runs` 三组立即出现（缺值 `—`）、浏览器真实画面（2s）、新建 Bot/群的形状/颜色/成员选择 | **逐项对齐**（v3.0）：Memory 编辑器改 `bindContentCover` 居中卡片（主题 + 内容 + 取消/保存）、删掉自造的「问记忆 / 记忆条目 ·」标题与页脚说明；Folder 标题固定「工作文件夹」，`文件夹 / 文件夹路径 / 使用这个文件夹 / 上面没有文件夹。`；Schedules 改「定时任务」、星期钮改 36 圆、CTA 移出卡片、删除不再二次确认；Secrets 改「密钥 / 添加」、行只留名字 + 范围、删除走确认弹窗 + 门控；BotUsage 立刻出三组占位；BotBrowser 恢复 PixelMap 画面 + 2s 刷新 + 胶囊按钮；BotNew 去掉头像下名字、分组改「名字/形象/颜色」；GroupNew 成员组不带计数、勾选改圆形 | 对齐（无差异，残留见下） | 管理台八页 | **已定**（12-06 第四批） | 2026-12-06 | `rn:mobile/src/screens/manage.tsx@214-1312` |
+
+| D-028 | 版本号与功能复刻台账 | `mobile/app.config.js` 从 `ds-bot/package.json` 读 `version`，并按 `((major*1000+minor)*1000+patch)*100 + (pre ?? 99)` 生成 Android `versionCode`；基线 `0.4.7` → `400799` | `AppScope/app.json5` 已对齐 **`0.4.7 / 400799`**；另建 `05-feature-parity.md`，按 9 个功能域登记 100+ 功能点（已完成 / 部分完成 / 未开始 / 平台降级 / 不做），附 P0/P1/P2 Backlog 与安卓迭代同步流程 | 产品决策（版本一致 + 可追踪） | `AppScope/app.json5`、`docs/migration/05-feature-parity.md`、`03/00/sync-baseline` | **已定**（12-06 第五批） | 2026-12-06 | `rn:mobile/app.config.js@1-27`、`rn:ds-bot/package.json:version` |
+
+| D-029 | 设置返回白屏与会话头部按钮对齐 | RN 设置 Sheet 的系统返回逐层 pop 或关闭 Sheet；左右头部按钮均垂直居中 | `SettingsRoutePage` 根 `NavDestination` 增加 `onBackPressed`：子页存在则 pop，根页则关闭覆盖层，避免 Navigation 自行消费返回后留下空路由；会话页左侧 44×44 按钮外补居中 `Column`（`Stack` 不支持 `justifyContent`），与右侧侧聊按钮中心线对齐 | 缺陷修复 | `pages/settings/SettingsHomePage.ets`、`pages/ChatPage.ets` | **已定**（20:50 截图 + 编译 + 51 单测） | 2026-12-06 | `rn:mobile/src/nav/ShellB.tsx:407-462`、`rn:mobile/src/screens/Settings.tsx:65-109` |> **D-027 残留差异**（都记在这里，不另开条目）：① `Schedules` 对 `available:false` 仍按「需重启 / 插件被关 / 报错 / 加载中」分因说明（RN 只有一句「去插件页打开」，归档到 D-004 的降级语境）；② `Folder` 保留 RN 没有的「只浏览」模式（无 `onPick` 时），方便从设置页直接看目录，不写回；③ `Memory / Schedules / BotUsage / BotBrowser` 顶部保留一行归属名（RN 把名字放在系统标题栏，鸿蒙自绘头部只能二选一）；④ `Memory` 的弹层不做点遮罩关闭（`ClickEvent` 没有 `stopPropagation`，避免误触），用「取消」关闭；⑤ 早前给 `memory-*` / `schedule-*` 加的 Gate 已移除 —— RN `team/gated.ts` 只保护密钥/连接器/能力/安装这类端点。
+
+| D-030 | 状态栏与底部手势区沉浸式 | RN 依赖 `react-native-safe-area-context` + `expo-status-bar` 让内容延至系统栏；系统栏透明、内容避让 | `EntryAbility` 开启 `setWindowLayoutFullScreen(true)` 并把状态栏/导航栏底色设透明；`AppState` 保存状态栏 39vp / 底部手势区 28vp 安全区（旋转时随 `avoidAreaChange` 更新），`Index` 最外层背景 `expandSafeArea` 延伸、内层统一避让；主题切换同步系统栏图标明暗 | 体验优化（用户 2026-12-06 反馈） | `EntryAbility.ets`、`common/AppState.ets`、`pages/Index.ets` | **已定**（深浅色截图 + 51/51 单测） | 2026-12-06 | `rn:mobile/App.tsx` |
+> **D-019 说明**：用户 20:45 再次明确格式为「当前手机实际机型」，已修订为 `品牌 型号代码 - 型号名称`。字段均来自 `deviceInfo` 的 `Startup.SystemInfo` 常量，无需权限。**模拟器实测 `productModel=marketName=emulator`**，因此模拟器只能显示 `HUAWEI emulator`；真机不会走这个兜底。另：电脑端 `DeviceRegistry.authorize()` 只在首次配对保存名字，旧配对不会因重连自动刷新，需要移除设备后重新配对。
+>
+> **D-023 说明**：数据层只有**一条**链路（`store.online` / `rttMs()` / `revision` 都是全局单例），所以「每个团队各有状态」目前只是**展示位置**的修正，各卡片的数值必然同源。要真正做到「按团队各自在线」，需要上游 `state` 事件提供 per-team 的链路信息 —— 这条要记到与电脑端协议对齐的待办里。
+
+---
+
+## 与 `03-contract-map.md` 的对应关系
+
+| 台账条目 | 对照表单元 |
+|---|---|
+| D-001 | L2-13（作废）、L3-15、L4-08 |
+| D-002 | L4-07、L2-10、L2-11 |
+| D-003 | L2-09（不做）、L4-03、L4-04 / L4-05 / L4-06（不做） |
+| D-004 | L4-04 |
+| D-005 / D-006 / D-007 | L4-01、L4-02、L3-16 |
+| D-008 | L3-21（`Formula.ets` 走 L1 侧无独立行） |
+| D-009 / D-013 | L2-06、L3-23、L3-18 |
+| D-010 | L1-06、L3-19（`view/Markdown.ets`） |
+| D-011 | L3-01（`common/DeepLink.ets`、`EntryAbility`） |
+| D-012 | L1-23、L1-24、L2-14（`common/Characters.ets`、`view/CharacterMark.ets`、`view/RoomAvatar.ets`） |
+| D-014 | 全局（`AppScope/app.json5`） |
+| D-015 | L1-18、L2-10（`services/NoticeCenter.ets`） |
+| D-016 | L3-10、`ChatApi.addAgent`（实际调用点在 `pages/Index.ets:addAgent`） |
+| D-017 | `ohosTest/ets/test/Parity.test.ets`（框架落在 `entry_test` 模块） |
+| D-018 | L3-02、L3-05（会话路由化）；`Index.ets` / `ChatPage.ets` / `NoticeCenter` |
+| D-019 | L2-01（`Connection.openLink` 的 `hello.name`）、`common/DeviceName.ets` |
+| D-020 | L3-08（设置主页 10 项）、`ComputersPage.ets`（设备页作为主 tab） |
+| D-021 | L3-10（团队页头部 `＋` 入口，`TeamList.ets:MainContent`） |
+| D-022 | L3 附表「Demo 独有组件」（`view/LinkBand.ets`，无上游实现）、`ComputersPage` 当前设备卡片 |
+| D-023 | L3-10（`TeamCard` 状态行）、L3 附表（设备卡片内 telemetry） |
+| D-024 | L3-09（`pages/DiagnosticsPage.ets`，连接诊断）、`common/AppState.ets:debugMode`、L3-10 / L3-05 / L3-06 的诊断展示 |
+| D-025 | L3-08（设置主页 9 项）、`pages/TeamSettingsPage.ets`（新增，L3-02 路由表 +1）、L3-10（详情页齿轮 / 主页「+」） |
+| D-026 | L3-22（`view/Composer.ets`，`＋` 入口）、L4-14（`common/FilePick.ets`，替换 `ImagePick.ets`）、§B.1（`stage-file` 新端点）、`view/Dock.ets`（§A L2-09 / `DockCards`） |
+| D-027 | L3-10～L3-14（`pages/mgmt/*` 八页）、L1-16 / L1-17（数据投影）、`view/MgmtUI.ets`（控件语义） |
+| D-028 | 全局（`AppScope/app.json5` 版本号）、`05-feature-parity.md`（功能复刻清单） |
+| D-029 | `pages/settings/SettingsHomePage.ets`（根路由返回）、`pages/ChatPage.ets`（左侧头部按钮居中） |
+| D-030 | `EntryAbility.ets`（透明栏/全屏布局/安全区）、`common/AppState.ets`（安全区与图标刷新）、`pages/Index.ets`（全局背景与安全区 padding） |
+| D-031 | `entryability/EntryAbility.ets`（系统栏实色 + `onConfigurationUpdate`）、`common/AppState.ets`（`surface` / `systemBarColor()`）、`pages/Index.ets`（`syncSurface()`、根背景同色） |
+| D-032 | `view/AppDrawer.ets`（抽屉面板，移除全向 `.shadow()`） |
+| D-033 | `pages/settings/SettingsHomePage.ets`（`segmented` @Builder → `SettingsSegmented` 组件） |
+| D-034 | `pages/settings/SettingsHomePage.ets`（「电脑」路由带 `SheetParam`）、`pages/ComputersPage.ets`（`addComputer()` 置 `pairing` + 收起覆盖层） |
+| D-035 | `pages/settings/ProvidersPage.ets`（`chip` / `textAction` → `ProviderChip` / `TextAction` 组件） |
+| D-036 | `view/MgmtUI.ets`（`MgmtField` 对齐 RN `LabeledInput`）、`pages/settings/ProvidersPage.ets`（`SecretField`）、`pages/settings/ConnectorsPage.ets`（3 处输入） |
+| D-037 | `pages/TeamUsagePage.ets`（按 `usage.tsx` 整体重写，删除自造区块） |
+| D-038 | 全工程输入控件占位色补齐（`mgmt/{SecretsPage,MemoryPage,SchedulesPage,FolderPage,BotNewPage}`、`pages/PairPage.ets`、`view/Composer.ets`） |
+| D-039 | `pages/SidePage.ets`（移除 `.title('侧聊')`、加 `.hideTitleBar(true)`、补 RN 的返回箭头与头像） |
+| D-040 | `pages/ComputersPage.ets`（`backRow()` 换 `Text('‹')` 28 号固定 40×40、头部 padding `Space.sm`→`Space.lg`、右侧占位 44→40） |
+| D-041 | 全仓死代码与死资源清理（未使用 import 21、死文件 4、死资源 151 项等，见 §12） |
+| D-042 | 非代码文档与配置审计（台账过期描述 10 处、`.shared` 残留 12 项、`wearable` 设备类型、备份开关、模板占位、`.gitignore` 缺口，见 §13） |
+
+---
+
+## 2026-12-06 · 一比一复刻回滚（用户指令）
+
+> **指令原文**：「调整所有布局和相关代码，一比一按照安卓的转吧，不重新设置 ui 了」
+>
+> 以下条目此前都是按「产品决策」做的自有设计，现**全部废止**，行为回归 RN 原样。
+> 平台限制类（D-001～D-007）**不受影响** —— 那些是鸿蒙物理做不到的，不是 UI 主张。
+
+| 编号 | 原决策 | 回滚后 |
+|---|---|---|
+| D-018 | 底部固定 4 档 tab（团队/配对/设备/设置） | **删除 tab**。`Index` 根 = `AppDrawer` 包 `Navigation`，导航根内容直接是会话页；团队列表在抽屉里 |
+| D-020 | 设置页移除「电脑」入口 | 恢复 `设置 → Phone → Computers`（`Settings.tsx:68`） |
+| D-021 | 新建入口放团队页右上「＋」 | 回到**抽屉头部「＋」** → 底部卡片：新建 Bot / 新建群聊 / 加 DSH Agent（`ShellB.tsx:99,120-143`） |
+| D-022 | 保留 demo 自建流光链路卡（`LinkBand`） | **删除**（RN `mobile/src` 里没有 rtt/心跳/隧道的任何展示） |
+| D-023 | 团队卡片自带在线状态点 | **删除**（RN 团队列表 `TeamList.tsx` 不展示在线状态，只有未读点与预览） |
+| D-024 | 「调试模式」总开关 + 连接诊断页 | **入口删除**（RN 无任何 debug/telemetry 开关）；`DiagnosticsPage.ets` 文件保留不接线 |
+| D-025 | 团队配置（模型/连接器/能力/用量/密钥/位置）移到团队设置页 | 回到设置页的 `Team` 组（`Settings.tsx:98-107`）；`TeamSettingsPage.ets` 文件保留不接线 |
+
+**本批实际落地（`assembleHap` 通过 + 模拟器装机验证）**
+
+| 文件 | 动作 | 对齐的 RN 源 |
+|---|---|---|
+| `view/AppDrawer.ets` | 新增 | `nav/Drawer.tsx:17-100`（左缘右滑打开、面板左滑关闭、遮罩点击关闭、宽度 `min(屏宽*0.85,340)`） |
+| `view/SidebarList.ets` | 新增 | `screens/TeamList.tsx:91-193`（Main Bot 磁贴 104×52 头像、Agent 行、Bot/群行 52 高、pinned 优先 + lastAt 降序） |
+| `view/DrawerContent.ets` | 新增 | `nav/ShellB.tsx:43-154`（DS Bot 头 + 搜索 + 新建 + 需要你 + 列表 + 底部齿轮） |
+| `pages/Index.ets` | 重写 | `App.tsx:238-244` + `ShellB.tsx:457-462`（未配对=全屏 Pair，已配对=抽屉包会话） |
+| `pages/ChatPage.ets` | 改头部 | `ShellB.tsx:167-201`（44×44 抽屉钮 + 待办红点、居中会话胶囊 24 头像 + 14/500、右侧侧聊、断开时「重连中…」） |
+
+**尚未回滚（下一批）**：Settings/Needs/NewBot/NewGroup 仍是 push 路由，RN 是 `presentation:'modal'` 的从下滑入 sheet；
+设置页内部仍有 Diagnostics/TeamSettings 两个自造入口；Composer、Dock、Chat 气泡、各 manage 页的视觉仍是 demo 版。
+
+---
+
+## 2026-12-06 16:45 · 一比一复刻第二批 + 仓库清理
+
+> 承接上一节「一比一复刻回滚」。这一批把剩下的**形态差异**收干净，并删掉回滚后无人引用的旧代码。
+
+### 二批落地（`assembleHap` 通过 + 模拟器逐项点过）
+
+| 项 | 之前 | 现在（对齐 RN） |
+|---|---|---|
+| `Settings / Needs / NewBot / NewGroup` | push 路由，从右滑入，和会话平级 | **从底部升起的整页**：`Index.sheetHost()` + 独立 `NavPathStack`，`TransitionEffect.move(TransitionEdge.BOTTOM)`（`ShellB.tsx:389,407-412` 的 `presentation:'modal'`） |
+| 关掉覆盖层 | — | `common/SheetParam.ets`：页面读 `param instanceof SheetParam` 走 `onClose` / `onOpenChat`，否则退回 `nav.pop()` |
+| 设置的分组 | 「手机 / 通知与更新 / 应用」3 组，含自造入口 | **「手机 / 团队」2 组**（`Settings.tsx:67-107`）：手机=电脑·外观·语言·通知·应用更新·回车发送；团队=模型·连接器·能力·用量·密钥·位置·更新与诊断·关于 |
+| 设置顶栏 | 自绘「设置 + 连接状态」 | `SheetHeader`：居中「设置」+ 右侧「完成」（`sheet.tsx:26-47`） |
+| 「电脑」入口（D-020） | 已删除 | **恢复**：设置 → 手机 → 电脑，值 = 当前电脑名 |
+| 「连接诊断」入口（D-024） | 在设置里 | **删除**（RN 没有 debug 开关） |
+| 「团队设置」入口（D-025） | 团队详情齿轮 | **删除**（团队级配置回到设置页「团队」组） |
+| 电脑页 | demo「设备」页：卡片 + 流光链路 + 协议抽屉 + rtt/心跳 | **RN `Computers`**：返回行 + 「名字 / 状态 · 指纹」+ 切换 + 移除 + 添加电脑（`manage.tsx:1146-1188`） |
+| 指纹 | 全串截断 | SHA-256 前 16 hex 大写、每 4 位分组（`manage.tsx:1141`） |
+| 需要你 | 大标题 + 总数徽标 | `SheetHeader`「需要你 + 完成」，只有分组小标题与分组计数（`NeedsYou.tsx:39-52`） |
+| 输入框 | 描边胶囊 TextArea + 卡外 48 圆钮 | **一张卡**：min 44 / 圆角 22（多行 18）/ 0.5 描边 / 内边距 7.5，卡内透明输入 + **36×36 圆形发送**、空草稿透明度 0.35（`composer.tsx:76-124`） |
+| 管理页双标题 | `BotDetails / BotEdit / GroupDetails / GroupSettings / BotNew / GroupNew / Needs` 同时有系统标题栏和自绘头部 | 全部 `.hideTitleBar(true)` |
+| 新建成员的形状/颜色选择 | `Grid` 只有 `columnsTemplate` + 固定高度 → 5 个格子被拉满整块高度 | `Flex({ wrap: Wrap })` + 每格 18.4%/15.4% + `aspectRatio(1)`，恢复 5 列 / 6 列方格子（`PickGrid`） |
+| 分组标题对齐 | `MgmtSectionTitle` 被父层 `alignItems(Center)` 居中 | 加 `width('100%')` + `textAlign(Start)` |
+
+### 清理（回滚后无人引用）
+
+| 删除 | 理由 |
+|---|---|
+| `pages/MainPage.ets` | 旧 4 tab 外壳，`Index` 重写后无引用 |
+| `pages/DiagnosticsPage.ets` | D-024 回滚，入口已删 |
+| `pages/TeamSettingsPage.ets` | D-025 回滚，入口已删 |
+| `view/TeamList.ets` | demo 的多团队卡片列表，被 `SidebarList` 取代 |
+| `view/LinkBand.ets`、`view/DevDrawer.ets`、`view/HeartbeatBar.ets` | D-022 回滚：RN 里没有 rtt / 心跳 / 隧道的展示 |
+| `AppState.tabIndex` | tab 语义删除后无人读 |
+| 路由 `Main` / `Diagnostics` / `TeamSettings` | 对应页面已删（30 → 27 条） |
+| 根目录 `*.ftrace` / `*.summary.json` / `x.json` / `x01pix.json` / `screen.jpeg` / `fin.py` / `coldstart.json` / `.cache` / `.tmp-shots` / `design/.edge-tmp` / `.shared/evidence` | 调试抓包、截图、浏览器临时配置等非源码产物（约 1.7 GB） |
+| `docs/delivery/*`、`docs/migration/{01,02,04-batch0,05,06-batch2-*,08,09}`、`design/*` | 历史批次报告与 demo 期设计稿，结论已并入 `00-current-state.md` 与本文 |
+| ~~`docs/migration/sync-baseline.json`~~ | 曾随上述文档一起删除；**v2.8 已按 `03-contract-map §维护动作清单` 第 1 步补回**（`ADR-6.3` 第 1 步 `git diff <commit>..HEAD` 需要机器可读的 `rnCommit`，缺了它整套跟进规程失效） |
+
+保留：`docs/migration/{00-current-state,03-contract-map,04-divergence-log,10-platform-gaps-and-background}.md`、`spec/`。
+
+### 本轮收尾（12-06 第二批）
+
+| 改动 | 依据 |
+|---|---|
+| `BotDetails` 去掉自造的「能力 / 浏览器 / 危险操作」三组（连同 `hideBot` / `browser` 开关） | RN `BotDetails`(`manage.tsx:214-283`) 到 `ScheduleSummary` 就结束；能力在 `BotEdit`，删除在 `BotEdit`，隐藏 RN **没有入口** |
+| `BotEdit` 去掉「权限 / 工作目录」，分组改为 资料 → 角色形状 → 角色颜色 → 照片 → 模型 → 指令 → 隐私 → 主成员 → 能力 → 成员 | RN `BotEdit`(`manage.tsx:429-499`) 的 `Section` 顺序；权限与目录在 `BotDetails` |
+| `GroupDetails` 去掉「进入群聊」按钮、成员行右侧 `›`；空公告从卡片行改居中文案 | RN `manage.tsx:591-604`：没有入群按钮、成员行无箭头、空公告是居中 `Pressable` 文本 |
+| `GroupDetails`「谁会回答」从卡片行改「标题 + 纯文本」 | RN `manage.tsx:616-617`（`DetailTitle` + `Text`） |
+| `GroupSettings`「群工作目录」→「工作目录」 | RN `t('Working folder')`，与 `BotDetails` 同词 |
+| Markdown 列表：嵌套按 `• ◦ ▪` 分档 + 每层缩进 14、有序列表按起点重排 | RN `markdown-model.ts:76-113` 的 `listItemInfo` |
+| 深链 `pairOfferOf` 改为**原样返回整条 uri** | RN `App.tsx:136-138` 是 `setOffer(url)`；只抽 `code=` 会让配对页 `NOT_DSBOT_PAIR` |
+| 深链 `parseOpenChatUrl` 要求 authority 恰为 `open`、大小写敏感、`+` 解成空格 | RN 用 `new URL` + `parsed.host !== 'open'` 判空（实测 12 条向量见 `Parity.test.ets`） |
+
+### 仍未做完
+
+~~八个页面的细粒度视觉核对~~ → **已做（第四批，见下）**。
+
+~~通知回补（D-015 的剩下一半）~~ → **已接（第四批，见下）**。
+
+---
+
+## 2026-12-06 · 配对成功后的联调实修（第三批）
+
+> 用户手动配对成功（`state` / `hello` / `chat` 全 ok）后，真机上才暴露出来的一批问题。
+> 前四个是用户直接提的，后三个是修的过程中查出来的真 bug。
+
+| # | 现象 | 真因 | 修法 |
+|---|---|---|---|
+| 1 | 问询卡片点标题**收不起来** | `expandedKey === ''` 同时表示「没手选」和「已收起」，`activeKey()` 把空串当「自动展开第一条需要你的卡片」→ 点完立刻弹回 | `view/Dock.ets` 加 `manual` 标记区分两种空串；`toggle()` 改成「已展开 → 全部收起」（RN 的「回到自动」等于点不动，见 D-026） |
+| 2 | 发送按钮是**空白圆** | 用 `Button('↑')` 靠字符渲染，设备字体里没有该字形 | 改 `Stack + SymbolGlyph(sys.symbol.arrow_up)`；忙线态用 `ellipsis_message` |
+| 3 | 「＋」只能选相册 | RN 用 `expo-image-picker`，天生只能发照片 | 新建 `common/FilePick.ets`（`DocumentViewPicker` + `fileIo` 分块读，上限 16 MB），图片压 2048 JPEG，删掉 `common/ImagePick.ets` |
+| 4 | 用户气泡里的附件白卡**比气泡宽、溢出左侧**，文件名与副行重叠 | 用户气泡的 `Column` 不设宽（由内容撑），子项 `width('100%')` 在「宽度未定」的父容器里退化成父级可用宽，反过来把气泡顶宽（也绕过 `constraintSize(maxWidth:74%)`） | 附件行/大图/按钮行一律改**内容宽 + 明确上限**（`constraintSize({maxWidth:240})` / `bubbleInnerWidth()`）；白卡按 RN `items.tsx:105` 固定 `p.card` 底 + `p.line` 描边 |
+| 5 | 附件图永远只有「…」/空白 | ① `parseImageBlob` 只读 `bytes`，而 `image` 端点返回的是 **`data`**（`markdown-image` 才用 `bytes`）；② `PhotoCell` / `FileCell` 是普通类，`ForEach` 的 key 不变 → 到货不重绘；③ `ChatBubble.sessionId` **从未被页面传入**（`ChatPage` 没给），所有附件端点都拿空 session | ① `parseImageBlob` 先读 `data` 再回退 `bytes`；② 两个 cell 改 `@ObservedV2` + `@Trace`；③ `ChatBubble` 加 `sessionId` 参数、`sessionIdOf()` 回退到页面级 |
+| 6 | 展开的大图顶出气泡 | 同上第 4 条的百分比宽度 | `Image(cell.full).width(bubbleInnerWidth())` |
+| 7 | 展开按钮「分享 / 用其他应用打开」在深绿气泡上看不见 | 用 `palette.accent`（强调绿）画在强调绿底上 | 改用 `inkColor()`（own 时反白） |
+
+**验证**：`assembleHap` 通过；`aa test` **51/51 全绿**；真机（模拟器）实测
+「txt 附件发送 → 回显 `TXT · 1 KB` 白卡」「png 发送 → 缩略图 + 点开原图 + 分享/打开/收起」全部正常。
+
+---
+
+## 2026-12-06 · 第四批（通知回补 + 管理八页视觉收口）
+
+> 用户指令：「剩余的两件事情都做了吧」—— 指上一节「仍未做完」里剩下的两项：
+> **D-015 的 `notices` 回补** 与 **八个管理页的细粒度视觉核对**。
+
+### 1. 通知回补（D-015 关闭）
+
+`services/NoticeCenter.ets` 新增两层：
+
+| 组件 | 作用 |
+|---|---|
+| `CursorTransport` | 按 `{ boot, since }` 调 `notices`；首连按 `hello.seq` 播种（历史不回放，`link.ts:346-350`）；同 boot 只投 `seq > 本地游标`；`reset` / 换 boot 时**有历史游标才回放**该轮保留条目（`notices.ts:acceptCatchUp` + `link.ts:366`）；游标按 `hostDeviceId` 存 `dsbot.notice.cursor`（3s 节流、`stop()` 强写） |
+| `RoutingTransport` | 每 3s 选路：`hello.capabilities` 含 `notices` 且回补未连续失败 3 次 → 回补；否则退回 `PollingTransport`（状态轮询）。同一时刻只启一个，**不会双弹**；电脑端换 boot 时给回补清零重试 |
+
+与 RN 的简化（不影响可观察行为）：不保留 `seenBoots` 多轮次表 —— 鸿蒙侧不消费 live `notice`
+事件（`FeedListener` 只有事件名，没有 payload），不存在「旧 boot 的延迟推送回滚游标」这种竞态。
+
+**真机证据**：`notice center started` → `notice transport: notices catch-up` →
+`notices cursor for host: boot=82131108-… seq=1`；`call notices ok rtt≈225ms` 每 5s 一次；
+强制停止再启动后游标从盘上恢复（boot 非空），没有重复弹。
+
+### 2. 八个管理页对齐（D-027）
+
+| 页面 | 改了什么 |
+|---|---|
+| `Memory` | 编辑器从「页内尾部分组」改成 **`bindContentCover` 居中卡片**（主题 + 内容 + 取消/保存，与 RN Modal 同形）；去掉自造的「问记忆」「记忆条目 ·」标题与页脚说明；分组标题只显示 `N 条`；`×` 走确认弹窗；主题在编辑时也可改（`memory-edit` 的 `topic` 就是新主题） |
+| `Folder` | 标题固定「工作文件夹」（RN `BackRow`）；去掉自造的「群聊的工作目录 / 团队工作区」副行与两段说明；分组改 `文件夹 / 文件夹路径 / 上一级 / 里面没有文件夹。`；CTA 固定「使用这个文件夹」；列目录失败且有已知目录时补 RN 的「请从“文件夹”中选择一个文件夹。」 |
+| `Schedules` | 全面改叫「定时任务」（RN `Schedules`）；星期钮从「等分长条」改成 RN 的 **36×36 圆**（单字标签，`whenText` 补「周」前缀）；CTA 从卡内移出成独立胶囊；删除不再二次确认（RN 点 `×` 直接发端点）；空态统一「还没有保存的内容」 |
+| `Secrets` | 分组改 `密钥 / 添加`；行只留名字 + 范围（去掉 purpose / 更新时间 / 外部引用徽标）；删除改 `删除` + 确认弹窗（之后仍走门控，RN `secret-delete` 在 `GATED` 里）；去掉「刷新列表」行与两段页脚；CTA 出卡 |
+| `BotUsage` | 三个分组**立刻出现**（RN 不等读取完成），缺值显示 `—`；去掉「正在读取用量…」「这个 Bot 还没有用量」与卡内空行；`上下文已用` → `上下文占用`，去掉自造 hint |
+| `BotBrowser` | **恢复真实画面**：`browser-frame` 的 base64 用 `Base64Helper` + `image.createImageSource` 解成 `PixelMap`，`Image(...).aspectRatio(0.62).objectFit(Contain)`；页面可见时 **2s 重拉**（`onShown`/`onHidden`）；版式改成 RN 的「画面 → 标题 → 网址 → 错误/说明 → 胶囊按钮（完成/跳过 或 交还 或 接管 + 停止）」；电脑端关了浏览器时隐藏按钮 |
+| `BotNew` | 去掉头像下的名字（RN 只画头像）；错误红字移到顶部；分组改 `名字 / 形象 / 颜色`；模型从「分组 + 同名行」改成一行值 + `›` |
+| `GroupNew` | 成员分组去掉计数（RN `NewGroup` 是 `Members`，只有 `GroupSettings` 才带计数）；勾选框 22×22 圆形、1.5 描边；去掉「还没有成员…」这段 RN 没有的空态文案 |
+
+### 3. 顺手收敛的偏离
+
+`memory-add` / `memory-edit` / `memory-forget` / `schedule-create` / `schedule-delete` /
+`schedule-pause` 全部**移除 `Gate.confirm`**：RN `team/gated.ts` 的 `GATED` 只含
+`provider-*` / `secret-*` / `connector-*` / `capability-*` / `learning-answer` / `*-install`，
+这几条本来就不需要设备解锁；多出来的指纹弹窗是对 RN 的偏离。密钥写入/删除保留门控。
+
+### 验证
+
+- `assembleHap` **BUILD SUCCESSFUL**（需 `DEVECO_SDK_HOME`）；装机启动正常。
+- `aa test` **51/51** 全绿（`entry-ohosTest-signed.hap` 重装后跑）。
+- 真机日志：`notice transport: notices catch-up`；`call notices ok` 每 5s；重启后游标恢复。
+- **没有截图**：本轮的命令被安全策略拦在 `snapshot_display` 落盘那一步，页面像素级证据待下一轮补
+  （版式判断依据是 `manage.tsx` 逐段对读 + 编译期结构校验）。
+
+
+---
+
+## 2026-12-06 · 第五批（版本号对齐 + 功能复刻台账）
+
+> 用户指令：「版本号这些跟安卓一样，然后1比1复刻的功能（未完成、已完成）的都记录下来，
+> 后续原安卓迭代更新，鸿蒙这边也好对齐功能」。
+
+### 1. 版本号对齐
+
+安卓的版本号**不在** `mobile/package.json`（那里仍是 `0.1.0`），而是
+`mobile/app.config.js` 从 `ds-bot/package.json` 读取，当前基线为 `0.4.7`。
+Android `versionCode` 算法：
+
+```js
+((major * 1000 + minor) * 1000 + patch) * 100 + (preReleaseNumber ?? 99)
+```
+
+`0.4.7` → `400799`。`AppScope/app.json5` 已从 `1.0.0 / 1000000` 改为
+**`0.4.7 / 400799`**，`buildVersion` 同步为 `0.4.7`。
+
+### 2. 功能复刻清单
+
+新建 `docs/migration/05-feature-parity.md`：
+
+- 按 **9 个功能域**登记 100+ 功能点：启动/配对/连接、会话/消息、富文本/附件、
+  Dock/视图、通知、团队/成员/群、管理、设置/更新/系统能力、质量与可维护性。
+- 每行含：RN 源文件、鸿蒙落点、状态、证据/缺口、安卓引入版本、鸿蒙对齐版本。
+- 状态分五类：**已完成 / 部分完成 / 未开始 / 平台降级 / 不做**。
+- 未完成事项拆成 **P0（上架前）/ P1（体验对齐）/ P2（平台增强）**，每项都有验收标准。
+- 文末固定了「安卓迭代后的同步流程」：锁基线 → 求变更集 → 先改 05 → 再改 03 → 实现验证
+  → 登记 04 → 同步版本号 → 更新 00。
+
+### 3. 文档联动
+
+- `03-contract-map.md` 升 **v3.1**，水位 JSON 增加 `appVersion/appVersionCode`，新增 §D-28。
+- `00-current-state.md` 更新时间戳、版本行、文件分工 `ImagePick` → `FilePick`、§4 第 18 行、
+  §7 移除「版本号是否对齐」待决项。
+- `sync-baseline.json` 增加 `appVersion: 0.4.7` / `appVersionCode: 400799`。
+- 代码水位不变：91 个 `.ets` / 35615 行。
+
+
+---
+
+## 2026-12-06 · 第六批（用户三项反馈实修）
+
+1. **设置系统返回白屏**：`SettingsRoutePage` 根 `NavDestination.onBackPressed` 自己处理返回。子页存在时 pop 一层，根页则调用 `SheetParam.onClose()` 收起整个设置覆盖层，不再让空 `Navigation` 留在屏幕上。
+2. **侧边栏按钮与侧聊高度对齐**：左侧按钮图标外层 `Stack` 原为顶对齐，改为 44×44 `Column` 垂直/水平居中。截图复核两图标中心线一致。
+3. **对端机型格式**：`DeviceName.deviceLabel()` 改为 `品牌 型号代码 - 型号名称`；品牌已包含在名称且缺少代码时才折叠，防止重复。模拟器日志实测 `hello.name=HUAWEI emulator`，与系统字段一致；真机按实际字段生成。
+
+验证：`assembleHap` BUILD SUCCESSFUL；`aa test` 51/51；最终包已装模拟器并启动。设置返回的根路由处理已编译校验，受当前自动化工具限制，未完成设备上的系统返回键端到端点击回归。
+
+
+### 4. 沉浸式收口（20:57 追加）
+
+- 用户反馈状态栏与底部仍有独立底色；定稿为「背景延伸、内容避让」，不是隐藏系统栏。
+- 真机日志：`avoid area status=39 top=39 bottom=28`；会话页与抽屉截图确认顶部标题不与状态栏重叠、输入框/齿轮避开手势区，深浅色均跟随主题。
+- 实现注意：沉浸式后 `getWindowAvoidArea(TYPE_SYSTEM).topRect` 会归零但状态栏仍可见，必须在切换全屏布局**之前**测量并保留状态栏高度。
+
+### 5. 沉浸式二次收口（21:25 追加，D-031）
+
+用户澄清「深色是自己改的配置」，但「状态栏、底部手势区与页面背景不融合」依然存在 —— 上一批的透明方案只解决了「不遮挡」，没解决「不同色」。
+
+**根因（控件树 + 像素采样，不是推测）**：
+
+1. `uitest dumpLayout` 显示应用根 `Stack` 从 `y=137` 起，状态栏 `0–136px`、底部手势区 `2734–2832px` 完全由**系统窗口层**绘制，应用布局碰不到。v3.3 把两个系统栏设成 `#00000000` 透明，露出的窗口底色由**系统颜色模式**决定；而主题是**应用内**用户自己改的，两者不同步 —— 应用内深色、系统浅色时就留下浅色/黑色带。
+2. 根布局底色固定取 `colors().bg`，但抽屉主体是 `home` 色：浅色 `#F5F6F8` vs `#EEF1F5`、深色 `#0F1115` vs `#1B1F27`。抽屉一开，「上下两条」与中间必然差一档。
+
+**修法**：系统栏 `statusBarColor` / `navigationBarColor` 改取 `AppState.systemBarColor()` 的**实色**（跟随最上层页面：抽屉开 → `home`，其余 → `bg`），`Index` 根布局背景同色；`EntryAbility.onConfigurationUpdate` 处理系统深浅色切换，`Index.syncSurface()` 在主题 / 系统深浅色 / 抽屉 / 覆盖层变化时同步底色与图标明暗。实色系统栏 + 应用根自绘同色背景互为双保险，无论全屏模式下系统栏是否绘制都融合。
+
+**像素验证**（`snapshot_display` 1280×2832 + PIL 逐行采样，JPEG 压缩带来 ±2 误差）：
+
+| 场景 | 改前（状态栏 / 主体 / 底部） | 改后（状态栏 / 主体 / 底部） |
+|---|---|---|
+| 浅色抽屉 | `#F5F6F8` / `#F0F1F5` / `#F5F6F8`（上下差一档） | 三者均 `#F0F1F5` |
+| 深色会话页 | 系统栏底色随系统模式，与应用内深色不同步 | 三者均 `#101115`（≈ `bg #0F1115`） |
+| 深色抽屉 | 同上 + `home` 差一档 | 三者均 `#1B1F28`（≈ `home #1B1F27`） |
+| 深色设置页 | — | 三者均 `#101115` |
+
+验证：`assembleHap` BUILD SUCCESSFUL、`aa test` **51/51**；新包（`0.4.7 / 400799`）已装模拟器并启动。为验证深色临时切过主题，**已切回用户原值「系统」**（浅色），恢复后采样全屏 `#F5F6F8`。
+
+**仍未实测**：① 系统颜色模式切换触发的 `onConfigurationUpdate` 路径（只做到编译通过 + 应用内主题切换实测）；② 真机（非模拟器）上的最终观感。两项留待下轮装机复验，不影响本批的功能状态（已完成·真机模拟器）。
+
+### 6. 抽屉底部手势区暗带（21:32 追加，D-032）
+
+用户反馈：D-031 之后状态栏已融合，但**底部仍有一条横线**（深色抽屉截图红框标注）。
+
+**定位（放大 + 逐行扫描，不是推测）**：把截图颜色相对 `home` 基准放大 16 倍后，暗带呈**渐隐**（浅色 `#F0F1F5 → #D2D4D8 → #F0F1F5`、深色 `#1B1F28 → #171B24 → #1C2029 → #1B1F28`），且**横贯抽屉面板宽度、在面板右缘 `x ≈ panelWidth` 处截断**，右侧被遮罩压暗的会话页上没有 —— 因此不是系统栏色差，而是 `view/AppDrawer.ets` 面板的 `.shadow({ radius: 24, color: '#40000000', offsetX: 6, offsetY: 0 })`。ArkUI 的 `shadow(radius)` 是**全向**高斯扩散；沉浸式下根布局把底部 `safeBottom` 让给系统栏，向下扩散的那部分阴影正好叠在手势区的实色上，形成一条可见暗带。
+
+**上一轮漏检原因**：D-031 的像素表按 `0.002 / 0.015 / 0.03 / …` 稀疏比例采样，采样点恰好跳过 `y ≈ 2729–2755` 这 20~30px 的带子，才误判成「三段同色」。沉浸式验收必须**逐行扫描**底部安全区，不能只取几个比例点。
+
+**修法**：移除面板的全向阴影。面板与会话页之间已有 RN 的 32% 遮罩（`#52000000`）承担层次区分，底部由根布局与系统栏填同一实色，整屏只剩一种底色。这是对 RN `Drawer.tsx` 的 `shadowOffset.width: 6` / `elevation` 的**平台渲染差异取舍**：RN 的 elevation 阴影被非沉浸式系统栏遮挡，鸿蒙的全向 `shadow` 在沉浸式下必然溢出手势区；`clip` 对独立绘制层的 shadow 不保证生效，故不采用「裁阴影」而直接不画。
+
+**逐行像素验证**（`snapshot_display` 1280 × 2832，逐行取主色，JPEG ±2）：
+
+| 场景 | 改前底部 | 改后底部 |
+|---|---|---|
+| 浅色抽屉 | `y=2735 → #D3D4D8`（主体 `#F0F1F5`），`y=2729–2751` 共 **19 行**偏离 > 6 | 全屏恒定 `#F0F1F5`，偏离行数 **0** |
+| 深色抽屉 | `y=2735 → #171B24`、`2747 → #1A1E27`、`2758 → #1C2029`（主体 `#1B1F28`） | `y=5 … 2823` 恒定 `#1B1F28` |
+
+`y ≈ 2803` 的 `#DFE0E4` 是系统手势提示条（白色横条），两种主题、改前改后都存在，属系统绘制，不在本条范围。
+
+验证：`assembleHap` BUILD SUCCESSFUL、`aa test` **51/51**；新包已装模拟器并启动。为验证浅色临时切过主题，**已切回用户当班值「深色」**（恢复后会话页采样 `#101115`）。
+
+### 7. 设置页两项交互修复（21:40 追加，D-033 / D-034）
+
+用户反馈「设置页面还有很多的 bug」，举了两个例子，逐个定位如下。
+
+**① 外观切换后选中色块不动（D-033）**
+
+`SettingsHomePage` 用 `@Builder segmented(label, options, value, onPick)` 把 `this.app.themeMode` 当**普通字符串参数**传给 `MgmtSegmented`。ArkUI 的 `@Builder` 基本类型参数是**按值传递**：`value` 只在首次构建求值一次，之后 `app.themeMode`（`@Trace`）变化不会刷新 `@Builder` 内部组件树 —— 所以整页颜色都跟着变了，唯独选中色块停在旧档位。项目里其他页面（`BotDetailsPage` / `GroupSettingsPage` / `ProvidersPage` / `CapabilitiesPage` 等）都是直接在 `build()` 里写 `MgmtSegmented({...})`，因此只有设置页中招。
+
+修法：删掉 `@Builder segmented()`，新增 `@ComponentV2 struct SettingsSegmented`，`value` 用 `@Param`；父 `build()` 里 `value: this.app.themeMode` 直接读 `@Trace` 字段，依赖链完整。外观 / 语言 / 回车发送三组一起换。
+
+**②「电脑 → 添加电脑」没反应（D-034）**
+
+`ComputersPage.addComputer()` 原本只做 `this.app.hasComputer = false`。`Index` 确实会因此把根内容切成 `PairView`，但设置页是 `sheetHost` 里的**不透明全屏覆盖层**（`backgroundColor(bg)`），把配对页整个盖住，用户看到的界面毫无变化。
+
+修法：设置页「电脑」行 push 时随路由带一个 `SheetParam`（`onClose` → `SettingsRoutePage.close()` → `Index.closeSheet()`）；`ComputersPage` 先置 `app.pairing = true`（让根内容切到配对页，同时保留 `hasComputer`，「取消」才能回会话页），再调 `onClose()` 收起覆盖层。不再改 `hasComputer`，语义也更贴近 RN 的 `setAdding(true)` / Boot 切 Pair 屏。
+
+**验证**（装机 + `uitest` + 像素 / 控件树）：
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| 外观切浅色 | 页面变色、选中块仍在「深色」 | 页面 `#101115 → #F5F6F8`，选中块 `#171A21(深色档) → #FFFFFF(浅色档)` |
+| 添加电脑 | 界面无变化 | 控件树出现「配对 / 等待扫描配对码 / 扫描二维码 / 取消」，覆盖层消失 |
+| 配对页「取消」 | — | 回到会话页（可再次打开设置） |
+| 设置页 11 个入口 | — | 逐个点击 + `dumpLayout` 校验子页标题，**全部有响应** |
+
+11 个入口：电脑 / 通知 / 应用更新 / 模型 / 连接器 / 能力 / 用量 / 密钥 / 位置 / 更新与诊断 / 关于 DS Bot。团队组后四项需先 `swipe` 滚动；返回统一用 `uitest uiInput keyEvent Back`（实测有效）。
+
+验证：`assembleHap` BUILD SUCCESSFUL、`aa test` **51/51**；新包已装模拟器，主题恢复深色、设置覆盖层已关闭。
+
+### 8. 服务商色块 / 深色输入框 / 用量页 1:1（21:58 追加，D-035 / D-036 / D-037）
+
+用户反馈三点：①「模型 → 添加服务商 → 已知服务商」点击色块不变；② 设置页有输入框「暗纹」时深色模式展示不对；③ 用量页与原安卓不一样，要求重新 1:1 复刻。
+
+**① 已知服务商色块（D-035）**
+
+`ProvidersPage` 里 `chip(label, selected, palette, onTap)` 与 `textAction(label, color, enabled, action)` 都是 `@Builder` 函数。`selected = this.draftProvider === option.id`、`enabled = this.draftProvider.trim().length > 0` 都是**按值**传入（D-033 同一个坑）：点完 `draftProvider` 变了，Builder 内部不刷新 —— 色块不动，「添加」按钮也一直灰。改前深色截图确认：点 `deepseek` 后所有胶囊仍是同一个 `hover` 色。
+
+修法：改成 `@ComponentV2 struct ProviderChip` / `TextAction`，`selected` / `usable` / `onTap` 走 `@Param`，配色由组件内部 `this.app.colors()` 直接读（主题切换也刷新）。**注意 `enabled` 是 `CustomComponent` 的通用属性名**，做 `@Param` 会编译报 `Property 'enabled' ... base type 'CustomComponent'`，改名 `usable`。10 处调用点一起换。
+
+**② 深色输入框暗纹（D-036）**
+
+改前深色截图：「供应商名称」label 下面还有一行几乎看不见的同名 placeholder，其余 `MgmtField` 同理；`SecretField` 虽有 1px 边框，placeholder 也偏暗。两个根因：
+
+- `MgmtField` / `SecretField` / `ConnectorsPage` 的输入控件**都没设 `placeholderColor`**，系统默认色在深色下极暗；
+- `MgmtField` 是「label 常驻 + 同文 placeholder」的**无边框** `TextArea`，与 RN `settings-pages.tsx:89` 的 `LabeledInput`（`props.value` 为空时只靠 placeholder 承担字段名、1px `p.line` 边框、圆角 10、padding 12、height 40）完全不同，深色下只剩两行暗字 —— 即用户说的「暗纹」。
+
+修法：沿用项目既有约定，**鸿蒙用 `sub` 对应 RN 的 `p.ink3`，不新增 `ink3` 字段**；`MgmtField` 改为 LabeledInput 语义（有值才浮 label）+ 边框/圆角/内边距 + 显式 `.placeholderColor(sub)`；`SecretField` 与 `ConnectorsPage` 三处输入同样显式设色并统一圆角 10 / padding 12。
+
+**③ 用量页 1:1 复刻（D-037）**
+
+旧 `TeamUsagePage` 文件头自己就写着「RN 的堆叠柱状图 `UsageChart` 与活动热力格 `Activity` 未实现，改为按成员/模型/类型排行 + 明细表」——「按类型」与「明细」都是 RN 没有的自造区块。本轮按 `mobile/src/screens/usage.tsx` + `mobile/src/team/usage.ts` + `ds-bot/src/client/usage-data.js` 整体重写：
+
+| RN 区块 | 鸿蒙落地 |
+|---|---|
+| 横向滚动的 5 个 `Choice` 时间范围 | `UsageChoice` 胶囊 + 横向 `Scroll` |
+| `Totals`（hero 44px 大数 + 2×2 指标） | `UsageCard` 同结构 |
+| `UsageChart`：By Bot / By model、3 条网格线、堆叠柱、点柱出 tip、X 轴刻度、图例 | 全部补齐；`usageChart` 的 7 系列上限与 More(-1)/Other(-2) 合并照抄 |
+| `Ranking`：Bots / Other / Models | 三张卡，32×32 glyph + 进度条 + 副标题 + 占比 |
+| `Activity`：53 周 × 7 天热力格 + Light/Heavy 图例 | 横向滚动热力格 + 5 档图例 |
+| ~~按类型 / 明细表~~ | **删除**（RN 无对应物） |
+
+口径照 `usage-data.js`：`tokensOf = input+cacheRead+cacheWrite+output`、cacheWrite 计入 input、`bucketsOf/spanOf/keyOf` 桶边界、`previous` 上一周期、`usageActivity` 364 天窗口。
+
+平台降级（已写进 `TeamUsagePage.ets` 文件头）：`BotMark` / `ModelLogo` → 32×32 首字母方块（RN 的 `entry.glyph ?? 方块` 本身有此 fallback）；`team.prefs.usageModelColors` 未接入，按 `MODEL_INKS[id % 7]` 取色；X 轴刻度由百分比绝对定位改等宽 Row；网格线由 absolute bottom 改 Column 等分；时区仍传空串。
+
+**验证状态（21:58 初版 → 22:11–22:24 补齐）**：`assembleHap` **BUILD SUCCESSFUL**；初版验证到一半 `hdc list targets` 变空、`127.0.0.1:5555` 无监听，装机 / `uitest` / `aa test` 未执行。随后重新拉起 `Mate 90 Pro` 模拟器（`Emulator.exe -start`，WHP 加速可用），`127.0.0.1:5555` 恢复 **Connected**，新包 `0.4.7 / 400799` 降级覆盖安装并重启，三项逐项实测：
+
+| 项 | 改前 | 改后（深色，1280×2832 像素 + 控件树 + 截图） |
+|---|---|---|
+| ① 已知服务商色块 | 点 `deepseek` 色块不变、「添加」恒灰 | `deepseek` `#23262D → #69A4B4`（accent 选中），`anthropic` 保持 `#171A21`；滚到底部「添加」亮青可用、「取消」灰；按钮区出现 `#50B0C0` 像素（改前该区纯 `#101020`） |
+| ② 深色输入框 | label 常驻 + 同名极暗 placeholder、无边框「暗纹」 | 全部输入框 1px 边框可见（左缘 `#171A21 → #2C2E3A`）、圆角 10、内部背景与卡片同为 `#171A21` 无暗纹色块；placeholder 清晰（供应商名称 / `https://api.example.com/v1` / API 密钥 / `gpt-4o, claude-3-5-sonnet`） |
+| ③ 用量页 1:1 | 无图表、无热力格，多出「按类型」「明细」 | 5 个范围胶囊（7 天高亮）、`1.08B` hero + 2×2 指标、堆叠柱状图（网格线 629M/315M/0 + X 轴 11/30~12/6 + 图例 DSH Agent/Chief/其他）、Bot/其他/模型 三张排行卡、53 周×7 天热力格 + 5 档「少→多」图例 +「过去一年有 31 天活跃」；**无**「按类型」「明细」 |
+
+交互分支另测：范围胶囊 `7 天 → 30 天` 选中态 `#53C1D0 → #5EAFCC` 移动；「按 Bot → 按模型」选中态 `#4EB8C6 → #6AB7D3` 移动且图表重绘 —— 均证明 `@ComponentV2`/`@Local` 状态刷新链路通。
+
+`aa test` **51/51**（Failure 0 / Error 0）；`hilog -r` 无 error/exception/crash。最终界面已回到会话页，主题保持深色、沉浸式三段同色（状态栏/底部 `#101115`）。截图留档：改前 `dsb_add_chip.jpeg`、`dsb_add_custom.jpeg`、`dsb_usage_before.jpeg`；改后 `dsb_v_pick.jpeg`、`dsb_v_addbtn.jpeg`、`dsb_v_custom.jpeg`、`dsb_v_usage.jpeg`、`dsb_v_usage3.jpeg`、`dsb_v_bymodel2.jpeg`、`dsb_v_30d.jpeg`、`dsb_v_final.jpeg`。
+
+**遗留未实测**（沿用 D-031）：系统颜色模式切换触发的 `onConfigurationUpdate` 路径、真机（非模拟器）最终观感。
+
+### 9. 设置其余入口输入框暗纹（D-038，22:30–22:52）
+
+用户反馈「设置中其他地方的暗纹展示还是有问题」。D-036 当时只覆盖了 `MgmtField` / `SecretField` / `ConnectorsPage` 三处，**其余输入控件全部漏了**。
+
+**审计方法**：写脚本按缩进收集每个 `TextInput` / `TextArea` 的整条属性链，统计缺失项（首版脚本把分段截断在第一个 `)` 上，导致已修好的也被误报，改为按缩进回退判定后结果可信）。最终结论：**全工程 25 处输入控件中 12 处缺 `placeholderColor`**。
+
+**根因**：RN 侧这些输入框本身就是**无边框行内输入**（`manage.tsx:551/823/855/857/961/962/969/970/985/991/1077/1220/1221`、`chat/composer.tsx:97`），唯一必需的是 `placeholderTextColor={p.ink3}`；鸿蒙侧漏设后走系统默认占位色，深色下几乎不可见 —— 即用户说的「暗纹」。**不需要加边框**，加了反而偏离 RN。
+
+**修法**（沿用既有约定，鸿蒙 `sub` 对应 RN `p.ink3`，不新增 `ink3` 字段）：
+
+| 文件 | 处数 | 改动 |
+|---|---|---|
+| `pages/mgmt/SecretsPage.ets` | 2 | 名字 / 粘贴或输入密钥，补 `.placeholderColor(sub)` |
+| `pages/mgmt/MemoryPage.ets` | 3 | 主题 / 内容 / 问记忆 |
+| `pages/mgmt/SchedulesPage.ets` | 6 | 任务名 / 要它做什么 / YYYY-MM-DD / HH:MM×2 / 每隔数字 |
+| `pages/mgmt/FolderPage.ets` | 1 | 文件夹完整路径 |
+| `pages/mgmt/BotNewPage.ets` | 1 | 新成员（该页用 `this.colors()` 而非 `this.app.colors()`） |
+| `pages/PairPage.ets` | 1 | `ink2` → `sub`（RN `Pair.tsx:46` 用的是 `p.ink3`，原值偏离） |
+| `view/Composer.ets` | 1 | `ink2` → `sub`（RN `chat/composer.tsx:97` 用 `p.ink3`） |
+
+**验证**（`assembleHap` BUILD SUCCESSFUL → 装机 `0.4.7 / 400799` → 深色实测）：
+
+| 页面 | 入口路径 | 占位文字主色（像素提取） | 结论 |
+|---|---|---|---|
+| 密钥 | 设置 → 密钥 | `#9299A3` | ✅ 清晰，卡片底 `#171A21` 无暗纹 |
+| 定时任务 | 会话页标题胶囊 → 详情 → 计划任务 | 任务名 `#9097A1` / 要它做什么 `#9097A1` | ✅ 6 处全清晰 |
+| 记忆 | 会话页标题胶囊 → 详情 → 记忆 | `#8F95A1` | ✅ 清晰 |
+| 新建成员 | 抽屉右上「＋」→ 新建 Bot | `#8F96A0` | ✅ 清晰（上一轮误判为「无路由」，实际走 `Index.openSheet('BotNew')`） |
+
+参考值 `sub`(深色) = `#8E98A6`，实测四页均落在 `#8F95A1`～`#9299A3`（抗锯齿略亮），**占位色链路全通**。`09:00` 这类已填值走 `ink` `#ECEFF6`，正确。
+
+`aa test` **51/51**（Failure 0 / Error 0）；`hilog -r` 后重启应用，日志无 error/exception/crash。
+
+**未触发项**：`FolderPage` 的「文件夹完整路径」输入框只在 `!browsable` 时渲染（`FolderPage.ets:300`）。`browsable` 由电脑端 `folders` 端点的 `picker` 字段决定：`ds-bot/src/host/folders.js:381` 只在 `kind` 为 `'native'` / `'browse'` 时回填该字段，`kind` 来自 `app/engine/index.js:77` 的 `shouldUseNativeDirectoryPicker` —— **Windows / macOS 恒为 `'native'`**，Linux 有 `zenity`/`kdialog` 也为 `'native'`。因此 `browsable = false`、**手填模式本应生效**。实测位置页只见「团队工作区」一行、未见输入框，说明当时并未真正进入 `FolderPage`（`LocationPage:74` 的 `pushPathByName('Folder', param)` 需点该行才跳）。此项留待复验。
+
+
+
+### 10. 侧聊页顶部双层标题 / 暗字（D-039，22:58–23:05）
+
+用户反馈「深色模式下侧聊顶部文字颜色问题」。
+
+**现象**：侧聊页顶部出现**两层标题** —— 上层原生标题栏的「侧聊」深色几乎看不见，下层自绘的「Chief / 侧聊」正常。
+
+**根因**：`SidePage` 已经自绘了头部（Bot 名 + 副标题 + 关闭），却**又叠了 `.title('侧聊')`**。`NavDestination` 的原生标题栏**不跟应用内主题**，标题文字取系统默认色；主题是应用内设置的（用户自己切了深色），两者不同步，深色下标题文字与背景同处 `#101115` 级别 —— 与 D-031 系统栏同类问题。**这正是 `.title()` 这个写法本身的问题，不是颜色值配错。**
+
+改前像素实测：原生标题栏文字区（`y=158..276`）**亮像素 0**，文字与背景 `#101115` 完全不可分；自绘头部 `Chief` `#E8EBF2`、副标题 `#8F96A0` 正常。
+
+**修法**（照 RN `side.tsx:53-64` 的 `styles.head`，并沿用项目既有约定）：
+
+| 改动 | 说明 |
+|---|---|
+| 删 `.title('侧聊')` | RN 原版只有一层自绘头部，没有系统标题栏 |
+| 加 `.hideTitleBar(true)` | 项目里所有自绘头部的页面都这么写（`ChatPage` / `BotDetailsPage` / `BotNewPage` / `AppUpdatePage` / `ComputersPage` / `BotBrowserPage` / `BotEditPage` / `Index`），`SidePage` 是唯一漏的 |
+| 补返回箭头 | RN `ChevronLeftIcon size={20} color={p.ink2}` + `headBtn` 40×40；鸿蒙沿用 `MgmtHeader` 的 `Text('‹')` 28 号 `ink2` 写法，点按 `stack.pop()` |
+| 补 Bot 头像 | RN `<Avatar bot={bot} dark={dark} size={28} ring={p.main} />`；鸿蒙 `AvatarView`（`avatarSize: 28` + `lookShape` / `lookColor` / `storedShape` / `storedColor`） |
+| 新增 `botIdText()` / `botAvatar()` / `botTint()` | `bot()` 可能返回 `undefined`，头像三个字段要安全取值，取不到退回首字母色块 |
+
+**验证**（`assembleHap` BUILD SUCCESSFUL → 装机 → 深色实测）：
+
+| 元素 | 实测像素主色 | 应取 | 结论 |
+|---|---|---|---|
+| 头部上方空白带 | `#171A21`（卡片色） | — | ✅ 原生标题栏已消失，无残留 |
+| 返回箭头 | `#959DA8` | `ink2` `#98A5B0` | ✅ |
+| Bot 名 `Chief` | `#E8EBF2` | `ink` `#E8EDF3` | ✅ |
+| 副标题「侧聊」 | `#9197A7` | `sub` `#8E98A6` | ✅ |
+
+返回箭头功能实测可用（点 `[125,227]` 回到会话页，控件树确认）。`aa test` **51/51**（Failure 0 / Error 0）；`hilog -r` 后重启并进侧聊页，日志无 error/exception/crash。
+
+### 11. 设置-电脑页返回图标与侧聊页不统一（D-040，23:07–23:12）
+
+用户反馈「设置 - 电脑左上角的返回图标改下，预期：大小和位置与侧聊页统一」。
+
+**现象**：`ComputersPage.backRow()` 用的是 `SymbolGlyph($r('sys.symbol.chevron_left'))`，与 D-039 刚按 RN 补齐的侧聊页头部（`Text('‹')`）不是同一套写法，视觉上明显小一圈、位置更靠左。
+
+**差异对照（改前）**：
+
+| 项 | 侧聊页 / `MgmtHeader` | 设置-电脑页（改前） |
+|---|---|---|
+| 图标 | `Text('‹')` | `SymbolGlyph($r('sys.symbol.chevron_left'))` |
+| 字号 | `28` | `FontSize.body`（= 17） |
+| 尺寸 | 固定 `width(40).height(40)` | 仅 `constraintSize({ minWidth: 44, minHeight: 44 })`（下限，非固定） |
+| 头部左右边距 | `Space.lg`（16） | `Space.sm`（8） |
+| 右侧占位 | `40` | `44` |
+
+**改法**：三处对齐到侧聊页/`MgmtHeader` 的写法 —— `Text('‹')` + `fontSize(28)` + 固定 `40×40` + `textAlign(Center)` + `ink2`；头部 `padding` 左右 `Space.sm` → `Space.lg`；右侧占位 `Row().width(44)` → `width(40)`（保持标题真正居中）。**未动**标题字号（16/600）与头部高度（52）。
+
+**验证**（`assembleHap` BUILD SUCCESSFUL → 装机 → 控件树实测，density 3.5）：
+
+| 页 | 箭头控件 bounds | 宽×高 | 箭头字形像素 | 主色 |
+|---|---|---|---|---|
+| 侧聊页 | `[56,164][196,304]` | 140×140 | — | `#959DA8` |
+| 设置-电脑页 | `[56,157][196,297]` | 140×140 | `x=112..139` 宽 28 | `#9DA7B1` |
+
+**横向左缘同为 `x=56`（= 16vp × 3.5）、框体同为 140×140（= 40vp），大小与水平位置完全一致**；颜色 `#9DA7B1` 贴合 `ink2` `#98A5B0`。纵向差 7px（≈2vp）来自两页头部容器高度不同（侧聊页头部自适应 56vp，电脑页固定 `height(52)`），不影响横向对齐，属预期。点击实测：点 `[126,227]` 回到设置首页（控件树确认「设置」标题 +「完成」+「电脑」条目可见）。`aa test` **51/51**（Failure 0 / Error 0）。
+
+**遗留**：全工程仍有 9 处 `SymbolGlyph`（`Index` 新建菜单、`Composer`、`Dock`、`DrawerContent`），都是 RN 侧本来就用图标的地方，**不在本次范围内**，未动。
+
+### 12. 全仓静态检查与冗余清理（D-041，23:13–23:35）
+
+用户要求「再次检查整个项目，做一轮静态检查 + 冗余处理 + 清除残留或者废弃不用的代码」。
+
+**前置：工程不是 git 仓库**（无 `.git`），删除无版本控制兜底 → 先全量备份源码到 `E:/ai/DS_Bot_backup_20261206_2313`（129 文件 / 2.0M，含 `entry/src`、`AppScope`、`docs`、根配置文件）。
+
+#### 扫描方法
+
+写脚本按缩进回退收集每个 `TextInput`/`TextArea`/声明的完整属性链判定缺失（沿用 D-038 的教训）。**引用判断必须纳入 `ohosTest`**，否则会把测试在用的符号误判为死代码。
+
+#### 清理清单
+
+| 类别 | 数量 | 明细 |
+|---|---|---|
+| 未使用 import | 21 处 / 9 文件 | `RpcClient`(hilog)、`ChatPage`(SignalDot, Palette)、`Index`(Palette)、`BotEditPage`(storedShape, storedColor)、`BotNewPage`(storedShape, storedColor, lookColor, lookShape, MgmtRow)、`GroupSettingsPage`(roomTitleOf)、`PairPage`(BusinessError, Palette, Radius, ChipDot)、`DrawerContent`(Palette, Radius, FontSize)、`SidebarList`(Palette, FontSize) |
+| 纯别名包装 | 4 | `swatchColor`(=inkOf)、`shapeOfBot`(=lookShape)、`colorOfBot`(=lookColor)、`ConnectorsPage.pendingOf`(=直接读 row.pending) |
+| 未用工具函数 | 11 | `MAIN_LOOK_SHAPE`、`isRejected`、`fieldNum`/`fieldObj`/`fieldBool`、`stateBlockCount`、`learningLabelOf`、`botHasPending`/`roomHasPending`、`onPrefsChange`(+`prefListeners` 订阅侧与 forEach)、`bytesEqual`、`dockEntryCount` |
+| 自检链 | 4 | `formulaSelfTest` + `FormulaTestRow`/`FormulaCase`/`runCase` |
+| 死类 | 4 | `UsageSum`(有 UsageTotals)、`BotResult<T>`(有 SendResult)、`TeamListDataSource` + `TeamListItem` |
+| 死常量 | 12 | `TASK_*`×7、`CAP_*`×4、`STATUS_PENDING`（对应字段解析走 `readBool`/`readStr`，不做状态串比较） |
+| 死私有成员 | 6 | `ChatPage.initialized`、`BotUsagePage.isEmpty`（逻辑还错：`sumOf(...) < 0` 恒假）、`BotDetailsPage.openChat`/`toggleMain`、`GroupDetailsPage.openChat`、`ConnectorsPage.pendingOf` |
+| 死组件 | 1 | `SignalDot.ets` 的 `ChipDot`（55 行，只有声明） |
+| 死文件 | 4 | `common/I18n.ets`（3 行恒等函数 `t(k,_l){return k}`）、`common/QR.ets`（585 行）、`ohosTest/QRTest.test.ets`（413 行）、`ohosTest/Ability.test.ets`（34 行 DevEco 模板默认测试，断言 `'abc'` 含 `'b'`） |
+| 模板残留 | 17 处 | `EntryAbility` 15 处 + `EntryBackupAbility` 2 处 `'testTag'` → 改 `TAG` 常量；`DOMAIN` 由模板默认 `0x0000` 统一为项目约定的 `0x4453` |
+| 死资源 | 151 项 | `string.json` 156→40、`color.json`(base) 35→1、`color.json`(dark) 35→1、`float.json` 整文件删除（唯一项 `page_text_font_size` 未用，且删空后 hvigor 报 `11203005: array node 'float' cannot be empty`） |
+| 连带死符号 | 4 | 删完后二次扫描新暴露：`GroupDetailsPage.ChatRouteParam`、`Avatar.lookColor`/`lookShape`、`Models.BotError` |
+
+**用户决策项**（AskUserQuestion）：死资源「全删」、`QR.ets`+`QRTest`「删」、两个 `openChat`「删掉」。
+
+#### 关键判断：死代码 vs 功能缺失
+
+「完整实现但无人调用」的方法不能盲删，可能是**漏接的 UI 入口**。逐个对照 RN：
+
+| 符号 | RN 侧 | 结论 |
+|---|---|---|
+| `BotDetailsPage.toggleMain` | RN `manage.tsx:486` 的主成员开关在**编辑页**；鸿蒙 `BotEditPage:743` 已实现且 `setMain` 已调用 | 冗余，删 |
+| `BotDetailsPage.openChat` / `GroupDetailsPage.openChat` | RN 详情页只有 `BackRow`，无「打开会话」；鸿蒙详情页由会话页标题胶囊进入，返回即回会话 | 冗余，删 |
+| `stateBlockCount` | 注释写「`DiagnosticsPage` 的只读行用」，但全工程**不存在 DiagnosticsPage** | 给已删页面用的残留，删 |
+| `encodeQR` | 被 ohosTest 引用 | 保留（后随 `QR.ets` 整体删除） |
+
+#### 踩坑
+
+1. **Python `write_text` 在 Windows 上把 LF 改成 CRLF** —— 12 个文件行尾被改，导致 diff 显示整文件差异、无法审查真实改动。修复：按备份的行尾风格逐文件还原（`read_bytes` + `write_bytes`）。**后续脚本改文件一律用 bytes 读写**。
+2. **删除脚本对「无 `{` 的单行声明」会一直向下吞到第一个 `{}` 块** —— 删 `ChatPage.initialized` 时连带吞掉了 `lastKind`/`lastId` 和整个 `aboutToDisappear()`（清理订阅 + 清 `activeChatId`，属关键逻辑）。从备份精确恢复。**单行声明不能走括号匹配删除**。
+3. `float.json` 删空后 hvigor 报 `11203005`，只能删整个文件。
+4. `*Builder` 系列（27 个）不在代码里被引用，靠 `router_map.json` 的 `buildFunction` 注册 —— 扫描必须排除，否则会误删全部路由入口。
+
+#### 验证
+
+| 项 | 结果 |
+|---|---|
+| `assembleHap` | BUILD SUCCESSFUL |
+| 三轮扫描收敛 | 未使用 import 21→0、死导出 51→0、未使用私有 6→0 |
+| `aa test` | **40/40**（Failure 0 / Error 0） |
+| 装机启动 | 深色会话页渲染正常；hilog 见 `A04453/DSBot: call notices ok rtt=285ms`，通知轮询正常 |
+
+**测试数 51 → 40 的构成说明**：`QRTest.test.ets:348` 用 `for (vi < QR_EXPECT.length) it(...)` **动态生成**用例 —— 4 个静态 `it(` 声明实际产出 **10 个用例**。51 − 10(QRTest) − 1(Ability 模板) = 40，数字吻合。损失的 10 个用例覆盖的是**主代码零引用**的二维码生成能力（鸿蒙配对走 `@kit.ScanKit` 扫码，不生成二维码）。
+
+#### 规模变化
+
+| | 清理前 | 清理后 |
+|---|---|---|
+| main ets | 91 文件 / 36515 行 | **89 文件 / 35448 行** |
+| ohosTest | 7 文件 / 1416 行 | **5 文件 / 967 行** |
+| 资源项 | 156 string + 70 color + 1 float | **40 string + 2 color + 0 float** |
+
+---
+
+### 13. 非代码文档与配置审计（D-042，23:30–00:05）
+
+用户要求「非代码的文档和配置也一并检查下」。**先只读盘点，用户逐项决策后再动手**；备份到 `E:/ai/DS_Bot_backup_20261206_2340`（docs + .shared + 8 个配置文件，4.3M）。
+
+#### 已核实无问题（不动）
+
+| 项 | 结论 |
+|---|---|
+| `router_map.json` 27 条 | 目标文件与对应 `@Builder` 全部存在 |
+| `string.json` 40 条 | 全部被引用，无死资源 |
+| `main_pages.json` | `pages/Index` 有效 |
+| `color.json` base/dark | 各 1 项 `start_window_background` |
+| `ohosTest` 5 文件 | 无对已删 `QRTest` / `Ability.test` 的残留引用 |
+| `hvigor-config.json5` | 全默认注释 |
+| `code-linter.json5` | 规则集与 ignore 列表正常 |
+
+#### 改掉的问题
+
+| 类别 | 落点 | 处理 |
+|---|---|---|
+| **签名口令明文** | `.gitignore` | 加 `/.sign`、`/.shared`、`/.workbuddy`；`00-current-state.md` 开头加安全提示（`build-profile.json5` 仍会被跟踪，入库前必须摘掉 `signingConfigs`） |
+| **台账与事实矛盾** | `00` / `03` / `05` / `10` | 10 处：水位 91→**89**、单测 51→**40**、签名「未配」→**已配**、`common/QR` 残留引用、`I18n.ets` 目标改为「待新建」、`§A.3`「只剩三个」→**两个**、`§D-10` 关闭、H-13/H-15 状态、P1 backlog、占位包名 `com.example.ds_bot`→`io.github.fei2411.dsbot` |
+| **`.shared` 残留** | `.shared/artifacts` | 删 `login-oauth-err/out.txt`(50KB)、`login-probe.txt`、`providers-help.txt`、`d5-run.log`、`deveco-direct.jsonl`、`r3-dump.py`、`r3-crops/`、`r3-dumps/`；删空目录 `audit-14/`、`audit-progress/`、`docs/archive/` |
+| **`.shared/README.md` 过期** | `.shared/README.md` | 删掉不存在的 `tasks/design-brief.md` 行；`design-library/` 描述改为「当前只剩 `rework-suggestions.json`」；开头补「已收口转历史归档」说明与清理清单 |
+| **设备类型** | `main` + `ohosTest` `module.json5` | `deviceTypes` 去掉 `wearable`（手机远程控制器，手表形态完全未适配，留着会允许安装后白屏） |
+| **应用数据备份** | `backup_config.json` | `allowToBackupRestore` → **false**，避免配对身份密钥（SecureStore）随系统备份迁移到别的设备；`module.json5` 的 `EntryBackupAbility` 加注释说明已停用 |
+| **模板占位** | `oh-package.json5` ×2 | `description` 填真实项目描述 |
+| **空文件 / 缺换行** | `local.properties`、`entry/.gitignore` | 删掉只剩注释的 `local.properties`（DevEco 会自动重建）；`entry/.gitignore` 补末尾换行 |
+
+#### 保留（审计证据，非残留）
+
+- `.shared/tasks/qr-test-vectors.ets.txt` —— 被 `audit-12.md` / `audit-15.md` 当作参考向量证据引用，**不是**规避编译的残留。
+- `.shared/artifacts/rework/*.orig|*.patched` —— `Crypto` / `Noise` / `SecureTransport` / `List.test` 的补丁前后快照。
+
+#### 图标资源（复用安卓品牌图标，已收口）
+
+原先 `AppScope` 与 `entry` 各有一份 `layered_image.json`（md5 相同）和 `background.png`（md5 相同），`foreground.png` 不同 —— 对图后确认**两份都是 DevEco 默认模板四宫格，项目没有自定义图标**。
+
+用户选择**沿用安卓品牌图标**。安卓侧 `mobile/assets/` 正好是分层自适应图标（1024×1024）：`android-icon-background.png`（纯色 `#EEF1F7`）、`android-icon-foreground.png`（蓝鲸，透明底）、`android-icon-monochrome.png`、`icon.png`（品牌合成图）。
+
+| 落点 | 来源 | 处理 |
+|---|---|---|
+| `AppScope/.../background.png` | `android-icon-background.png` | 直接转 RGBA |
+| `AppScope/.../foreground.png` | `android-icon-foreground.png` | **放大到鲸鱼宽 66%**（见下） |
+| `entry/.../startIcon.png` | 上面两层合成 | 152×152 + 圆角遮罩（沿用模板尺寸） |
+| `entry/.../{background,foreground}.png` + `layered_image.json` | — | **删除**（与 AppScope 重复） |
+
+**为什么前景层必须放大**：安卓自适应图标画布 108dp、可见区只有 72dp，所以前景里的鲸鱼按安全区画，只占画布 **33%** 宽；鸿蒙 `layered_image` 的遮罩几乎覆盖整张 1024 画布，照搬会让鲸鱼明显偏小。放大到 **66%** 后与品牌图 `icon.png` 的鲸鱼大小一致，四边留白 173/173/298/298 仍大于圆角遮罩半径 230，不会被裁切。
+
+**单一来源已验证**：删掉 `entry` 侧重复份后 `module.json5` 的 `$media:layered_image` 仍能正确解析到 AppScope 资源，`assembleHap` BUILD SUCCESSFUL。
+
+**未用**：`android-icon-monochrome.png`（鸿蒙 `layered_image.json` 只支持 background/foreground，无 monochrome 槽位）。
+
+**中间产物**：曾先手绘过一套「青蓝渐变 + 白色对话气泡 Bot」图标（`/.tmp-shots/gen_icon.py`，已弃用删除），用户看后决定改用安卓品牌图标。
+
+#### 踩坑
+
+1. **hvigor 提示 `A configuration with the same name 'default' exists in sign-config.json5. The configuration in sign-config.json5 takes precedence.`** —— 说明 `build-profile.json5` 里的 `signingConfigs` 其实是**冗余**的，签名实际由 `.sign/sign-config.json5` 决定。摘掉 `build-profile.json5` 的签名段不影响签名（前提是 `.sign` 还在），这让「入库前清理口令」的成本比预想低。
+2. **`.shared` 里的文件不能只看扩展名判残留** —— `qr-test-vectors.ets.txt` 看着像「改扩展名规避编译」，实际被两份审计报告引用为证据。删除前必须 `grep` 引用。
+
+#### 验证
+
+| 项 | 结果 |
+|---|---|
+| `assembleHap`（主模块） | BUILD SUCCESSFUL（14.4s） |
+| `assembleHap`（ohosTest） | BUILD SUCCESSFUL（13.5s） |
+| `aa test` | **40/40**（Failure 0 / Error 0） |
+| 装包 | `entry-default-signed.hap` 安装成功；`aa start` 正常；`bm dump` 显示 `0.4.7 / 400799` |
+| 打包产物核对 | `deviceTypes: ["phone","tablet"]`；`allowToBackupRestore: false` |
+| 图标装机 | 桌面第二页见 `DS Bot` 蓝鲸图标，圆角完整、鲸鱼居中无裁切；打包产物图标被 hvigor 压到 512×512 |
+| 代码水位 | **零改动**（89 文件 / 35448 行不变） |

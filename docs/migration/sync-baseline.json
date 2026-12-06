@@ -1,0 +1,15 @@
+{
+  "rnCommit": "75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104",
+  "rnCommitDate": "2026-12-04",
+  "rnTag": "v0.4.7",
+  "date": "2026-12-06",
+  "endpointCount": 88,
+  "rnFileCount": 151,
+  "demoEtsCount": 89,
+  "demoEtsLines": 35448,
+  "routeCount": 27,
+  "testCaseCount": 40,
+  "appVersion": "0.4.7",
+  "appVersionCode": 400799,
+  "notes": "demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets，不含 ohosTest。testCaseCount = entry/src/ohosTest 下 hypium 用例数（D-041 清理后实测 40；清理前 51，减少的 11 = QRTest 动态生成的 10 + 模板 Ability.test 1）。endpointCount 沿用 88，待下一轮盘点校正（见 03-contract-map §D-1）。"
+}

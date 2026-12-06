@@ -1,0 +1,26 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+**/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+
+# 本地调试产物（截图 / 抓包 / 布局导出）
+/.tmp-shots
+*.ftrace
+*.summary.json
+
+# 签名材料：.sign/sign-config.json5 与 build-profile.json5 里的 signingConfigs
+# 都含明文 keyPassword / storePassword 和本机绝对路径，绝不能进版本库。
+/.sign
+
+# Agent 协作过程产物（审计 / 返工 / outbox / 知识沉淀），非工程源码
+/.shared
+# WorkBuddy 会话记忆
+/.workbuddy

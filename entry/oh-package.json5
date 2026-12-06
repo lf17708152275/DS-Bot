@@ -1,0 +1,10 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "DS Bot 鸿蒙端 entry 模块：配对 / 加密链路 / 团队与会话 / 通知 / 管理台",
+  "main": "",
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}
+
