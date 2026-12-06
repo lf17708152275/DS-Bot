@@ -1,5 +1,5 @@
 {
-  "modelVersion": "26.0.1",
+  "modelVersion": "26.0.0",
   "description": "DS Bot 鸿蒙端（HarmonyOS NEXT / ArkTS）—— 电脑端 DS Bot 的手机远程控制器，一比一复刻 Android RN 版",
   "dependencies": {
   },
@@ -8,3 +8,4 @@
     "@ohos/hamock": "1.0.0"
   }
 }
+
