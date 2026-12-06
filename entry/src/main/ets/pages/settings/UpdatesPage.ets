@@ -20,6 +20,8 @@ import {
   MgmtSectionTitle
 } from '../../view/MgmtUI';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { CrashLog } from '../../services/CrashLog';
+import { DiagExport, ExportResult } from '../../services/DiagExport';
 
 function messageOf(failure: Object): string {
   const record = failure as Record<string, Object>;
@@ -47,10 +49,51 @@ export struct UpdatesPage {
   @Local copied: boolean = false;
   @Local busy: boolean = false;
   @Local error: string = '';
+  /** 手机端已转存的崩溃记录条数（0 = 还没有崩溃，或崩溃后还没重启过）。 */
+  @Local crashCount: number = 0;
+  /** 导出中：防连点重复打包。 */
+  @Local exporting: boolean = false;
+  /** 导出成功后的回执，给用户一个明确反馈。 */
+  @Local exported: string = '';
 
   aboutToAppear(): void {
     this.check();
     this.loadDiagnostics();
+    this.crashCount = CrashLog.list().length;
+  }
+
+  /**
+   * 打包并拉起分享面板。
+   *
+   * 崩溃事件要等**下次启动**才被采集到 —— 所以刚崩完马上点导出可能是 0 条。
+   * 这里不阻断，只在 0 条时把提示写进回执，让客户知道要重启一次再导。
+   */
+  private async exportPhoneDiag(): Promise<void> {
+    if (this.exporting) {
+      return;
+    }
+    this.exporting = true;
+    this.exported = '';
+    try {
+      const result: ExportResult = DiagExport.build();
+      if (!result.ok) {
+        this.error = result.message;
+        this.exporting = false;
+        return;
+      }
+      this.error = '';
+      const kb = Math.max(1, Math.round(result.bytes / 1024));
+      this.exported = result.crashes > 0
+        ? '已打包 ' + result.crashes + ' 份崩溃记录（' + kb + ' KB），请在分享面板里选一个应用发给开发者'
+        : '已打包（' + kb + ' KB），但没有崩溃记录 —— 如果刚崩过，请重启一次应用后再导出';
+      const failure = await DiagExport.share(result);
+      if (failure.length > 0) {
+        this.error = failure;
+      }
+    } catch (failure) {
+      this.error = messageOf(failure);
+    }
+    this.exporting = false;
   }
 
   private async check(): Promise<void> {
@@ -370,6 +413,37 @@ export struct UpdatesPage {
                     this.clearDiagnostics();
                   }
                 })
+              }
+              .width('100%')
+            }
+
+            // 手机端自身的崩溃记录。上面「诊断」分组读的是**电脑端**日志
+            // （`diagnostics-log` 端点），这里才是 App 自己崩掉时的现场。
+            MgmtSectionTitle({ label: '手机端' })
+            MgmtCard() {
+              Column() {
+                MgmtRow({ label: '已捕获崩溃', value: String(this.crashCount) })
+                MgmtDivider()
+                if (this.exporting) {
+                  MgmtRow({ label: '正在打包…', disabled: true })
+                } else {
+                  MgmtRow({
+                    label: '导出手机端诊断包',
+                    hint: '含崩溃堆栈与设备信息，敏感字段自动掩码',
+                    showChevron: true,
+                    onTap: () => {
+                      this.exportPhoneDiag();
+                    }
+                  })
+                }
+                if (this.exported.length > 0) {
+                  MgmtDivider()
+                  Text(this.exported)
+                    .fontSize(FontSize.caption)
+                    .fontColor(this.app.colors().ink2)
+                    .width('100%')
+                    .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
+                }
               }
               .width('100%')
             }

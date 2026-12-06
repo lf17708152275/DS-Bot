@@ -9,6 +9,7 @@ import { TeamStore } from '../data/TeamStore';
 import { Prefs } from '../data/Models';
 import { NoticeCenter } from '../services/NoticeCenter';
 import { BackgroundPolicy } from '../services/BackgroundPolicy';
+import { CrashLog } from '../services/CrashLog';
 
 const DOMAIN = 0x4453;
 const TAG = 'EntryAbility';
@@ -35,6 +36,9 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onCreate');
     Globals.setContext(this.context);
     SecureStore.setContext(this.context);
+    // 崩溃日志采集必须最早装：上次运行遗留的崩溃事件在本次 onCreate 之后随时会回调，
+    // 订阅晚了就漏了。`install()` 幂等，且异步写盘不阻塞启动。
+    CrashLog.install();
     // 冷启动走深链（通知点按 / 扫码）时，把 uri 交给 `Index` 落地。
     EntryAbility.takeLink(want);
   }

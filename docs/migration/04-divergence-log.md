@@ -92,6 +92,7 @@
 | D-040 | `pages/ComputersPage.ets`（`backRow()` 换 `Text('‹')` 28 号固定 40×40、头部 padding `Space.sm`→`Space.lg`、右侧占位 44→40） |
 | D-041 | 全仓死代码与死资源清理（未使用 import 21、死文件 4、死资源 151 项等，见 §12） |
 | D-042 | 非代码文档与配置审计（台账过期描述 10 处、`.shared` 残留 12 项、`wearable` 设备类型、备份开关、模板占位、`.gitignore` 缺口，见 §13） |
+| D-043 | 手机端崩溃日志采集与诊断包导出（`services/CrashLog.ets`、`services/DiagExport.ets`、`EntryAbility` 注册、`UpdatesPage` 入口，见 §14） |
 
 ---
 
@@ -676,3 +677,61 @@ Android `versionCode` 算法：
 | 打包产物核对 | `deviceTypes: ["phone","tablet"]`；`allowToBackupRestore: false` |
 | 图标装机 | 桌面第二页见 `DS Bot` 蓝鲸图标，圆角完整、鲸鱼居中无裁切；打包产物图标被 hvigor 压到 512×512 |
 | 代码水位 | **零改动**（89 文件 / 35448 行不变） |
+
+---
+
+## 2026-12-07 · 手机端崩溃日志采集（D-043，01:23–01:42）
+
+> **需求原文**：「类似的这种崩溃或者其他bug，能否提供一个日志打包，这样客户直接给开发者错误日志，方便定位和修复问题」
+
+### 为什么做
+
+排查「新建 Bot 后 App 自动退出」时，崩溃现场只能靠 hdc 从 `/data/log/faultlog/faultlogger/` 拉 jscrash。客户手上没有 hdc，崩了只能口头描述，定位全靠猜。需要一条客户自己能导出日志的通道。
+
+### 平台硬限制（决定了方案）
+
+**三方应用读不到 `/data/log/faultlog/faultlogger/`** —— 那是系统目录，只有 hdc / DevEco FaultLog 面板能取。官方给的通道是 HiAppEvent：
+
+1. 应用订阅 `hiAppEvent.event.APP_CRASH`；
+2. 崩溃时 DFX 把完整故障日志写进**应用自己的沙箱**；
+3. 事件 params 的 `external_log` 给出沙箱路径，应用有权限读；
+4. 崩溃后进程已死，事件要等**下次启动**才回调。
+
+### 实现
+
+| 文件 | 职责 |
+|---|---|
+| `services/CrashLog.ets`（新增） | `install()` 幂等注册 watcher + `configEventPolicy` 开页面切换轨迹；历史事件靠 `holder.takeNext()` 分三轮（1.5s/4s/9s）主动拉；转存到 `filesDir/crash/`，20 份轮转，单份上限 512 KB |
+| `services/DiagExport.ets`（新增） | 拼「环境信息 + 崩溃记录」为单个 `.txt`，脱敏后写沙箱；`share()` 拉起系统分享面板；`history()` 列已导出包 |
+| `entryability/EntryAbility.ets` | `onCreate` 里 `CrashLog.install()` —— 必须最早装，晚了会漏掉上次遗留的事件 |
+| `pages/settings/UpdatesPage.ets` | 「诊断」分组下新增「手机端」分组：已捕获崩溃条数 + 导出入口 + 回执文案 |
+
+### 关键判断
+
+1. **不用 zip** —— `@kit.CoreFileKit` 没有压缩 API，要 zip 得自实现 deflate 或引三方包。崩溃日志是文本，gzip 收益有限，单文件还能让客户直接点开看。
+2. **`onReceive` 不够，必须配 `takeNext()`** —— 实测 `onReceive` 只对同进程内新上报的异常实时触发，上次运行崩溃遗留的事件不会回调。文档也明确说「主动获取可能查询为空（事件未生成 / 日志未抓完）」，所以分三轮拉而非只拉一次。
+3. **入口并入「更新与诊断」而非新建路由** —— 该页「诊断」分组读的是**电脑端** `diagnostics-log`，手机端自身崩溃记录是另一回事，同页分组最省改动且语义清晰。
+
+### 踩坑
+
+1. **自测崩溃放 `onCreate` 里导致采集链路测不到** —— 进程立刻死，`drain()` 的定时器根本没机会跑。改成 `setTimeout(…, 12000)` 后进程能活过前两轮拉取，才采到 4 份历史日志。
+2. **脱敏过度破坏定位能力** —— 第一版规则把三类定位必需信息抹掉了：
+   - `at onCreate (…EntryAbility.ets:15)` 的 `.ets` 被 host 规则当「域名+端口」→ 堆栈行整行豁免；
+   - `Build info:emulator 7.0.0.130(…)` 与 `OpenHarmony-7.0.0.130` 被当 IPv4 → 版本号行整行豁免（`Build info` / `系统版本` 前缀，范围收窄）；
+   - `systemLimitsPX: [… 1.000000 …]` 的纯数字被当十六进制指纹 → HEX 规则加 `(?=[0-9a-fA-F]*[a-fA-F])` 要求至少含一个字母。
+   - 环境信息段是我们自己生成的，改为只过凭据类规则（`redactSecretsOnly`），系统版本与构建号完整保留。
+   - 修正后用 13 条用例逐条断言（7 条应保留 / 6 条应抹掉），全部符合预期。
+3. **分享必须用 `fileUri.getUriFromPath()`** —— 手拼 `file://` 前缀分享面板认不出来。
+4. **`deviceInfo.cpuAbi` 不存在** —— 编译报 `Property 'cpuAbi' does not exist`，实际字段是 `abiList`。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `assembleHap` | BUILD SUCCESSFUL（16.9s） |
+| watcher 注册 | hilog `crash watcher installed` |
+| 崩溃采集 | 注入自测崩溃后下次启动，4 份历史 jscrash 全部转存（15–16 KB/份），含完整堆栈、页面切换轨迹、hilog 尾部 |
+| 导出 | `dsbot-diag-20261207-013949.txt` 122,150 字节，5 份崩溃记录 |
+| 脱敏 | `sk-abcdefgh…` → `<REDACTED>`、`192.168.1.50` → `<REDACTED_IP>`、64 位指纹 → `<REDACTED_HEX>`；堆栈文件名行号与系统版本完整保留 |
+| 分享面板 | 正常拉起，标题 `dsbot-diag-20261207-013949.txt`、描述「DS Bot 手机端诊断包」，可选华为分享/另存为/中转站 |
+| 自测代码 | 已全部移除，App 正常存活（pid 25826） |
