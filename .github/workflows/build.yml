@@ -18,17 +18,35 @@ jobs:
     name: 编译未签名 HAP
     runs-on: ubuntu-latest
 
-    # 鸿蒙工具链（hvigor / ohpm / SDK）来自社区镜像。
-    # 华为官方 Command Line Tools 虽有 Linux 版，但下载中心需登录，CI 无法自动获取。
-    container:
-      image: ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image:latest
+    # 工具链：ErBWs/setup-ohos@v2 提供 Linux 版 Command Line Tools。
+    # 华为官方下载中心需登录，CI 无法自动获取，故用社区镜像源。
+    #
+    # 版本必须匹配工程的 modelVersion（本工程 26.0.1 = HarmonyOS API 26）。
+    # 曾用 ghcr.io/sanchuanhehe/harmony-next-pipeline-docker/harmonyos-ci-image，
+    # 但它固定 commandline-tools 6.1.1.280（API 12 时代），只支持 modelVersion 6.0.2，
+    # 与本工程差一整代，编译直接报 00303028 Unsupported modelVersion。
+    env:
+      CLT_VERSION: '26.0.0.821'
 
     steps:
-      # 注意：GitHub 已于 2026-09-23 从托管 runner 移除 Node.js 20。
-      # checkout@v4 / upload-artifact@v4 都跑在 Node 20 上，在 container job 里
-      # 会被强制改用容器内的 Node，版本不匹配就 exit 255。必须用 Node 24 的版本。
+      # 注意：GitHub 已于 2026-09-23 从托管 runner 移除 Node.js 20，
+      # 跑在 Node 20 上的 action 版本会失败。必须用 Node 24 的版本。
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: 安装系统依赖
+        # libgl1：纹理压缩所需（setup-ohos 文档要求，仅 Linux）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev
+
+      - name: 安装鸿蒙工具链
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ env.CLT_VERSION }}
+          # 不开 cache：setup-ohos 内部用的是 actions/cache@v4（Node 20），
+          # GitHub 已移除 Node 20 运行时，启用缓存会失败。
+          cache: false
 
       - name: 去掉签名配置引用
         # 仓库的 build-profile.json5 里 products 引用了 signingConfig: default，
@@ -48,8 +66,13 @@ jobs:
           echo "--- ohpm ---";    command -v ohpm    || echo "NOT FOUND"
           echo "--- node ---";    node --version     || echo "NOT FOUND"
           echo "--- java ---";    java -version 2>&1 | head -1 || echo "NOT FOUND"
+          echo "--- hvigor 版本 ---"; hvigorw -v 2>&1 | head -3 || true
           echo "--- SDK 相关环境变量 ---"
           env | grep -i "deveco\|hos_sdk\|ohos\|sdk" || echo "(无)"
+          echo "--- SDK 版本（须为 API 26 / 26.0.x）---"
+          cat "$HOS_SDK_HOME/default/sdk-pkg.json" 2>/dev/null || echo "读不到 sdk-pkg.json"
+          echo "--- 工程要求的 modelVersion ---"
+          grep modelVersion oh-package.json5 hvigor/hvigor-config.json5
           echo "--- build-profile.json5 头部 ---"
           head -20 build-profile.json5
 
