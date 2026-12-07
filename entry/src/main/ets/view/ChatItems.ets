@@ -116,6 +116,8 @@ export struct ChatBubble {
               .fontSize(FontSize.body)
               .fontColor(this.palette.card)
               .textAlign(TextAlign.Start)
+              // 长按选择复制：可拖手柄选部分文本（LocalDevice 允许粘到应用外）。
+              .copyOption(CopyOptions.LocalDevice)
             if (this.hasAttachments()) {
               ChatAttachmentStrip({
                 item: this.item,
@@ -226,6 +228,8 @@ export struct ChatBubble {
             Text(this.bodyText())
               .fontSize(FontSize.body)
               .fontColor(this.palette.ink2)
+              // 长按选择复制：可拖手柄选部分文本（LocalDevice 允许粘到应用外）。
+              .copyOption(CopyOptions.LocalDevice)
             if (this.hasAttachments()) {
               ChatAttachmentStrip({
                 item: this.item,

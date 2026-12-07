@@ -582,6 +582,8 @@ export struct MarkdownView {
     }
     .constraintSize({ maxWidth: maxWidth })
     .lineHeight(fontSize + 7)
+    // 长按进入选择模式：可拖动手柄选择性复制部分文本（LocalDevice 允许粘到应用外）。
+    .copyOption(CopyOptions.LocalDevice)
     .accessibilityText(segs.map((seg: InlineSeg): string => seg.text).join(''))
     .onClick(() => {
       const first = segs.find((seg: InlineSeg): boolean => seg.link.length > 0);
@@ -641,6 +643,8 @@ export struct MarkdownView {
               .lineHeight(19)
               .fontFamily('monospace')
               .fontColor(this.palette.ink2)
+              // 代码块同样支持长按选择复制。
+              .copyOption(CopyOptions.LocalDevice)
               .padding({ left: 12, right: 12, top: 9, bottom: 9 })
           }
           .scrollable(ScrollDirection.Horizontal)
