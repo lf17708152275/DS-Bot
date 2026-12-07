@@ -29,6 +29,12 @@ export default class EntryAbility extends UIAbility {
   /** 沉浸式后 TYPE_SYSTEM 的 topRect 会归零，先保存非沉浸式时量到的状态栏高度。 */
   private measuredStatusBar: number = 0;
   private avoidAreaHandler: (area: window.AvoidAreaOptions) => void = (area: window.AvoidAreaOptions) => {
+    // 键盘高度绝不能进手动 inset：沉浸式全屏下 ArkUI 自己会做键盘避让（OFFSET），
+    // 这里再把 TYPE_KEYBOARD 垫进 `safeBottom` 就是双重避让 —— 输入栏被抬高两次，
+    // 和键盘之间留出一整块窗口底色的空白。只处理系统栏/手势条/Cutout。
+    if (area.type === window.AvoidAreaType.TYPE_KEYBOARD) {
+      return;
+    }
     this.applyAvoidArea(area.area);
   };
 
