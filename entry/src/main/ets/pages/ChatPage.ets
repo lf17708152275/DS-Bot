@@ -3,7 +3,7 @@ import { TeamStore } from '../data/TeamStore';
 import { ChatItem, ChatImageRef, ChatPage as ChatPageModel, ChatRouteParam, ChatItemDataSource } from '../data/Models';
 import { ChatFileRef } from '../data/Models';
 import { parseChatItem, at, asRecord } from '../data/Parse';
-import { ChatBubble } from '../view/ChatItems';
+import { ChatBubble, EDGE_PAD } from '../view/ChatItems';
 import { MarkdownView } from '../view/Markdown';
 import { fileTargetOf } from '../data/LongFile';
 import { display } from '@kit.ArkUI';
@@ -919,7 +919,8 @@ export struct ChatPageInternal {
           .backgroundColor(this.app.colors().card)
           .border({ width: 1, color: this.app.colors().hair, radius: 14 })
           .shadow({ radius: 3, color: this.app.colors().sub, offsetY: 1 })
-          .margin({ top: Space.sm, bottom: Space.sm })
+          // 容器不再给水平留白（List 要贴边），调试条自己补回 lg 外边距。
+          .margin({ top: Space.sm, bottom: Space.sm, left: Space.lg, right: Space.lg })
         }
 
         if (this.loading) {
@@ -1007,6 +1008,8 @@ export struct ChatPageInternal {
 
         Dock({ store: this.store, palette: this.app.colors(), kind: this.kind,
           chatId: this.chatId, sessionId: this.sessionId })
+          // 容器不再给水平留白（List 要贴边），Dock 自己补回 lg，保持原位。
+          .padding({ left: Space.lg, right: Space.lg })
 
         // 附件动作失败：输入框上方一行红字（RN `Chat.tsx:692`）。
         if (this.fileError.length > 0) {
@@ -1016,7 +1019,7 @@ export struct ChatPageInternal {
             .textAlign(TextAlign.Center)
             .width('100%')
             .maxLines(3)
-            .padding({ bottom: Space.xs })
+            .padding({ bottom: Space.xs, left: Space.lg, right: Space.lg })
         }
 
         Composer({ palette: this.app.colors(), sendsOnEnter: composerSendsOnEnter(this.app, this.store),
@@ -1024,8 +1027,10 @@ export struct ChatPageInternal {
           placeholder: this.name.length > 0 ? '发消息给 ' + this.name : this.resStr($r('app.string.chat_say_something')), onSend: (text: string, attaches: AttachDraft[]) => {
             this.send(text, attaches);
           } })
+          // 容器不再给水平留白（List 要贴边），输入栏自己补回 lg，保持原位。
+          .padding({ left: Space.lg, right: Space.lg })
       }
-      .padding({ left: Space.lg, right: Space.lg, top: 0 })
+      .padding({ top: 0 })
       .layoutWeight(1)
     }
     .width('100%')

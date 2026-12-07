@@ -12,13 +12,17 @@ import {
   FileFetcher, FetchedFile, FileFetchError, FetchProgress, KIND_TEXT
 } from '../services/FileFetcher';
 
-// 气泡可用宽度（vp）：窗口宽 - 气泡行左右留白(sm) - 头像(28) - 行内间距(sm*2)，
+// 气泡可用宽度（vp）：窗口宽 - 气泡行左右留白(4) - 头像(28) - 行内间距(sm*2)，
 // 取 82% 后再扣气泡内边距。
 // 必须换算成确定数值传给 Markdown，否则内部 width('100%') 会按 List 宽度解析而撑破气泡。
 let bubbleInnerCache: number = 0;
 
 /** 用户/对端气泡头像的固定边长。 */
 const AVATAR_SIZE: number = 28;
+
+/** 气泡行距屏幕左右边的留白（头像贴边程度）。会话页的 List 容器不再加水平留白，
+ * 头像离屏距离就是它——真正贴边由这里一个数字控制。 */
+export const EDGE_PAD: number = 12;
 
 export function bubbleInnerWidth(): number {
   if (bubbleInnerCache <= 0) {
@@ -28,7 +32,7 @@ export function bubbleInnerWidth(): number {
     } catch (error) {
       width = 360;
     }
-    const rowWidth = width - Space.sm * 2 - AVATAR_SIZE - Space.sm * 2;
+    const rowWidth = width - EDGE_PAD * 2 - AVATAR_SIZE - Space.sm * 2;
     bubbleInnerCache = Math.floor(rowWidth * 0.82) - Space.md * 2 - 2;
   }
   return bubbleInnerCache;
@@ -273,8 +277,8 @@ export struct ChatBubble {
     }
     .width('100%')
     .alignItems(this.isUser() ? HorizontalAlign.End : HorizontalAlign.Start)
-    // 头像离屏幕边更近（sm=8vp），省出的宽度让给气泡（最大 82%）。
-    .padding({ left: Space.sm, right: Space.sm, top: Space.xs, bottom: Space.xs })
+    // 头像离屏幕边 4vp（EDGE_PAD），省出的宽度让给气泡（最大 82%）。
+    .padding({ left: EDGE_PAD, right: EDGE_PAD, top: Space.xs, bottom: Space.xs })
   }
 }
 
