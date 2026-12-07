@@ -134,7 +134,7 @@ function keysOf(map: Record<string, Object> | undefined): string[] {
 }
 
 /** 取字典里的一项；缺失返回 undefined（`null` 也当缺失）。 */
-function at(map: Record<string, Object>, key: string): Object | undefined {
+export function at(map: Record<string, Object>, key: string): Object | undefined {
   const value = map[key] as Object | null;
   if (value === null) {
     return undefined;
@@ -146,7 +146,7 @@ function isRecord(value: Object | undefined): boolean {
   return value !== undefined && !Array.isArray(value) && typeof value === 'object';
 }
 
-function asRecord(value: Object): Record<string, Object> {
+export function asRecord(value: Object): Record<string, Object> {
   return value as Record<string, Object>;
 }
 

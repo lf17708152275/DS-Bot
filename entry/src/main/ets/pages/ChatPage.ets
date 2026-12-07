@@ -2,6 +2,7 @@
 import { TeamStore } from '../data/TeamStore';
 import { ChatItem, ChatImageRef, ChatPage as ChatPageModel, ChatRouteParam, ChatItemDataSource } from '../data/Models';
 import { ChatFileRef } from '../data/Models';
+import { parseChatItem, at, asRecord } from '../data/Parse';
 import { ChatBubble } from '../view/ChatItems';
 import { MarkdownView } from '../view/Markdown';
 import { fileTargetOf } from '../data/LongFile';
@@ -79,6 +80,15 @@ export struct ChatPageInternal {
   /** 正文是 Markdown（docx 预览生成的那种）：交给 `MarkdownView` 排版。 */
   @Local readerMarkdown: boolean = false;
   @Local dataSource: ChatItemDataSource = new ChatItemDataSource();
+  /**
+   * 流式打字气泡（RN `Chat.tsx` 的 `Streaming`）：模型正在输出时显示的临时
+   * bot 气泡，正式消息随 `message` 事件落盘后由真实消息顶替。
+   * 每次累积变化都**整体重建**对象 —— `ChatItem` 不是 @ObservedV2，
+   * 原地改 `.text` 不会触发重渲染。
+   */
+  @Local streamItem: ChatItem | undefined = undefined;
+  /** 一次回合可能有多个并发尝试（工具调用分段输出），按 attemptId 各自累积。 */
+  private streamAttempts: Map<string, string> = new Map<string, string>();
   private scroller: Scroller = new Scroller();
   private unsubscribeFeed: (() => void) | undefined = undefined;
   private lastKind: string = '';
@@ -122,6 +132,7 @@ export struct ChatPageInternal {
     // 立刻同步数据源，不等 `@Monitor('items')` 的异步回调 —— 否则 LazyForEach 会拿着
     // 旧数据的 index 去渲染一帧，而 `this.items` 已经是空数组。
     this.dataSource.setItems(this.items);
+    this.clearStream();
     this.syncActiveChat();
     this.loadInitial();
   }
@@ -130,6 +141,7 @@ export struct ChatPageInternal {
   onIdChange(): void {
     this.items = [];
     this.dataSource.setItems(this.items);
+    this.clearStream();
     this.syncActiveChat();
     this.loadInitial();
   }
@@ -160,9 +172,13 @@ export struct ChatPageInternal {
       this.loading = false;
     }
     if (this.unsubscribeFeed === undefined) {
-      this.unsubscribeFeed = this.store.onFeed((event: string) => {
+      this.unsubscribeFeed = this.store.onFeed((event: string, data: Object) => {
         if (event === 'revision' || event === 'live') {
           this.reloadLatest();
+        } else if (event === 'message') {
+          this.onFeedMessage(data);
+        } else if (event === 'stream') {
+          this.onFeedStream(data);
         }
       });
     }
@@ -183,6 +199,96 @@ export struct ChatPageInternal {
       }
     } catch (failure) {
     }
+  }
+
+  /**
+   * 电脑端推来一条落盘消息（`feed.js` 会话事件 → `publish('message', { botId, sessionId, item })`，
+   * 经 `phone.js` 的 feedTap 原样转发到手机）。
+   *
+   * RN `Chat.tsx:421` 的对齐实现：sessionId 匹配当前会话时把 item 追加进列表（按 seq
+   * 去重），随后 refresh 兜底。这是回复实时上屏的**主通道** —— 电脑端的 `revision`
+   * 只在团队存档时发、`live` 只在 agent 状态变化时节流发，光靠它们，回复要等很久
+   * 甚至不出现（「杀掉 App 重进才能看到回复」的根因就是没处理 `message` 事件）。
+   */
+  private onFeedMessage(data: Object): void {
+    if (this.sessionId.length === 0 || this.kind.length === 0 || this.chatId.length === 0) {
+      return;
+    }
+    const payload = asRecord(data);
+    const sid = at(payload, 'sessionId');
+    if (sid === undefined || (sid as string) !== this.sessionId) {
+      return;
+    }
+    const rawItem = at(payload, 'item');
+    if (rawItem === undefined) {
+      return;
+    }
+    const item = parseChatItem(rawItem);
+    if (item.seq !== undefined) {
+      for (let i = 0; i < this.items.length; i += 1) {
+        if (this.items[i].seq !== undefined && this.items[i].seq === item.seq) {
+          // 已在列表里（如本机发出的消息回声）：不重复追加，但 refresh 兜底。
+          this.reloadLatest();
+          return;
+        }
+      }
+    }
+    this.items = this.items.concat([item]);
+    this.scrollToBottom();
+    this.reloadLatest();
+  }
+
+  /**
+   * 流式输出（RN `Chat.tsx` 的 `Streaming` 组件）：`{ botId, sessionId, attemptId,
+   * phase?: 'start'|'end', text?: 增量token }`。每个 attemptId 是一段独立回复，
+   * 空段不显示；正式消息落盘（`message` 事件）后由真实气泡顶替。
+   */
+  private onFeedStream(data: Object): void {
+    if (this.sessionId.length === 0) {
+      return;
+    }
+    const payload = asRecord(data);
+    const sid = at(payload, 'sessionId');
+    if (sid === undefined || (sid as string) !== this.sessionId) {
+      return;
+    }
+    const attemptId = at(payload, 'attemptId');
+    if (attemptId === undefined) {
+      return;
+    }
+    const key = attemptId as string;
+    const phase = at(payload, 'phase');
+    if (phase !== undefined && (phase as string) === 'start') {
+      this.streamAttempts.set(key, '');
+    } else if (phase !== undefined && (phase as string) === 'end') {
+      this.streamAttempts.delete(key);
+    } else {
+      const chunk = at(payload, 'text');
+      if (chunk !== undefined) {
+        const prev = this.streamAttempts.has(key) ? this.streamAttempts.get(key) as string : '';
+        this.streamAttempts.set(key, prev + (chunk as string));
+      }
+    }
+    const parts: string[] = [];
+    this.streamAttempts.forEach((value: string) => {
+      if (value.length > 0) {
+        parts.push(value);
+      }
+    });
+    if (parts.length === 0) {
+      this.streamItem = undefined;
+      return;
+    }
+    const bubble = new ChatItem();
+    bubble.kind = 'bot';
+    bubble.text = parts.join('\n\n');
+    this.streamItem = bubble;
+  }
+
+  /** 切会话/断开时清掉打字气泡（RN 靠 `hello` 事件清，这里按会话切换清）。 */
+  private clearStream(): void {
+    this.streamAttempts.clear();
+    this.streamItem = undefined;
   }
 
   private async loadOlder(): Promise<void> {
@@ -824,7 +930,7 @@ export struct ChatPageInternal {
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
           .padding(24)
-        } else if (this.items.length === 0) {
+        } else if (this.items.length === 0 && this.streamItem === undefined) {
           Column({ space: Space.sm }) {
             Text($r('app.string.chat_empty'))
               .fontSize(FontSize.body)
@@ -862,6 +968,14 @@ export struct ChatPageInternal {
                   } })
               }
             }, (item: ChatItem, index: number) => `${index}:${item.id ?? ''}:${item.text ?? ''}`)
+            // 流式打字气泡：不在数据源里（不进历史），随 `streamItem` 变化独立刷新。
+            if (this.streamItem !== undefined) {
+              ListItem() {
+                ChatBubble({ item: this.streamItem, palette: this.app.colors(), lang: this.app.lang,
+                  sessionId: this.sessionId,
+                  showDateSep: false })
+              }
+            }
           }
           .cachedCount(5)
           .layoutWeight(1)

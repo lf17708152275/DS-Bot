@@ -34,7 +34,14 @@ export class SendResult {
   error: string = '';
 }
 
-export type FeedListener = (event: string) => void;
+/**
+ * feed 事件监听：`event` 是事件名（`revision`/`live`/`message`/`stream`/…），
+ * `data` 是事件载荷（电脑端 `feed.js` 的 publish 原文，形状随事件而变）。
+ *
+ * `data` 必须带 —— RN 的会话页靠 `message` 事件的载荷实时追加回复
+ * （`Chat.tsx:421`），光有事件名拿不到 `sessionId` / `item` 就没法做。
+ */
+export type FeedListener = (event: string, data: Object) => void;
 
 @ObservedV2
 export class TeamStore {
@@ -461,7 +468,7 @@ export class TeamStore {
       this.poll();
     }
     this.feedListeners.forEach((listener: FeedListener) => {
-      listener(event.event);
+      listener(event.event, event.data);
     });
   }
 

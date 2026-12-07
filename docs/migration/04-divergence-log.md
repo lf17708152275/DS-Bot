@@ -93,6 +93,7 @@
 | D-041 | 全仓死代码与死资源清理（未使用 import 21、死文件 4、死资源 151 项等，见 §12） |
 | D-042 | 非代码文档与配置审计（台账过期描述 10 处、`.shared` 残留 12 项、`wearable` 设备类型、备份开关、模板占位、`.gitignore` 缺口，见 §13） |
 | D-043 | 手机端崩溃日志采集与诊断包导出（`services/CrashLog.ets`、`services/DiagExport.ets`、`EntryAbility` 注册、`UpdatesPage` 入口，见 §14） |
+| D-044 | 会话页接入 feed 的 `message`/`stream` 事件：bot 回复实时上屏（`TeamStore` feed 回调带载荷、`ChatPage` 追加+流式气泡，见 §15） |
 
 ---
 
@@ -735,3 +736,57 @@ Android `versionCode` 算法：
 | 脱敏 | `sk-abcdefgh…` → `<REDACTED>`、`192.168.1.50` → `<REDACTED_IP>`、64 位指纹 → `<REDACTED_HEX>`；堆栈文件名行号与系统版本完整保留 |
 | 分享面板 | 正常拉起，标题 `dsbot-diag-20261207-013949.txt`、描述「DS Bot 手机端诊断包」，可选华为分享/另存为/中转站 |
 | 自测代码 | 已全部移除，App 正常存活（pid 25826） |
+
+## 2026-12-07 · bot 回复实时上屏（D-044，12:30–13:20）
+
+> **需求原文**：「真机体验发现一个问题：我使用bot发送消息后，bot回复了不会在页面立马展示出来，需要杀掉app然后重新进入就能看到消息回复了」
+
+### 根因（链路级，不是 UI 级）
+
+电脑端对「bot 回复」的实时通知走的是 **`message` 事件**（`ds-bot/src/host/feed.js` 的
+`ctx.on('session/event')` → `publish('message', { botId, sessionId, item })`，每条落盘消息一条）；
+`revision` 只在团队**存档**时发（`rt.onSaved`），`live` 只在 agent 状态变化/tool 调用时节流发。
+实测：bot 回复落地后手机侧 `rev` 纹丝不动（停在 129），证明回复**不 bump revision**。
+
+RN 原版 `Chat.tsx:421` 订阅 `message`：`data.sessionId` 匹配当前会话时把 `data.item` 按 seq 去重
+追加进列表再 refresh —— 这是回复实时上屏的**主通道**。鸿蒙版的 feed 回调只处理了
+`revision`/`live`（还只传了事件名、没传载荷），`message` 事件被整个忽略 → 回复永远不出现，
+只有重进会话重新 `loadChat` 才看得到。诊断包导出的流式气泡（`stream` 事件，`Chat.tsx:900` 的
+`Streaming`）同样缺失。
+
+### 排查过程（先复现取证，再改代码）
+
+1. 真机有生物识别锁没法自动解锁，改用模拟器（Mate 90 Pro）复现；
+2. 模拟器没有输入法（`ime list` 空但 `ime -g` 显示 BASIC_MODE）、`uitest uiInput inputText`
+   对 `TextArea` 无效 → **`uinput -K -t <text>`（内核级键盘注入）能输入**；
+   composer 点击坐标必须从 dump 现算（键盘弹出后位置会移）；
+3. 用 `uinput` 发消息 + 后台抓 hilog：`send` → `poll apply rev=128→129`（事件链路本身通）→
+   Chief 13:03 就回复了 → 但 rev 停在 129、无 `call chat` → 页面 3 分钟不显示回复
+   → **完整复现用户描述**；重启 App 后回复立刻可见（历史接口正常）；
+4. 对照桌面端源码 + RN 源码定位到 `message` 事件缺失。
+
+### 修复
+
+| 文件 | 改动 |
+|---|---|
+| `data/TeamStore.ets` | `FeedListener` 签名加 `data: Object`（`handleEvent` 传 `event.data`）—— RN 的会话页要靠载荷里的 `sessionId`/`item` 工作，只有事件名干不了活 |
+| `data/Parse.ets` | 导出 `at` / `asRecord`（页面解析事件载荷复用同一套字段读取） |
+| `pages/ChatPage.ets` | ① `message` 事件：sessionId 匹配 → `parseChatItem` 解析 → 按 seq 去重追加 → `scrollToBottom` + `reloadLatest` 兜底（与 RN 逐步对齐）；② `stream` 事件：按 attemptId 累积的流式打字气泡（`@Local streamItem`，每次整体重建对象触发渲染，不进 LazyForEach 数据源）；③ 切会话清流式状态 |
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `assembleHap` | BUILD SUCCESSFUL |
+| 复现（旧包） | 发 `hello reply` → Chief 13:03 回复 → 页面 3 分钟不显示，重启后才可见 |
+| 修复（新包） | 发 `live test two` → Chief 回复「收到了，第二条测试消息也通了」**实时上屏**（13:16 发送，13:17 截图确认已显示，全程未重启未切页） |
+| 流式气泡 | `stream` 事件链路接通（模拟器上 Chief 秒回，未观察到打字阶段的中间态；链路与 RN 一致） |
+
+### 顺带发现
+
+- `phone.js` 的 feedTap 会把 `message`/`stream`/`live`/`revision` 都转发给手机（只滤
+  `terminal`/`terminal-exit`/`jobs`/`workspace-changed`），链路上没有其它丢弃点；
+- 桌面端全事件清单：`live` / `message` / `recovered` / `revision` / `stream` / `notice`
+  （`notice` 由 NoticeCenter 的轮询通道消费，与会话页无关）；
+- RN 还处理 `room` 事件（`Chat.tsx:420`）刷新群聊，但桌面端**从不发布** `room` 事件
+  （`grep publish('room'` 全空），属 RN 遗留，鸿蒙版未实现，记为已知差异。
