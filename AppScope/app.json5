@@ -2,6 +2,11 @@
   "app": {
     "bundleName": "io.github.fei2411.dsbot",
     "vendor": "DS Bot",
+    // 版本号跟随原安卓仓（RN mobile）的源头 ds-bot/package.json：
+    //   versionName = package.json 的 version
+    //   versionCode = ((major*1000+minor)*1000+patch)*100 + 99（release 恒 99，pre-release 用其序号，
+    //                 公式见安卓仓 mobile/app.config.js 的 versionCode()）
+    // 例：0.4.7 -> 400799。发版时两边一起改。
     "versionCode": 400799,
     "versionName": "0.4.7",
     "buildVersion": "0.4.7",
