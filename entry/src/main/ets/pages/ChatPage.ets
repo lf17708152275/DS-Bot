@@ -232,6 +232,21 @@ export struct ChatPageInternal {
           return;
         }
       }
+      // 本机乐观行没有 seq：自己消息的回声匹配不到上面的 seq 去重，会先短暂
+      // 重复一条、等 reloadLatest 才收敛（肉眼看是双气泡闪一下）。回声到达时
+      // 直接顶掉同文本的本地乐观行。
+      if (item.kind === 'user') {
+        const localIdx = this.items.findIndex((existing: ChatItem) =>
+          existing.local === true && (existing.text ?? '') === (item.text ?? ''));
+        if (localIdx >= 0) {
+          const next = this.items.slice();
+          next[localIdx] = item;
+          this.items = next;
+          this.scrollToBottom();
+          this.reloadLatest();
+          return;
+        }
+      }
     }
     this.items = this.items.concat([item]);
     this.scrollToBottom();
@@ -349,6 +364,9 @@ export struct ChatPageInternal {
     optimistic.kind = 'user';
     optimistic.text = text;
     optimistic.local = true;
+    // 乐观行也要带时间：否则 formatTime 返回空串，时间戳不渲染；且 LazyForEach
+    // 的 key 不含 time，重载后组件复用旧实例，这条气泡会一直没有时间。
+    optimistic.time = Date.now();
     if (images.length > 0) {
       const refs: ChatImageRef[] = [];
       for (let i = 0; i < images.length; i += 1) {

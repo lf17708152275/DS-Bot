@@ -12,9 +12,13 @@ import {
   FileFetcher, FetchedFile, FileFetchError, FetchProgress, KIND_TEXT
 } from '../services/FileFetcher';
 
-// 气泡可用宽度（vp）：窗口宽 - 页面左右留白 - 气泡行左右留白，取 74% 后再扣气泡内边距。
+// 气泡可用宽度（vp）：窗口宽 - 气泡行左右留白(sm) - 头像(28) - 行内间距(sm*2)，
+// 取 82% 后再扣气泡内边距。
 // 必须换算成确定数值传给 Markdown，否则内部 width('100%') 会按 List 宽度解析而撑破气泡。
 let bubbleInnerCache: number = 0;
+
+/** 用户/对端气泡头像的固定边长。 */
+const AVATAR_SIZE: number = 28;
 
 export function bubbleInnerWidth(): number {
   if (bubbleInnerCache <= 0) {
@@ -24,8 +28,8 @@ export function bubbleInnerWidth(): number {
     } catch (error) {
       width = 360;
     }
-    const rowWidth = width - Space.lg * 2 - Space.md * 2;
-    bubbleInnerCache = Math.floor(rowWidth * 0.74) - Space.md * 2 - 2;
+    const rowWidth = width - Space.sm * 2 - AVATAR_SIZE - Space.sm * 2;
+    bubbleInnerCache = Math.floor(rowWidth * 0.82) - Space.md * 2 - 2;
   }
   return bubbleInnerCache;
 }
@@ -133,7 +137,10 @@ export struct ChatBubble {
                 .textAlign(TextAlign.End)
             }
           }
-          .constraintSize({ maxWidth: '74%' })
+          // 时间戳贴气泡右下角：Column 整体 End 对齐。正文文本框占满气泡宽时
+          // 自身 Start 对齐不受影响；时间内容宽小，自然落到右缘。
+          .alignItems(HorizontalAlign.End)
+          .constraintSize({ maxWidth: '82%' })
           .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
           .backgroundColor(this.palette.bubbleMe)
           .borderRadius({ topLeft: 18, topRight: 18, bottomLeft: 18, bottomRight: 6 })
@@ -145,9 +152,9 @@ export struct ChatBubble {
               .fontWeight(FontWeight.Bold)
               .textAlign(TextAlign.Center)
           }
-          .width(28)
-          .height(28)
-          .borderRadius(14)
+          .width(AVATAR_SIZE)
+          .height(AVATAR_SIZE)
+          .borderRadius(AVATAR_SIZE / 2)
           .backgroundColor(this.palette.bubbleMe)
           .justifyContent(FlexAlign.Center)
         }
@@ -163,9 +170,9 @@ export struct ChatBubble {
               .fontWeight(FontWeight.Bold)
               .textAlign(TextAlign.Center)
           }
-          .width(28)
-          .height(28)
-          .borderRadius(14)
+          .width(AVATAR_SIZE)
+          .height(AVATAR_SIZE)
+          .borderRadius(AVATAR_SIZE / 2)
           .backgroundColor(this.palette.accent)
           .justifyContent(FlexAlign.Center)
           Column() {
@@ -192,7 +199,7 @@ export struct ChatBubble {
             }
           }
           .alignItems(HorizontalAlign.Start)
-          .constraintSize({ maxWidth: '74%' })
+          .constraintSize({ maxWidth: '82%' })
           .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
           .backgroundColor(this.palette.bubbleThem)
           .borderRadius({ topLeft: 18, topRight: 18, bottomLeft: 6, bottomRight: 18 })
@@ -210,9 +217,9 @@ export struct ChatBubble {
               .fontWeight(FontWeight.Bold)
               .textAlign(TextAlign.Center)
           }
-          .width(28)
-          .height(28)
-          .borderRadius(14)
+          .width(AVATAR_SIZE)
+          .height(AVATAR_SIZE)
+          .borderRadius(AVATAR_SIZE / 2)
           .backgroundColor(this.palette.accent)
           .justifyContent(FlexAlign.Center)
           Column() {
@@ -239,7 +246,7 @@ export struct ChatBubble {
                 .textAlign(TextAlign.End)
             }
           }
-          .constraintSize({ maxWidth: '74%' })
+          .constraintSize({ maxWidth: '82%' })
           .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
           .backgroundColor(this.palette.bubbleThem)
           .borderRadius({ topLeft: 18, topRight: 18, bottomLeft: 6, bottomRight: 18 })
@@ -262,7 +269,8 @@ export struct ChatBubble {
     }
     .width('100%')
     .alignItems(this.isUser() ? HorizontalAlign.End : HorizontalAlign.Start)
-    .padding({ left: Space.md, right: Space.md, top: Space.xs, bottom: Space.xs })
+    // 头像离屏幕边更近（sm=8vp），省出的宽度让给气泡（最大 82%）。
+    .padding({ left: Space.sm, right: Space.sm, top: Space.xs, bottom: Space.xs })
   }
 }
 
