@@ -134,6 +134,11 @@
       "name": "SetAppUpdate",
       "pageSourceFile": "src/main/ets/pages/AppUpdatePage.ets",
       "buildFunction": "SetAppUpdateBuilder"
+    },
+    {
+      "name": "Account",
+      "pageSourceFile": "src/main/ets/pages/settings/AccountPage.ets",
+      "buildFunction": "AccountBuilder"
     }
   ]
 }

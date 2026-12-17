@@ -13,10 +13,31 @@
 
 import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
-import { UpdateInfo } from '../data/Models';
+import { Prefs, UpdateInfo } from '../data/Models';
+import { readPrefs, writePrefs } from '../data/Store';
 import { FontSize, Space } from '../common/Theme';
-import { MgmtCard, MgmtDivider, MgmtHeader, MgmtRow, MgmtSectionTitle } from '../view/MgmtUI';
+import { accentInkOf } from '../common/ThemePalette';
+import { MgmtCard, MgmtDivider, MgmtHeader, MgmtRow, MgmtSectionTitle, MgmtSegmented, MgmtSwitchRow, SegOption } from '../view/MgmtUI';
 import { UpdateService } from '../services/UpdateService';
+import { ReleaseNotesSheet } from '../view/ReleaseNotesSheet';
+import { cleanSemver } from '../data/ReleaseNotes';
+import {
+  AppUpdateState,
+  AppUpdateStore,
+  AUTO_CHECK_INTERVAL_MS,
+  defaultUpdateChannel,
+  LATEST_RELEASE_URL,
+  normalizeUpdateChannel,
+  PHASE_AVAILABLE,
+  PHASE_CHECKING,
+  PHASE_DISMISSED,
+  PHASE_ERROR,
+  PHASE_INSTALLING,
+  PHASE_UP_TO_DATE,
+  UPDATE_CHANNEL_ALPHA,
+  UPDATE_CHANNEL_STABLE,
+  UpdateSaveResult
+} from '../services/AppUpdate';
 
 function messageOf(failure: Object): string {
   const record = failure as Record<string, Object>;
@@ -50,13 +71,191 @@ export struct AppUpdatePage {
   @Local error: string = '';
   @Local storeBusy: boolean = false;
   @Local storeError: string = '';
+  @Local autoCheck: boolean = true;
+  @Local channel: string = UPDATE_CHANNEL_STABLE;
+  @Local mirror: string = '';
+  @Local mirrorEditing: boolean = false;
+  @Local mirrorDraft: string = '';
+  @Local mirrorError: string = '';
+  /** Release Notes 弹层（T051；手动入口）。 */
+  @Local notesOpen: boolean = false;
   private service: UpdateService = new UpdateService(TeamStore.instance);
+  /** 手机应用自身更新通道（T050；RN `app-update-store`）。 */
+  private engine: AppUpdateStore = AppUpdateStore.instance;
 
   aboutToAppear(): void {
     this.service = new UpdateService(this.store);
     this.appVersion = this.service.selfVersion();
+    this.loadUpdatePrefs();
+    // RN `startAppUpdateMonitor`：冷启跑一次节流检查（4h 内命中快照不再发网络）。
+    this.engine.start();
     this.check();
   }
+
+  private async loadUpdatePrefs(): Promise<void> {
+    try {
+      const prefs: Prefs = await readPrefs();
+      this.autoCheck = prefs.autoUpdate !== 'off';
+      const saved = normalizeUpdateChannel(prefs.updateChannel);
+      this.channel = saved.length > 0 ? saved : defaultUpdateChannel(this.engine.state.currentVersion);
+      this.mirror = prefs.updateMirror;
+      this.mirrorDraft = prefs.updateMirror;
+    } catch (error) {
+      // 读不到偏好就用缺省（自动检查开、stable、默认源）。
+    }
+  }
+
+  private updateState(): AppUpdateState {
+    return this.engine.state;
+  }
+
+  private async toggleAutoCheck(on: boolean): Promise<void> {
+    this.autoCheck = on;
+    const prefs = await readPrefs();
+    prefs.autoUpdate = on ? 'on' : 'off';
+    await writePrefs(prefs);
+  }
+
+  private async pickChannel(id: string): Promise<void> {
+    if (id === this.channel) {
+      return;
+    }
+    this.channel = id;
+    await this.engine.saveChannel(id);
+    void this.engine.check(true);
+  }
+
+  private async commitMirror(): Promise<void> {
+    this.mirrorError = '';
+    const saved: UpdateSaveResult = await this.engine.saveMirror(this.mirrorDraft);
+    if (!saved.ok) {
+      this.mirrorError = '镜像地址必须以 https:// 开头';
+      return;
+    }
+    this.mirror = saved.value;
+    this.mirrorDraft = saved.value;
+    this.mirrorEditing = false;
+    void this.engine.check(true);
+  }
+
+  private async clearMirror(): Promise<void> {
+    this.mirrorError = '';
+    await this.engine.saveMirror('');
+    this.mirror = '';
+    this.mirrorDraft = '';
+    this.mirrorEditing = false;
+    void this.engine.check(true);
+  }
+
+  /** 主按钮：检查更新 / 前往应用市场 / 正在检查。 */
+  private primaryLabel(): string {
+    const state = this.updateState();
+    if (state.phase === PHASE_CHECKING) {
+      return '正在检查更新…';
+    }
+    if (state.phase === PHASE_INSTALLING) {
+      return '正在打开应用市场…';
+    }
+    if (state.release !== undefined && (state.phase === PHASE_AVAILABLE || state.phase === PHASE_DISMISSED)) {
+      return '前往应用市场更新 ' + state.release.version;
+    }
+    if (state.phase === PHASE_UP_TO_DATE) {
+      return '检查更新';
+    }
+    return '检查更新';
+  }
+
+  private async primaryAction(): Promise<void> {
+    const state = this.updateState();
+    if (state.phase === PHASE_CHECKING || state.phase === PHASE_INSTALLING) {
+      return;
+    }
+    if (state.release !== undefined && (state.phase === PHASE_AVAILABLE || state.phase === PHASE_DISMISSED)) {
+      await this.engine.install();
+      return;
+    }
+    await this.engine.check(true);
+  }
+
+  /** 状态行文案（RN `statusLabel`）。 */
+  private phoneStatusText(): string {
+    const state = this.updateState();
+    if (state.phase === PHASE_CHECKING) {
+      return '正在检查更新…';
+    }
+    if (state.phase === PHASE_UP_TO_DATE) {
+      return '已是最新版本';
+    }
+    if (state.phase === PHASE_AVAILABLE || state.phase === PHASE_DISMISSED) {
+      const release = state.release;
+      if (release !== undefined) {
+        // RN `t('{version} available', { version })` → zh「有新版本 {version}」。
+        return '有新版本 ' + release.version;
+      }
+      return '有新版本';
+    }
+    if (state.phase === PHASE_INSTALLING) {
+      return '正在打开应用市场…';
+    }
+    if (state.phase === PHASE_ERROR) {
+      return '更新失败';
+    }
+    return '尚未检查';
+  }
+
+  private phoneStatusColor(): string {
+    const state = this.updateState();
+    if (state.phase === PHASE_ERROR) {
+      return this.app.colors().danger;
+    }
+    if (state.phase === PHASE_AVAILABLE || state.phase === PHASE_DISMISSED) {
+      return this.app.colors().accent;
+    }
+    return this.app.colors().ink2;
+  }
+
+  private releaseNotesText(): string {
+    const state = this.updateState();
+    if (state.release === undefined) {
+      return '';
+    }
+    return state.release.notes.replace(new RegExp('^#{1,6}\\s+', 'gm'), '');
+  }
+
+  private releaseVersionText(): string {
+    const release = this.updateState().release;
+    return release === undefined ? '' : release.version;
+  }
+
+  private openReleasePage(): void {
+    const state = this.updateState();
+    const target = state.release !== undefined && state.release.releasePageUrl.length > 0
+      ? state.release.releasePageUrl
+      : LATEST_RELEASE_URL;
+    this.openUrl(target);
+  }
+
+  private openUrl(target: string): void {
+    const info = new UpdateInfo();
+    info.notesUrl = target;
+    this.service.openStore(info).then((launched: boolean) => {
+      if (!launched) {
+        this.storeError = '打不开应用市场或浏览器，请手动在应用市场搜索 DS Bot';
+      }
+    }).catch(() => {
+      this.storeError = '打不开应用市场或浏览器，请手动在应用市场搜索 DS Bot';
+    });
+  }
+
+  private channelOptions(): SegOption[] {
+    return [new SegOption(UPDATE_CHANNEL_STABLE, '稳定版'), new SegOption(UPDATE_CHANNEL_ALPHA, 'Alpha')];
+  }
+
+  private autoCheckHint(): string {
+    const hours = Math.round(AUTO_CHECK_INTERVAL_MS / (60 * 60 * 1000));
+    return '每 ' + hours + ' 小时最多自动检查一次';
+  }
+
 
   private async check(): Promise<void> {
     if (this.busy) {
@@ -291,9 +490,21 @@ export struct AppUpdatePage {
                 .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
             }
 
-            MgmtSectionTitle({ label: '手机应用' })
+            MgmtSectionTitle({ label: '手机 App' })
             MgmtCard() {
               Column() {
+                MgmtRow({ label: '当前版本', value: 'v' + this.updateState().currentVersion })
+                MgmtDivider()
+                MgmtRow({
+                  label: '运行状态',
+                  value: this.phoneStatusText(),
+                  valueColor: this.phoneStatusColor()
+                })
+                if (this.updateState().error.length > 0) {
+                  MgmtDivider()
+                  this.blockText('错误', this.updateState().error, this.app.colors().danger)
+                }
+                MgmtDivider()
                 MgmtRow({ label: '本机版本', value: this.appVersionText() })
                 MgmtDivider()
                 MgmtRow({
@@ -303,7 +514,7 @@ export struct AppUpdatePage {
                 })
                 MgmtDivider()
                 MgmtRow({
-                  label: this.storeBusy ? '正在打开…' : '前往应用市场更新',
+                  label: this.storeBusy ? '正在打开…' : '手动前往应用市场',
                   showChevron: true,
                   disabled: this.storeBusy,
                   onTap: () => {
@@ -314,12 +525,169 @@ export struct AppUpdatePage {
               .width('100%')
             }
 
+            // 主按钮（RN `AppUpdate.tsx` 的 cta）：检查 / 前往应用市场。
+            Column() {
+              Button(this.primaryLabel())
+                .width('100%')
+                .height(48)
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(accentInkOf(this.app.colors().accent))
+                .backgroundColor(this.app.colors().accent)
+                .borderRadius(999)
+                .enabled(this.updateState().phase !== PHASE_CHECKING && this.updateState().phase !== PHASE_INSTALLING)
+                .onClick(() => {
+                  this.primaryAction().then((): void => undefined).catch((): void => undefined);
+                })
+              if (this.updateState().release !== undefined &&
+                (this.updateState().phase === PHASE_AVAILABLE || this.updateState().phase === PHASE_DISMISSED)) {
+                Text('本次不再提示 ' + this.releaseVersionText())
+                  .fontSize(FontSize.caption)
+                  .fontColor(this.app.colors().ink2)
+                  .width('100%')
+                  .textAlign(TextAlign.Center)
+                  .padding({ top: Space.md })
+                  .onClick(() => {
+                    this.engine.dismiss();
+                  })
+              }
+            }
+            .width('100%')
+            .padding({ left: Space.md, right: Space.md, top: Space.lg })
+
+            if (this.updateState().release !== undefined && this.releaseNotesText().length > 0) {
+              MgmtSectionTitle({ label: '新内容' })
+              MgmtCard() {
+                Column() {
+                  this.blockText('v' + this.releaseVersionText(), this.releaseNotesText(), this.app.colors().ink2)
+                }
+                .width('100%')
+              }
+            }
+
             if (this.storeError.length > 0) {
               Text(this.storeError)
                 .fontSize(FontSize.caption)
                 .fontColor(this.app.colors().danger)
                 .width('100%')
                 .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
+            }
+
+            MgmtSectionTitle({ label: '偏好设置' })
+            MgmtCard() {
+              Column() {
+                MgmtSwitchRow({
+                  label: '自动检查更新',
+                  hint: this.autoCheckHint(),
+                  on: this.autoCheck,
+                  onChange: (next: boolean) => {
+                    this.toggleAutoCheck(next).then((): void => undefined).catch((): void => undefined);
+                  }
+                })
+                MgmtDivider()
+                Row() {
+                  Text('更新通道')
+                    .fontSize(FontSize.body)
+                    .fontColor(this.app.colors().ink)
+                    .layoutWeight(1)
+                }
+                .width('100%')
+                .padding({ left: Space.lg, right: Space.lg, top: Space.md, bottom: Space.xs })
+
+                MgmtSegmented({
+                  options: this.channelOptions(),
+                  value: this.channel,
+                  onPick: (id: string) => {
+                    this.pickChannel(id).then((): void => undefined).catch((): void => undefined);
+                  }
+                })
+                MgmtDivider()
+                MgmtRow({
+                  label: '下载镜像',
+                  value: this.mirror.length > 0 ? this.mirror : '默认',
+                  showChevron: true,
+                  onTap: () => {
+                    this.mirrorEditing = !this.mirrorEditing;
+                    this.mirrorError = '';
+                  }
+                })
+                if (this.mirrorEditing) {
+                  MgmtDivider()
+                  Column() {
+                    TextInput({ text: this.mirrorDraft, placeholder: 'https://mirror.example.com/ds-bot' })
+                      .fontSize(FontSize.body)
+                      .fontColor(this.app.colors().ink)
+                      .placeholderColor(this.app.colors().sub)
+                      .backgroundColor(this.app.colors().bg)
+                      .borderRadius(10)
+                      .border({ width: 1, color: this.app.colors().line })
+                      .height(42)
+                      .onChange((next: string) => {
+                        this.mirrorDraft = next;
+                      })
+                    if (this.mirrorError.length > 0) {
+                      Text(this.mirrorError)
+                        .fontSize(FontSize.caption)
+                        .fontColor(this.app.colors().danger)
+                        .width('100%')
+                        .padding({ top: Space.xs })
+                    }
+                    Row({ space: Space.sm }) {
+                      Blank()
+                      if (this.mirror.length > 0) {
+                        Button('恢复默认')
+                          .fontSize(13)
+                          .fontColor(this.app.colors().ink)
+                          .backgroundColor(this.app.colors().hover)
+                          .height(36)
+                          .borderRadius(10)
+                          .onClick(() => {
+                            this.clearMirror().then((): void => undefined).catch((): void => undefined);
+                          })
+                      }
+                      Button('保存')
+                        .fontSize(13)
+                        .fontColor(accentInkOf(this.app.colors().accent))
+                        .backgroundColor(this.app.colors().accent)
+                        .height(36)
+                        .borderRadius(10)
+                        .onClick(() => {
+                          this.commitMirror().then((): void => undefined).catch((): void => undefined);
+                        })
+                    }
+                    .width('100%')
+                    .padding({ top: Space.md })
+                  }
+                  .width('100%')
+                  .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
+                }
+                MgmtDivider()
+                MgmtRow({
+                  label: '重新检查',
+                  showChevron: true,
+                  disabled: this.updateState().phase === PHASE_CHECKING,
+                  onTap: () => {
+                    this.engine.check(true);
+                  }
+                })
+                MgmtDivider()
+                MgmtRow({
+                  label: '发布说明',
+                  showChevron: true,
+                  onTap: () => {
+                    this.notesOpen = true;
+                  }
+                })
+                MgmtDivider()
+                MgmtRow({
+                  label: '打开发布页',
+                  showChevron: true,
+                  onTap: () => {
+                    this.openReleasePage();
+                  }
+                })
+              }
+              .width('100%')
             }
 
             MgmtSectionTitle({ label: 'DS Bot 应用' })
@@ -417,8 +785,30 @@ export struct AppUpdatePage {
     .title('应用更新')
     .hideTitleBar(true)
     .backgroundColor(this.app.colors().bg)
+    .bindContentCover(this.notesOpen, this.notesBuilder(), {
+      modalTransition: ModalTransition.ALPHA,
+      onDisappear: () => {
+        this.notesOpen = false;
+      }
+    })
     .onReady((context: NavDestinationContext) => {
       this.nav = context.pathStack;
+    })
+  }
+
+  private releaseNotesVersion(): string {
+    return cleanSemver(this.updateState().currentVersion);
+  }
+
+  @Builder
+  notesBuilder() {
+    ReleaseNotesSheet({
+      app: this.app,
+      version: this.releaseNotesVersion(),
+      lang: this.app.lang,
+      onClose: () => {
+        this.notesOpen = false;
+      }
     })
   }
 

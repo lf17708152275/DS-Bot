@@ -1,43 +1,101 @@
-﻿import { Palette, Space } from '../common/Theme';
-import { AttachDraft, pickAttachments } from '../common/FilePick';
-import { common } from '@kit.AbilityKit';
+﻿// 输入卡片 —— 1:1 对齐 RN `mobile/src/screens/chat/composer.tsx`（v0.4.12，原生路径）：
+// - 整条是**一张卡**（min 高 44、圆角 22，多行/带附件时 18、0.5 描边、level-1 阴影、内边距 7.5）；
+// - 输入框在卡内透明无边框，16/22 字号，最多 130 高；
+// - 发送是 **36×36 的圆形**，强调色，草稿为空时透明度 0.35 且不可点；
+// - 「＋」加照片和文件（RN android：双能力弹「添加附件」选择框；单能力直开对应选择器），
+//   **选完立刻预暂存**（即选即传，最多 2 路并发，分块二进制 RPC），发送时直接引用
+//   staged id —— 大附件不用等（RN composer.tsx:121-162 的 pumpUploads）。
+// - 图片格：64 见方 + 底部 3px 进度条；失败红框 + 遮罩「重试」（点击重传）。
+// - 文件条：icon + 文件名 + `大小 · 百分比`（上传中「上传中…」，失败「重试」）+ 2px 进度条。
+// - 移除/卸载/换会话：abort 在途上传 + `stage-upload-abort` 清 host 侧暂存 + 本地清理
+//   （RN 的 transferredIds：已移交发送的条目跳过清理）。
+//
+// 与 RN 的差异（04 台账 D-058）：
+// - `DraftAttachment`/`DraftAttachmentHandle` 定义在 `common/FilePick.ets`
+//   （RN 在 composer.tsx）：Outbox（data 层）与 Composer（view 层）共用，避免 data → view 反向依赖。
+// - RN 的 `key={chatKey}` 重挂用 `@Param chatKey` + `@Monitor` 触发同一套卸载清理代替。
+// - web 变体（剪贴板粘贴 / 拖放 / dropHint）不移植：鸿蒙无对应输入路径。
+// - 回车直接发送的三态偏好由调用方算好传入（`sendsOnEnter`）。
+// - D-026 的「能发任意文件」诉求由「文件」入口（系统文件管理器）保留。
 
-/**
- * 输入卡片 —— 1:1 对齐 RN `mobile/src/screens/chat/composer.tsx:70-124`：
- * - 整条是**一张卡**（min 高 44、圆角 22，多行时 18、0.5 描边、level-1 阴影、内边距 7.5）；
- * - 输入框在卡内透明无边框，16/22 字号，最多 130 高；
- * - 发送是 **36×36 的圆形**，强调色，草稿为空时透明度 0.35 且不可点；
- * - 卡内最左是 **36×36 的「＋」**（选附件），照片条浮在卡片上方（64 见方、圆角 12、
- *   右上角 20 的删除钮），与 RN 的 `photos` / `photo` / `unpick` / `attach` 同规格。
- *
- * 与 RN 的差异（用户 12-06 指定）：RN 的「＋」只拉**相册**（`expo-image-picker`），
- * 这里拉的是**系统文件管理器**（`DocumentViewPicker`）—— 能发任意文件，图片自动走图片链路。
- * 记在 `docs/migration/04-divergence-log.md D-026`。
- */
+import { Palette, Space, FontSize } from '../common/Theme';
+import { common } from '@kit.AbilityKit';
+import { checkDocumentCount, pickImages, pickFiles, DraftAttachment,
+  DRAFT_STATUS_QUEUED, DRAFT_STATUS_UPLOADING, DRAFT_STATUS_ERROR } from '../common/FilePick';
+import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, PickedAttachment,
+  StageUploadAbortParams, UploadOptions, formatBytes } from '../data/api/FileApi';
+import { LinkAbortSignal } from '../link/Abort';
+import { TeamStore } from '../data/TeamStore';
+import { IconClose, IconFile } from './Icons';
+
+/** RN `DEFAULT_MAX_IMAGE_BYTES`：host 没给 `imageLimits` 时的图片上限。 */
+export const DEFAULT_MAX_IMAGE_BYTES: number = 16 * 1024 * 1024;
+/** RN `DEFAULT_MAX_FILE_BYTES`：host 没给 `imageLimits` 时的文件上限。 */
+export const DEFAULT_MAX_FILE_BYTES: number = 64 * 1024 * 1024;
+/** RN `MAX_CONCURRENT_PRE_UPLOADS`：预暂存的并发路数。 */
+const MAX_CONCURRENT_PRE_UPLOADS: number = 2;
+
 @ComponentV2
 export struct Composer {
   @Param palette: Palette = new Palette();
+  @Param store: TeamStore = TeamStore.instance;
+  /** 会话键（`kind:chatId`）：换会话丢弃未移交的草稿（RN `key={chatKey}` 重挂）。 */
+  @Param chatKey: string = '';
   /**
-   * 回车是否直接发送。由调用方用 `EnterKey.sendsOnEnter` 算好后传入
-   * （原来是 `enterToSend: boolean`，本地偏好改成三态后由 `ChatPage` 负责解析）。
+   * 回车是否直接发送。由调用方用 `EnterKey.sendsOnEnter` 算好后传入。
    * 缺省 `false` = 移动端默认「换行」（`enter-key.ts:11`）。
    */
   @Param sendsOnEnter: boolean = false;
   @Param disabled: boolean = false;
   @Param placeholder: string = 'Message…';
-  /** 是否允许选附件（Agent 会话没有 `stage-image` / `stage-file`，置 false）。 */
-  @Param canAttach: boolean = true;
-  @Event onSend: (text: string, attaches: AttachDraft[]) => void =
-    (text: string, attaches: AttachDraft[]) => undefined;
+  /** host 能力位（RN `Chat.tsx:592-596`）：`send-images`。 */
+  @Param canAttachImages: boolean = true;
+  /** `stage-file` / `send-files` / `stage-upload-chunks` 任一。 */
+  @Param canAttachFiles: boolean = true;
+  /** `stage-upload-chunks`：预暂存走分块二进制 RPC，否则旧主机整段 base64。 */
+  @Param canChunkUpload: boolean = false;
+  /** host 给的上限（`team.imageLimits`）；调用方已回退默认值。 */
+  @Param maxImageBytes: number = DEFAULT_MAX_IMAGE_BYTES;
+  @Param maxFileBytes: number = DEFAULT_MAX_FILE_BYTES;
+  @Event onSend: (text: string, attachments: DraftAttachment[]) => void =
+    (text: string, attachments: DraftAttachment[]): void => undefined;
   @Local value: string = '';
-  @Local attaches: AttachDraft[] = [];
-  @Local picking: boolean = false;
+  @Local attaches: DraftAttachment[] = [];
+  /** 选取/压缩进行中（RN `preparing`）：条带尾部的加载格。 */
+  @Local preparing: boolean = false;
   /** 选文件失败的提示（RN `composer.tsx:75` 的那行红字，留在卡片上方）。 */
   @Local pickError: string = '';
 
+  /** RN `mountedRef`：卸载后不再写状态，但清理照跑。 */
+  private mounted: boolean = true;
+  /** RN `activeUploadsRef`：在途预暂存路数（≤2）。 */
+  private activeUploads: number = 0;
+  /** RN `pendingQueueRef`：排队等预暂存的条目 id。 */
+  private pendingQueue: string[] = [];
+  /** RN `transferredIdsRef`：已随发送移交 outbox 的条目 id，卸载清理时跳过。 */
+  private transferredIds: Set<string> = new Set<string>();
+
+  aboutToAppear(): void {
+    this.mounted = true;
+  }
+
+  aboutToDisappear(): void {
+    // RN composer.tsx:92-109：卸载时中止并清掉一切未移交的草稿附件。
+    this.mounted = false;
+    this.discardAttachments();
+  }
+
+  /** RN `key={chatKey}` 的重挂语义：换会话 = 卸载旧的（丢弃草稿）。 */
+  @Monitor('chatKey')
+  onChatKeyChange(): void {
+    this.discardAttachments();
+  }
+
+  // ------------------------------------------------------------ 状态辅助
+
   private ready(): boolean {
     const hasText = this.value.trim().length > 0;
-    return (hasText || this.attaches.length > 0) && !this.disabled && !this.picking;
+    return (hasText || this.attaches.length > 0) && !this.disabled && !this.preparing;
   }
 
   /** RN 用 `multi` 切换圆角：一旦换行（或带附件）就从 22 收到 18。 */
@@ -45,106 +103,525 @@ export struct Composer {
     return this.value.indexOf('\n') >= 0 || this.attaches.length > 0;
   }
 
-  private submit(): void {
-    if (!this.ready()) {
-      return;
-    }
-    const text = this.value.trim();
-    const attaches = this.attaches;
-    this.onSend(text, attaches);
-    this.value = '';
-    this.attaches = [];
+  /** 上传中（含排队）：条目显示进度条（RN `uploading`）。 */
+  private isUploading(entry: DraftAttachment): boolean {
+    return entry.status === DRAFT_STATUS_UPLOADING || entry.status === DRAFT_STATUS_QUEUED;
   }
 
-  private async attach(): Promise<void> {
-    if (this.disabled || this.picking) {
+  private isFailed(entry: DraftAttachment): boolean {
+    return entry.status === DRAFT_STATUS_ERROR;
+  }
+
+  /** 图片格：有本地预览的图片走缩略图格，其余（含无名图）走文件条。 */
+  private isImageCell(entry: DraftAttachment): boolean {
+    return entry.item.kind === ATTACHMENT_KIND_IMAGE && entry.item.previewUri.length > 0;
+  }
+
+  /** 进度条的宽度（RN `Math.max(8, Math.round(progress * 100))%`）。 */
+  private progressPercent(entry: DraftAttachment): string {
+    const pct = Math.max(8, Math.round(entry.progress * 100));
+    return `${pct}%`;
+  }
+
+  /** 文件条副行（RN composer.tsx:416-419）：`大小 · 百分比` / 上传中 / 失败重试。 */
+  private fileSub(entry: DraftAttachment): string {
+    if (this.isFailed(entry)) {
+      return '重试';
+    }
+    const uploading = this.isUploading(entry);
+    const size = formatBytes(entry.item.size);
+    if (uploading && entry.progress > 0) {
+      return `${size} · ${Math.round(entry.progress * 100)}%`;
+    }
+    if (uploading) {
+      return `${size} · 上传中…`;
+    }
+    return size;
+  }
+
+  private cleanupItem(item: PickedAttachment): void {
+    const cleanup = item.cleanup;
+    if (cleanup !== undefined) {
+      cleanup();
+    }
+  }
+
+  /** 取消/清理的落点（RN `uploadId ?? stagedId` 双写合取）：二者都没有就不发请求。 */
+  private abortTargetOf(entry: DraftAttachment): StageUploadAbortParams | undefined {
+    const uploadId = entry.handle.uploadId !== undefined ? entry.handle.uploadId : entry.uploadId;
+    const stagedId = entry.handle.stagedId !== undefined ? entry.handle.stagedId : entry.stagedId;
+    if (uploadId === undefined && stagedId === undefined) {
+      return undefined;
+    }
+    const target = new StageUploadAbortParams();
+    target.uploadId = uploadId;
+    target.id = stagedId;
+    return target;
+  }
+
+  // ------------------------------------------------------------ 条目补丁（RN patchAttachment）
+
+  /** 克隆条目（@Local 数组换引用才可观察；item/handle 保持同一引用）。 */
+  private cloneEntry(entry: DraftAttachment): DraftAttachment {
+    const clone = new DraftAttachment();
+    clone.item = entry.item;
+    clone.status = entry.status;
+    clone.progress = entry.progress;
+    clone.stagedId = entry.stagedId;
+    clone.uploadId = entry.uploadId;
+    clone.error = entry.error;
+    clone.promise = entry.promise;
+    clone.abort = entry.abort;
+    clone.handle = entry.handle;
+    return clone;
+  }
+
+  private patch(id: string, apply: (clone: DraftAttachment) => void): void {
+    if (!this.mounted) {
       return;
     }
-    this.pickError = '';
-    this.picking = true;
-    try {
-      const picked = await pickAttachments(getContext(this) as common.Context, 9);
-      if (picked.length > 0) {
-        this.attaches = this.attaches.concat(picked);
+    let changed = false;
+    const next: DraftAttachment[] = [];
+    for (let i = 0; i < this.attaches.length; i += 1) {
+      const entry = this.attaches[i];
+      if (entry.item.id === id) {
+        const clone = this.cloneEntry(entry);
+        apply(clone);
+        next.push(clone);
+        changed = true;
+      } else {
+        next.push(entry);
       }
+    }
+    if (changed) {
+      this.attaches = next;
+    }
+  }
+
+  // ------------------------------------------------------------ 预暂存泵（RN pumpUploads）
+
+  private pumpUploads(): void {
+    if (!this.mounted) {
+      return;
+    }
+    while (this.activeUploads < MAX_CONCURRENT_PRE_UPLOADS && this.pendingQueue.length > 0) {
+      const nextId = this.pendingQueue[0];
+      this.pendingQueue = this.pendingQueue.slice(1);
+      let entry: DraftAttachment | undefined = undefined;
+      for (let i = 0; i < this.attaches.length; i += 1) {
+        if (this.attaches[i].item.id === nextId) {
+          entry = this.attaches[i];
+          break;
+        }
+      }
+      if (entry === undefined || entry.status !== DRAFT_STATUS_QUEUED) {
+        continue;
+      }
+      this.activeUploads += 1;
+      const abort = new LinkAbortSignal();
+      const handle = entry.handle;
+      handle.abort = abort;
+      handle.uploadId = undefined;
+      const options = new UploadOptions();
+      options.canChunkUpload = this.canChunkUpload;
+      options.signal = abort;
+      options.onUploadId = (uploadId: string): void => {
+        handle.uploadId = uploadId;
+        this.patch(nextId, (clone: DraftAttachment): void => {
+          clone.uploadId = uploadId;
+        });
+      };
+      options.onProgress = (loaded: number, total: number): void => {
+        const pct = total > 0 ? Math.min(1, loaded / total) : 1;
+        this.patch(nextId, (clone: DraftAttachment): void => {
+          clone.progress = pct;
+        });
+      };
+      const promise = this.store.files.uploadAttachment(entry.item, options);
+      handle.promise = promise;
+      this.patch(nextId, (clone: DraftAttachment): void => {
+        clone.status = DRAFT_STATUS_UPLOADING;
+        clone.progress = 0.02;
+        clone.abort = abort;
+        clone.promise = promise;
+        clone.error = undefined;
+      });
+      const settle = (): void => {
+        this.activeUploads = Math.max(0, this.activeUploads - 1);
+        if (this.mounted) {
+          this.pumpUploads();
+        }
+      };
+      promise.then((staged): void => {
+        handle.stagedId = staged.id;
+        handle.uploadId = undefined;
+        this.patch(nextId, (clone: DraftAttachment): void => {
+          clone.status = 'ready';
+          clone.progress = 1;
+          clone.stagedId = staged.id;
+          clone.uploadId = undefined;
+        });
+        settle();
+      }, (failure: Error): void => {
+        handle.uploadId = undefined;
+        if (!abort.aborted) {
+          this.patch(nextId, (clone: DraftAttachment): void => {
+            clone.status = DRAFT_STATUS_ERROR;
+            clone.error = failure.message;
+            clone.uploadId = undefined;
+          });
+        }
+        settle();
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ 入队（RN enqueueItems）
+
+  private enqueueItems(items: PickedAttachment[]): void {
+    if (items.length === 0) {
+      return;
+    }
+    if (!this.mounted) {
+      for (let i = 0; i < items.length; i += 1) {
+        this.cleanupItem(items[i]);
+      }
+      return;
+    }
+    const accepted: DraftAttachment[] = [];
+    let firstError = '';
+    // host 一次只暂存 20 个 staged 文档（RN `documents.ts`）：超量时这批文件整批拒绝
+    // （图片不占额度），红字留在卡片上方。
+    let existingFiles = 0;
+    for (let i = 0; i < this.attaches.length; i += 1) {
+      if (this.attaches[i].item.kind === ATTACHMENT_KIND_FILE) {
+        existingFiles += 1;
+      }
+    }
+    let pickedFiles = 0;
+    for (let i = 0; i < items.length; i += 1) {
+      if (items[i].kind === ATTACHMENT_KIND_FILE) {
+        pickedFiles += 1;
+      }
+    }
+    try {
+      checkDocumentCount(existingFiles + pickedFiles);
+    } catch (failure) {
+      firstError = failure instanceof Error ? failure.message : '每条消息最多可发送 20 个文件';
+    }
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const isImage = item.kind === ATTACHMENT_KIND_IMAGE;
+      if (isImage && !this.canAttachImages) {
+        this.cleanupItem(item);
+        continue;
+      }
+      if (!isImage && !this.canAttachFiles) {
+        this.cleanupItem(item);
+        continue;
+      }
+      if (firstError.length > 0 && !isImage) {
+        this.cleanupItem(item);
+        continue;
+      }
+      const limit = isImage ? this.maxImageBytes : this.maxFileBytes;
+      if (item.size > limit) {
+        if (firstError.length === 0) {
+          firstError = `${item.name}: max ${formatBytes(limit)}`;
+        }
+        this.cleanupItem(item);
+        continue;
+      }
+      const draft = new DraftAttachment();
+      draft.item = item;
+      draft.status = DRAFT_STATUS_QUEUED;
+      draft.progress = 0;
+      accepted.push(draft);
+      this.pendingQueue = this.pendingQueue.concat([item.id]);
+    }
+    if (firstError.length > 0) {
+      this.pickError = firstError;
+    }
+    if (accepted.length > 0) {
+      this.attaches = this.attaches.concat(accepted);
+      this.pumpUploads();
+    }
+  }
+
+  // ------------------------------------------------------------ 选取与条目操作
+
+  private async runPick(kind: string): Promise<void> {
+    this.pickError = '';
+    this.preparing = true;
+    try {
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.pickError = '打不开文件选择器';
+        return;
+      }
+      const context: common.Context = host;
+      const items = kind === 'images' ? await pickImages(context) : await pickFiles(context);
+      this.enqueueItems(items);
     } catch (failure) {
       this.pickError = failure instanceof Error ? failure.message : '打不开文件选择器';
     } finally {
-      this.picking = false;
+      this.preparing = false;
     }
   }
 
-  private removeAt(index: number): void {
-    const next: AttachDraft[] = [];
+  /** RN `onPressAttach`（composer.tsx:337-354）：双能力弹选择框，单能力直开。 */
+  private attach(): void {
+    if (this.disabled || this.preparing) {
+      return;
+    }
+    if (this.canAttachImages && this.canAttachFiles) {
+      // RN android 的 `Alert.alert(添加附件, [取消, 照片, 文件])` → ActionSheet：
+      // ArkUI 的 AlertDialog 只有两钮（primaryButton/secondaryButton），装不下
+      // 三选一，走半模态操作表（「取消」做 confirm 钮，04 台账 D-058）。
+      // `message` 是 ActionSheetOptions 的必填项，RN 无正文，给空串。
+      this.getUIContext().showActionSheet({
+        title: '添加附件',
+        message: '',
+        confirm: {
+          value: '取消',
+          action: (): void => {}
+        },
+        sheets: [
+          { title: '照片', action: (): void => {
+            void this.runPick('images');
+          } },
+          { title: '文件', action: (): void => {
+            void this.runPick('files');
+          } }
+        ]
+      });
+      return;
+    }
+    if (this.canAttachImages) {
+      void this.runPick('images');
+      return;
+    }
+    if (this.canAttachFiles) {
+      void this.runPick('files');
+    }
+  }
+
+  private removeAttachment(entry: DraftAttachment): void {
+    if (entry.handle.abort !== undefined) {
+      entry.handle.abort.abort();
+    }
+    const kept: string[] = [];
+    for (let i = 0; i < this.pendingQueue.length; i += 1) {
+      if (this.pendingQueue[i] !== entry.item.id) {
+        kept.push(this.pendingQueue[i]);
+      }
+    }
+    this.pendingQueue = kept;
+    const target = this.abortTargetOf(entry);
+    if (target !== undefined) {
+      void this.store.files.abortStagedAttachment(target);
+    }
+    this.cleanupItem(entry.item);
+    const next: DraftAttachment[] = [];
     for (let i = 0; i < this.attaches.length; i += 1) {
-      if (i !== index) {
+      if (this.attaches[i].item.id !== entry.item.id) {
         next.push(this.attaches[i]);
       }
     }
     this.attaches = next;
   }
 
-  /** 文件名的展示长度：64 宽的方块里一行只放得下 8 个字符左右。 */
-  private shortName(name: string): string {
-    if (name.length <= 10) {
-      return name;
+  private retryAttachment(entry: DraftAttachment): void {
+    if (entry.status !== DRAFT_STATUS_ERROR) {
+      return;
     }
-    return name.substring(0, 9) + '…';
+    this.patch(entry.item.id, (clone: DraftAttachment): void => {
+      clone.status = DRAFT_STATUS_QUEUED;
+      clone.progress = 0;
+      clone.error = undefined;
+    });
+    this.pendingQueue = this.pendingQueue.concat([entry.item.id]);
+    this.pumpUploads();
+  }
+
+  /** 卸载/换会话：中止并清掉一切未移交的草稿（RN composer.tsx:92-109）。 */
+  private discardAttachments(): void {
+    this.pendingQueue = [];
+    for (let i = 0; i < this.attaches.length; i += 1) {
+      const entry = this.attaches[i];
+      if (this.transferredIds.has(entry.item.id)) {
+        continue;
+      }
+      if (entry.handle.abort !== undefined) {
+        entry.handle.abort.abort();
+      }
+      const target = this.abortTargetOf(entry);
+      if (target !== undefined) {
+        void this.store.files.abortStagedAttachment(target);
+      }
+      this.cleanupItem(entry.item);
+    }
+    this.attaches = [];
+  }
+
+  /** RN `send`（composer.tsx:311-321）：消息立刻上屏，输入卡清空接下一条。 */
+  private submit(): void {
+    if (!this.ready()) {
+      return;
+    }
+    const text = this.value.trim();
+    const sending = this.attaches;
+    for (let i = 0; i < sending.length; i += 1) {
+      this.transferredIds.add(sending[i].item.id);
+    }
+    this.pendingQueue = [];
+    this.value = '';
+    this.attaches = [];
+    this.onSend(text, sending);
+  }
+
+  // ------------------------------------------------------------ 渲染
+
+  @Builder
+  imageCell(entry: DraftAttachment) {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Stack({ alignContent: Alignment.Bottom }) {
+        Image(entry.item.previewUri)
+          .width(64)
+          .height(64)
+          .objectFit(ImageFit.Cover)
+        if (this.isUploading(entry)) {
+          Row()
+            .width(this.progressPercent(entry))
+            .height(3)
+            .backgroundColor(this.palette.accent)
+        }
+        if (this.isFailed(entry)) {
+          Column() {
+            Text('重试')
+              .fontSize(FontSize.caption)
+              .fontColor(Color.White)
+              .fontWeight(FontWeight.Medium)
+          }
+          .width('100%')
+          .height('100%')
+          .backgroundColor('rgba(0,0,0,0.55)')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        }
+      }
+      .width(64)
+      .height(64)
+      .borderRadius(12)
+      .clip(true)
+      .backgroundColor(this.palette.hover)
+      .border({
+        width: this.isFailed(entry) ? 1 : 0.5,
+        color: this.isFailed(entry) ? this.palette.danger : this.palette.line
+      })
+      .onClick(() => {
+        if (this.isFailed(entry)) {
+          this.retryAttachment(entry);
+        }
+      })
+
+      Row() {
+        IconClose({ markSize: 10, color: this.palette.card })
+      }
+      .width(20)
+      .height(20)
+      .borderRadius(10)
+      .backgroundColor(this.palette.ink2)
+      .justifyContent(FlexAlign.Center)
+      .offset({ x: 5, y: -5 })
+      .accessibilityText('移除附件')
+      .onClick(() => {
+        this.removeAttachment(entry);
+      })
+    }
+  }
+
+  @Builder
+  fileCell(entry: DraftAttachment) {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Stack({ alignContent: Alignment.Bottom }) {
+        Row({ space: 9 }) {
+          IconFile({
+            markSize: 18,
+            color: this.isFailed(entry) ? this.palette.danger : this.palette.ink2
+          })
+          Column({ space: 1 }) {
+            Text(entry.item.name)
+              .fontSize(FontSize.caption)
+              .fontColor(this.palette.ink)
+              .fontWeight(FontWeight.Medium)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.fileSub(entry))
+              .fontSize(FontSize.caption)
+              .fontColor(this.isFailed(entry) ? this.palette.danger : this.palette.sub)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .padding({ left: 12, right: 18 })
+        .width('100%')
+        .height(62)
+        .alignItems(VerticalAlign.Center)
+
+        if (this.isUploading(entry)) {
+          Row()
+            .width(this.progressPercent(entry))
+            .height(2)
+            .backgroundColor(this.palette.accent)
+        }
+      }
+      .constraintSize({ minWidth: 136, maxWidth: 212 })
+      .height(64)
+      .borderRadius(12)
+      .clip(true)
+      .backgroundColor(this.palette.hover)
+      .border({
+        width: this.isFailed(entry) ? 1 : 0.5,
+        color: this.isFailed(entry) ? this.palette.danger : this.palette.line
+      })
+      .onClick(() => {
+        if (this.isFailed(entry)) {
+          this.retryAttachment(entry);
+        }
+      })
+
+      Row() {
+        IconClose({ markSize: 10, color: this.palette.card })
+      }
+      .width(20)
+      .height(20)
+      .borderRadius(10)
+      .backgroundColor(this.palette.ink2)
+      .justifyContent(FlexAlign.Center)
+      .offset({ x: 5, y: -5 })
+      .accessibilityText('移除附件')
+      .onClick(() => {
+        this.removeAttachment(entry);
+      })
+    }
   }
 
   @Builder
   attachStrip() {
     Scroll() {
-      Row({ space: 8 }) {
-        ForEach(this.attaches, (draft: AttachDraft, index: number) => {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            if (draft.isImage) {
-              Image(draft.uri)
-                .width(64)
-                .height(64)
-                .borderRadius(12)
-                .objectFit(ImageFit.Cover)
-                .backgroundColor(this.palette.hover)
-            } else {
-              Column() {
-                SymbolGlyph($r('sys.symbol.doc_text'))
-                  .fontSize(20)
-                  .fontColor([this.palette.ink2])
-                Text(this.shortName(draft.name))
-                  .fontSize(9)
-                  .fontColor(this.palette.ink2)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .padding({ left: 5, right: 5 })
-                  .margin({ top: 4 })
-              }
-              .width(64)
-              .height(64)
-              .borderRadius(12)
-              .backgroundColor(this.palette.hover)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-            }
-
-            Row() {
-              Text('×')
-                .fontSize(12)
-                .fontColor(this.palette.card)
-            }
-            .width(20)
-            .height(20)
-            .borderRadius(10)
-            .backgroundColor(this.palette.ink2)
-            .justifyContent(FlexAlign.Center)
-            .offset({ x: 5, y: -5 })
-            .accessibilityText('移除附件')
-            .onClick(() => {
-              this.removeAt(index);
-            })
+      Row({ space: 10 }) {
+        ForEach(this.attaches, (entry: DraftAttachment) => {
+          if (this.isImageCell(entry)) {
+            this.imageCell(entry)
+          } else {
+            this.fileCell(entry)
           }
-        }, (draft: AttachDraft, index: number) => `attach:${index}:${draft.name}:${draft.base64.length}`)
+        }, (entry: DraftAttachment) => entry.item.id)
 
-        if (this.picking) {
+        if (this.preparing) {
           Row() {
             LoadingProgress()
               .width(22)
@@ -178,12 +655,12 @@ export struct Composer {
           .margin({ bottom: 4 })
       }
 
-      if (this.attaches.length > 0 || this.picking) {
+      if (this.attaches.length > 0 || this.preparing) {
         this.attachStrip()
       }
 
       Row({ space: Space.xs }) {
-        if (this.canAttach) {
+        if (this.canAttachImages || this.canAttachFiles) {
           Row() {
             SymbolGlyph($r('sys.symbol.plus'))
               .fontSize(18)
@@ -206,7 +683,7 @@ export struct Composer {
           .fontColor(this.palette.ink)
           .placeholderColor(this.palette.sub)
           .backgroundColor(Color.Transparent)
-          .padding({ left: this.canAttach ? 2 : 6, right: 6, top: 7, bottom: 7 })
+          .padding({ left: this.canAttachImages || this.canAttachFiles ? 2 : 6, right: 6, top: 7, bottom: 7 })
           .borderRadius(0)
           .constraintSize({ minHeight: 30, maxHeight: 130 })
           .onChange((value: string) => {

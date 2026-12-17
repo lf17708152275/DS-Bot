@@ -215,7 +215,7 @@ export struct MemoryPage {
 
   /** `confirmDanger`（`nav/confirm-danger.ts`）：先问一句，再发请求。 */
   private confirmForget(entry: MemoryEntry): void {
-    AlertDialog.show({
+    this.getUIContext().showAlertDialog({
       title: '从记忆里移除？',
       message: entry.text,
       autoCancel: true,

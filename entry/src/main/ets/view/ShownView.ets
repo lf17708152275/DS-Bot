@@ -32,6 +32,16 @@ import {
 import { MarkdownView } from './Markdown';
 import { TeamStore } from '../data/TeamStore';
 import { display } from '@kit.ArkUI';
+import {
+  applyChoiceCustomDraft,
+  applyCustomOptionText,
+  effectiveOptionSelection,
+  initialChoiceCustomDraft,
+  toggleOptionSelection,
+  OptionToggleOptions,
+  OptionMultiOptions,
+  OptionPatch
+} from '../data/InlineViews';
 
 // ---------------------------------------------------------------- 原始字段读取
 //
@@ -84,6 +94,8 @@ function rawList(node: BlueprintNode, key: string): Object[] {
 export class ViewInputs {
   @Trace rev: number = 0;
   private values: Map<string, FormulaValue> = new Map<string, FormulaValue>();
+  /** 多选控件（choice multi）的选中列表；`view-reply` 里作数组原样带出。 */
+  private lists: Map<string, string[]> = new Map<string, string[]>();
 
   /** 读 `rev` 是刻意的：让调用方在 build 期间建立对输入变化的依赖。
    *  （方法名不能叫 `valueOf`：与 `Object.prototype.valueOf` 冲突，ArkTS 会报错。） */
@@ -96,15 +108,31 @@ export class ViewInputs {
 
   set(id: string, value: FormulaValue): void {
     this.values.set(id, value);
+    this.lists.delete(id);
+    this.rev += 1;
+  }
+
+  /** 多选控件的列表值（T047 choice multi）。 */
+  readList(id: string): string[] {
+    if (this.rev >= 0) {
+      const list = this.lists.get(id);
+      return list === undefined ? [] : list;
+    }
+    return [];
+  }
+
+  setList(id: string, values: string[]): void {
+    this.values.delete(id);
+    this.lists.set(id, values);
     this.rev += 1;
   }
 
   has(id: string): boolean {
-    return this.values.has(id);
+    return this.values.has(id) || this.lists.has(id);
   }
 
   count(): number {
-    return this.values.size;
+    return this.values.size + this.lists.size;
   }
 
   /** 给作用域用：读 `rev` 建立依赖后返回活 Map（不拷贝）。 */
@@ -115,7 +143,7 @@ export class ViewInputs {
     return new Map<string, FormulaValue>();
   }
 
-  /** 给 `view-reply` 用：`{ id: 原始值 }`。 */
+  /** 给 `view-reply` 用：`{ id: 原始值 }`（多选为字符串数组）。 */
   toRecord(): Record<string, Object> {
     const out: Record<string, Object> = {};
     this.values.forEach((value: FormulaValue, key: string) => {
@@ -126,6 +154,9 @@ export class ViewInputs {
       } else {
         out[key] = value.text;
       }
+    });
+    this.lists.forEach((list: string[], key: string) => {
+      out[key] = list;
     });
     return out;
   }
@@ -154,7 +185,8 @@ export function panelInnerWidth(): number {
   }
   let width = 360;
   try {
-    width = px2vp(display.getDefaultDisplaySync().width);
+    const d: display.Display = display.getDefaultDisplaySync();
+    width = d.width / d.densityPixels;
   } catch (error) {
     width = 360;
   }
@@ -165,7 +197,8 @@ export function panelInnerWidth(): number {
 // ---------------------------------------------------------------- 卡片
 
 /**
- * 一张「电脑端画的卡片」。`bare === true` 时不自带外框（嵌在 Dock 手风琴里用）。
+ * 一张「电脑端画的卡片」。`bare === true` 时不自带外框（嵌在 DeepViewCard
+ * 帧 / PendingTailCard 尾卡里用）。
  * 提交：`view-reply`，`values` = 组件自己给的值 + `inputs`（有则带）。
  */
 @ComponentV2
@@ -960,6 +993,255 @@ export struct ShownNode {
     return this.textOf(rawOf(this.node, 'text'));
   }
 
+  // ------------------------------------------------ T047 新增节点（对齐 RN view.tsx）
+
+  /** `badge`（`view.tsx:155`）：自左贴齐的胶囊，色随 tone。 */
+  @Builder
+  badgeNode() {
+    Text(this.textOf(rawOf(this.node, 'text')))
+      .fontSize(FontSize.caption)
+      .fontWeight(500)
+      .fontColor(this.badgeColor())
+      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+      .borderRadius(999)
+      .backgroundColor(this.palette.hover)
+      .alignSelf(ItemAlign.Start)
+  }
+
+  private badgeColor(): string {
+    const tone = this.textOf(rawOf(this.node, 'tone'));
+    if (tone === 'good') {
+      return this.palette.ok;
+    }
+    if (tone === 'warn') {
+      return this.palette.xiang;
+    }
+    if (tone === 'bad') {
+      return this.palette.danger;
+    }
+    if (tone === 'accent') {
+      return this.palette.accent;
+    }
+    return this.palette.ink2;
+  }
+
+  /** `image`（`view.tsx:165`）：https 图直接显示，否则回退 alt / 「在电脑上查看」。 */
+  @Builder
+  imageNode() {
+    Column({ space: Space.xs }) {
+      if (this.imageIsRemote()) {
+        Image(rawStr(this.node, 'src'))
+          .width('100%')
+          .height(180)
+          .objectFit(ImageFit.Contain)
+          .borderRadius(10)
+          .backgroundColor(this.palette.hover)
+          .alt(this.imageAlt())
+      } else {
+        Text(this.imageAlt().length > 0 ? this.imageAlt() : '在电脑上查看')
+          .fontSize(FontSize.caption)
+          .fontColor(this.palette.sub)
+      }
+      if (rawOf(this.node, 'caption') !== undefined) {
+        Text(this.textOf(rawOf(this.node, 'caption')))
+          .fontSize(FontSize.caption)
+          .fontColor(this.palette.ink2)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private imageIsRemote(): boolean {
+    return /^https:\/\//i.test(rawStr(this.node, 'src'));
+  }
+
+  private imageAlt(): string {
+    return rawStr(this.node, 'alt');
+  }
+
+  /** `steps`（`view.tsx:178`）：状态点 + 标签 · 时间 + 明细。 */
+  @Builder
+  stepsNode() {
+    Column({ space: Space.sm }) {
+      ForEach(rawList(this.node, 'items'), (item: Object, index: number) => {
+        Row({ space: Space.sm }) {
+          Column()
+            .width(9)
+            .height(9)
+            .borderRadius(5)
+            .margin({ top: 5 })
+            .backgroundColor(this.stepDotColor(item))
+          Column({ space: 2 }) {
+            Text(this.stepLabel(item))
+              .fontSize(13)
+              .fontColor(this.stepTextColor(item))
+              .fontWeight(this.stepStatus(item) === 'active' ? 600 : 500)
+            if (this.stepDetail(item).length > 0) {
+              Text(this.stepDetail(item))
+                .fontSize(FontSize.caption)
+                .fontColor(this.palette.ink2)
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      }, (item: Object, index: number) => 'step:' + index)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private stepStatus(item: Object): string {
+    if (!isRecordValue(item)) {
+      return 'pending';
+    }
+    const record = item as Record<string, Object>;
+    const status = record['status'] !== undefined ? this.textOf(record['status']) : '';
+    return status.length > 0 ? status : 'pending';
+  }
+
+  private stepField(item: Object, key: string): string {
+    if (!isRecordValue(item)) {
+      return '';
+    }
+    const record = item as Record<string, Object>;
+    return record[key] !== undefined ? this.textOf(record[key]) : '';
+  }
+
+  private stepLabel(item: Object): string {
+    const label = this.stepField(item, 'label');
+    const time = this.stepField(item, 'time');
+    return time.length > 0 ? label + ' · ' + time : label;
+  }
+
+  private stepDetail(item: Object): string {
+    return this.stepField(item, 'detail');
+  }
+
+  private stepDotColor(item: Object): string {
+    const status = this.stepStatus(item);
+    if (status === 'done') {
+      return this.palette.ok;
+    }
+    if (status === 'active') {
+      return this.palette.accent;
+    }
+    if (status === 'blocked') {
+      return this.palette.danger;
+    }
+    return this.palette.hair;
+  }
+
+  private stepTextColor(item: Object): string {
+    const status = this.stepStatus(item);
+    if (status === 'blocked') {
+      return this.palette.danger;
+    }
+    if (status === 'pending') {
+      return this.palette.ink2;
+    }
+    return this.palette.ink;
+  }
+
+  /** `flow` / `math` / `map`（`view.tsx:343`）：摘要 callout，不在此渲染图形。 */
+  @Builder
+  summaryNode() {
+    Column({ space: 2 }) {
+      if (this.summaryCaption().length > 0) {
+        Text(this.summaryCaption())
+          .fontSize(13)
+          .fontWeight(500)
+          .fontColor(this.palette.ink)
+      }
+      Text(this.node.type.toUpperCase() + ' (' + this.summaryCount() + ')')
+        .fontSize(FontSize.caption)
+        .fontColor(this.palette.ink2)
+      Text('在电脑上查看')
+        .fontSize(FontSize.caption)
+        .fontColor(this.palette.sub)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(Space.sm)
+    .border({ width: { left: 3 }, color: { left: this.palette.accent } })
+    .borderRadius(10)
+    .backgroundColor(this.palette.hover)
+  }
+
+  private summaryCaption(): string {
+    if (rawOf(this.node, 'caption') !== undefined) {
+      return this.textOf(rawOf(this.node, 'caption'));
+    }
+    return this.labelOf();
+  }
+
+  private summaryCount(): string {
+    if (this.node.type === 'flow') {
+      return (rawList(this.node, 'nodes').length).toString() + ' 个节点 · ' +
+        (rawList(this.node, 'edges').length).toString() + ' 条连线';
+    }
+    if (this.node.type === 'math') {
+      return (rawList(this.node, 'curves').length).toString() + ' 条曲线';
+    }
+    return (rawList(this.node, 'locations').length).toString() + ' 个地点';
+  }
+
+  /** `input`（`view.tsx:323`）：单行/多行文本域，值进 inputs。 */
+  @Builder
+  inputNode() {
+    Column({ space: Space.xs }) {
+      if (rawOf(this.node, 'label') !== undefined) {
+        Text(this.labelOf())
+          .fontSize(FontSize.caption)
+          .fontColor(this.palette.ink2)
+      }
+      TextInput({ text: this.inputText(), placeholder: this.inputPlaceholder() })
+        .width('100%')
+        .backgroundColor(this.palette.hover)
+        .fontColor(this.palette.ink)
+        .placeholderColor(this.palette.sub)
+        .borderRadius(10)
+        .padding({ left: Space.sm, right: Space.sm, top: 8, bottom: 8 })
+        .constraintSize({ minHeight: this.inputMultiline() ? 72 : 40 })
+        .maxLength(this.inputMaxLength())
+        .enabled(!this.ctx.readOnly && !rawBool(this.node, 'readOnly', false))
+        .onChange((value: string) => {
+          if (this.ctx.readOnly || rawBool(this.node, 'readOnly', false)) {
+            return;
+          }
+          this.ctx.inputs.set(this.node.id, FormulaValue.ofText(value));
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private inputText(): string {
+    const seeded = this.inputOf(this.node.id);
+    if (seeded !== undefined) {
+      return seeded.asText();
+    }
+    const declared = this.resolveValue(this.node.value);
+    return declared === undefined ? '' : declared.asText();
+  }
+
+  private inputPlaceholder(): string {
+    const placeholder = rawOf(this.node, 'placeholder');
+    return placeholder === undefined ? '' : this.textOf(placeholder);
+  }
+
+  private inputMultiline(): boolean {
+    return rawBool(this.node, 'multiline', false);
+  }
+
+  private inputMaxLength(): number {
+    const value = rawOf(this.node, 'maxLength');
+    return typeof value === 'number' ? value as number : -1;
+  }
+
   build() {
     Column() {
       if (this.node.type === 'stack') {
@@ -1001,7 +1283,7 @@ export struct ShownNode {
       } else if (this.node.type === 'number') {
         this.numberNode()
       } else if (this.node.type === 'choice') {
-        this.choiceNode()
+        BlueprintChoice({ node: this.node, ctx: this.ctx, palette: this.palette })
       } else if (this.node.type === 'toggle') {
         this.toggleNode()
       } else if (this.node.type === 'options') {
@@ -1022,6 +1304,21 @@ export struct ShownNode {
         this.listNode()
       } else if (this.node.type === 'button') {
         this.buttonNode()
+      } else if (this.node.type === 'badge') {
+        this.badgeNode()
+      } else if (this.node.type === 'image') {
+        this.imageNode()
+      } else if (this.node.type === 'steps') {
+        this.stepsNode()
+      } else if (this.node.type === 'tabs') {
+        BlueprintTabs({ node: this.node, ctx: this.ctx, palette: this.palette,
+          onAnswer: (action: string, values: Record<string, Object>) => {
+            this.onAnswer(action, values);
+          } })
+      } else if (this.node.type === 'input') {
+        this.inputNode()
+      } else if (this.node.type === 'flow' || this.node.type === 'math' || this.node.type === 'map') {
+        this.summaryNode()
       } else {
         this.rawFallback()
       }
@@ -1140,6 +1437,325 @@ struct BlueprintTable {
   }
 }
 
+// ---------------------------------------------------------------- 标签页
+
+/**
+ * `tabs`（`view.tsx:449` TabsNode）：横向可滚的标签条 + 当前标签的内容。
+ * 标签文案取子节点的 `label`（缺省用序号）。
+ */
+@ComponentV2
+struct BlueprintTabs {
+  @Param node: BlueprintNode = new BlueprintNode();
+  @Param ctx: ViewCtx = new ViewCtx();
+  @Param palette: Palette = new Palette();
+  @Event onAnswer: (action: string, values: Record<string, Object>) => void =
+    (action: string, values: Record<string, Object>) => undefined;
+  @Local active: number = 0;
+
+  private activeIndex(): number {
+    const max = this.node.children.length - 1;
+    return this.active > max ? (max < 0 ? 0 : max) : this.active;
+  }
+
+  private tabLabel(child: BlueprintNode, index: number): string {
+    const label = rawOf(child, 'label');
+    if (label !== undefined && typeof label === 'string' && (label as string).length > 0) {
+      return label as string;
+    }
+    return String(index + 1);
+  }
+
+  build() {
+    if (this.node.children.length > 0) {
+      Column({ space: Space.sm }) {
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.node.children, (child: BlueprintNode, index: number) => {
+              Text(this.tabLabel(child, index))
+                .fontSize(FontSize.caption)
+                .fontColor(index === this.activeIndex() ? this.palette.accent : this.palette.ink2)
+                .fontWeight(index === this.activeIndex() ? 600 : 400)
+                .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                .borderRadius(8)
+                .border({ width: 1,
+                  color: index === this.activeIndex() ? this.palette.accent : this.palette.line })
+                .backgroundColor(index === this.activeIndex() ? this.palette.hover : Color.Transparent)
+                .onClick(() => {
+                  this.active = index;
+                })
+            }, (child: BlueprintNode, index: number) => 'tab:' + index)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%')
+        ShownNode({ node: this.node.children[this.activeIndex()], ctx: this.ctx, palette: this.palette,
+          onAnswer: (action: string, values: Record<string, Object>) => {
+            this.onAnswer(action, values);
+          } })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 选择（choice）
+
+/**
+ * `choice`（`view.tsx:391` ChoiceNode）：单选/多选 + allowCustom 自定义。
+ * 值进 `inputs`（单选 `set`、多选 `setList`），随 `view-reply` 的 `inputs` 带出。
+ */
+@ComponentV2
+struct BlueprintChoice {
+  @Param node: BlueprintNode = new BlueprintNode();
+  @Param ctx: ViewCtx = new ViewCtx();
+  @Param palette: Palette = new Palette();
+  @Local picked: string[] = [];
+  @Local customDraft: string = '';
+
+  aboutToAppear(): void {
+    const declared = this.declaredValues();
+    if (this.multi()) {
+      const seeded: string[] = [];
+      const current = this.currentList();
+      for (let i = 0; i < current.length; i += 1) {
+        seeded.push(current[i]);
+      }
+      this.picked = seeded;
+      if (seeded.length > 0 && this.ctx.inputs.readList(this.node.id).length === 0) {
+        this.ctx.inputs.setList(this.node.id, seeded);
+      }
+      this.customDraft = initialChoiceCustomDraft(current, declared, true);
+    } else {
+      this.customDraft = initialChoiceCustomDraft([this.currentSingle()], declared, false);
+    }
+  }
+
+  private multi(): boolean {
+    return rawBool(this.node, 'multi', false);
+  }
+
+  private allowCustom(): boolean {
+    return rawBool(this.node, 'allowCustom', false);
+  }
+
+  private declaredValues(): Set<string> {
+    const out: Set<string> = new Set<string>();
+    for (let i = 0; i < this.node.options.length; i += 1) {
+      out.add(this.optionValue(this.node.options[i]));
+    }
+    return out;
+  }
+
+  private optionLabel(option: BlueprintNode): string {
+    const label = rawOf(option, 'label');
+    if (label !== undefined) {
+      const text = this.textOf(label);
+      if (text.length > 0) {
+        return text;
+      }
+    }
+    if (option.text.length > 0) {
+      return option.text;
+    }
+    return this.optionValue(option);
+  }
+
+  private optionValue(option: BlueprintNode): string {
+    const text = this.textOf(option.value);
+    if (text.length > 0) {
+      return text;
+    }
+    return this.optionLabel(option);
+  }
+
+  private textOf(value: Object | undefined): string {
+    if (value === undefined) {
+      return '';
+    }
+    if (isFormula(value)) {
+      const compiled = compileFormula(formulaSource(value));
+      if (!compiled.ok) {
+        return '';
+      }
+      const resolved = evaluate(compiled.root, createScope(this.ctx.inputs.mapForScope(), this.ctx.lets));
+      return resolved === undefined ? '' : show(resolved);
+    }
+    const literal = literalOf(value);
+    return literal === undefined ? '' : show(literal);
+  }
+
+  private currentSingle(): string {
+    const seeded = this.ctx.inputs.read(this.node.id);
+    if (seeded !== undefined) {
+      return seeded.asText();
+    }
+    return this.textOf(this.node.value);
+  }
+
+  private currentList(): string[] {
+    const seeded = this.ctx.inputs.readList(this.node.id);
+    if (seeded.length > 0) {
+      return seeded;
+    }
+    const value = this.node.value;
+    if (Array.isArray(value)) {
+      const out: string[] = [];
+      const items = value as Object[];
+      for (let i = 0; i < items.length; i += 1) {
+        out.push(this.textOf(items[i]));
+      }
+      return out;
+    }
+    return [];
+  }
+
+  private isOn(value: string): boolean {
+    if (this.multi()) {
+      for (let i = 0; i < this.ctx.inputs.readList(this.node.id).length; i += 1) {
+        if (this.ctx.inputs.readList(this.node.id)[i] === value) {
+          return true;
+        }
+      }
+      for (let i = 0; i < this.picked.length; i += 1) {
+        if (this.picked[i] === value) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return value === this.currentSingle();
+  }
+
+  private shortLayout(): boolean {
+    if (this.multi() || this.allowCustom()) {
+      return false;
+    }
+    for (let i = 0; i < this.node.options.length; i += 1) {
+      if (this.optionValue(this.node.options[i]).length > 12) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private pick(value: string): void {
+    if (this.ctx.readOnly) {
+      return;
+    }
+    if (this.multi()) {
+      const current: string[] = [];
+      for (let i = 0; i < this.picked.length; i += 1) {
+        current.push(this.picked[i]);
+      }
+      const next: string[] = [];
+      let found = false;
+      for (let i = 0; i < current.length; i += 1) {
+        if (current[i] === value) {
+          found = true;
+        } else {
+          next.push(current[i]);
+        }
+      }
+      if (!found) {
+        next.push(value);
+      }
+      this.picked = next;
+      this.ctx.inputs.setList(this.node.id, next);
+    } else {
+      if (this.customDraft.length > 0) {
+        this.customDraft = '';
+      }
+      this.ctx.inputs.set(this.node.id, FormulaValue.ofText(value));
+    }
+  }
+
+  private updateCustom(raw: string): void {
+    if (this.ctx.readOnly) {
+      return;
+    }
+    const declared = this.declaredValues();
+    if (this.multi()) {
+      const patch = applyChoiceCustomDraft(this.currentList(), raw, declared, '', true);
+      this.customDraft = patch.draft;
+      this.picked = patch.nextList;
+      this.ctx.inputs.setList(this.node.id, patch.nextList);
+    } else {
+      const patch = applyChoiceCustomDraft([this.currentSingle()], raw, declared, '', false);
+      this.customDraft = patch.draft;
+      this.ctx.inputs.set(this.node.id, FormulaValue.ofText(patch.nextValue));
+    }
+  }
+
+  @Builder
+  optionChip(option: BlueprintNode, index: number) {
+    Text(this.optionLabel(option))
+      .fontSize(FontSize.caption)
+      .fontColor(this.isOn(this.optionValue(option)) ? this.palette.accent : this.palette.ink2)
+      .textAlign(TextAlign.Center)
+      .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
+      .constraintSize({ minHeight: 44 })
+      .borderRadius(8)
+      .border({ width: 1,
+        color: this.isOn(this.optionValue(option)) ? this.palette.accent : this.palette.line })
+      .backgroundColor(this.isOn(this.optionValue(option)) ? this.palette.hover : Color.Transparent)
+      .onClick(() => {
+        this.pick(this.optionValue(option));
+      })
+  }
+
+  build() {
+    Column({ space: Space.xs }) {
+      if (rawOf(this.node, 'label') !== undefined) {
+        Text(this.textOf(rawOf(this.node, 'label')))
+          .fontSize(FontSize.caption)
+          .fontColor(this.palette.ink2)
+      }
+      if (this.shortLayout() && this.node.options.length <= 4) {
+        Row({ space: Space.xs }) {
+          ForEach(this.node.options, (option: BlueprintNode, index: number) => {
+            Column() {
+              this.optionChip(option, index)
+            }
+            .layoutWeight(1)
+          }, (option: BlueprintNode, index: number) => 'ch:' + index)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+      } else {
+        Column({ space: Space.xs }) {
+          ForEach(this.node.options, (option: BlueprintNode, index: number) => {
+            this.optionChip(option, index)
+          }, (option: BlueprintNode, index: number) => 'ch:' + index)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+      if (this.allowCustom()) {
+        TextInput({ text: this.customDraft, placeholder: this.customPlaceholder() })
+          .width('100%')
+          .backgroundColor(this.palette.hover)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.sub)
+          .borderRadius(10)
+          .padding({ left: Space.sm, right: Space.sm, top: 8, bottom: 8 })
+          .enabled(!this.ctx.readOnly)
+          .onChange((value: string) => {
+            this.updateCustom(value);
+          })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  private customPlaceholder(): string {
+    const placeholder = rawOf(this.node, 'customPlaceholder');
+    return typeof placeholder === 'string' ? placeholder as string : '输入自己的回答…';
+  }
+}
+
 // ---------------------------------------------------------------- 选项
 
 @ComponentV2
@@ -1150,9 +1766,15 @@ struct BlueprintOptions {
   @Event onAnswer: (action: string, values: Record<string, Object>) => void =
     (action: string, values: Record<string, Object>) => undefined;
   @Local picked: string[] = [];
+  /** allowCustom 的自定义文本框（RN `customText`）。 */
+  @Local customText: string = '';
 
   private multi(): boolean {
     return rawBool(this.node, 'multi', false);
+  }
+
+  private allowCustom(): boolean {
+    return rawBool(this.node, 'allowCustom', false);
   }
 
   private scopeOf(): FormulaScope {
@@ -1182,6 +1804,29 @@ struct BlueprintOptions {
     return '';
   }
 
+  private pickedSet(): Set<string> {
+    const out: Set<string> = new Set<string>();
+    for (let i = 0; i < this.picked.length; i += 1) {
+      out.add(this.picked[i]);
+    }
+    return out;
+  }
+
+  private fromSet(set: Set<string>): string[] {
+    const out: string[] = [];
+    set.forEach((value: string) => {
+      out.push(value);
+    });
+    return out;
+  }
+
+  private toggleOptions(): OptionToggleOptions {
+    const opts = new OptionToggleOptions();
+    opts.multi = this.multi();
+    opts.allowCustom = this.allowCustom();
+    return opts;
+  }
+
   private submit(selected: string[]): void {
     const values: Record<string, Object> = {};
     const list: string[] = selected;
@@ -1193,23 +1838,32 @@ struct BlueprintOptions {
     if (this.ctx.readOnly) {
       return;
     }
-    if (!this.multi()) {
+    if (!this.multi() && !this.allowCustom()) {
       this.submit([label]);
       return;
     }
-    const next: string[] = [];
-    let found = false;
-    for (let i = 0; i < this.picked.length; i += 1) {
-      if (this.picked[i] === label) {
-        found = true;
-      } else {
-        next.push(this.picked[i]);
-      }
+    const patch: OptionPatch = toggleOptionSelection(this.pickedSet(), this.customText, label, this.toggleOptions());
+    this.picked = this.fromSet(patch.picked);
+    if (patch.customText !== this.customText) {
+      this.customText = patch.customText;
     }
-    if (!found) {
-      next.push(label);
+  }
+
+  private onChangeCustom(text: string): void {
+    if (this.ctx.readOnly) {
+      return;
     }
-    this.picked = next;
+    const multiOpts = new OptionMultiOptions();
+    multiOpts.multi = this.multi();
+    const patch: OptionPatch = applyCustomOptionText(this.pickedSet(), text, multiOpts);
+    this.customText = patch.customText;
+    if (patch.picked.size !== this.picked.length) {
+      this.picked = this.fromSet(patch.picked);
+    }
+  }
+
+  private effective(): string[] {
+    return effectiveOptionSelection(this.pickedSet(), this.customText, this.toggleOptions());
   }
 
   build() {
@@ -1231,25 +1885,44 @@ struct BlueprintOptions {
             this.toggle(this.labelOf(option));
           })
       }, (option: BlueprintNode, index: number) => 'opt:' + index + ':' + this.labelOf(option))
-      if (this.multi()) {
+      if (this.allowCustom()) {
+        TextInput({ text: this.customText, placeholder: this.customPlaceholderText() })
+          .width('100%')
+          .backgroundColor(this.palette.hover)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.sub)
+          .borderRadius(10)
+          .padding({ left: Space.sm, right: Space.sm, top: 8, bottom: 8 })
+          .enabled(!this.ctx.readOnly)
+          .onChange((value: string) => {
+            this.onChangeCustom(value);
+          })
+      }
+      if (this.multi() || this.allowCustom()) {
         Text('提交')
           .fontSize(FontSize.body)
-          .fontColor(this.picked.length === 0 ? this.palette.sub : this.palette.card)
+          .fontColor(this.effective().length === 0 ? this.palette.sub : this.palette.card)
           .width('100%')
           .textAlign(TextAlign.Center)
           .constraintSize({ minHeight: 44 })
           .borderRadius(9999)
-          .backgroundColor(this.picked.length === 0 ? this.palette.hover : this.palette.accent)
+          .backgroundColor(this.effective().length === 0 ? this.palette.hover : this.palette.accent)
           .onClick(() => {
-            if (this.picked.length === 0) {
+            const selected = this.effective();
+            if (selected.length === 0) {
               return;
             }
-            this.submit(this.picked);
+            this.submit(selected);
           })
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+  }
+
+  private customPlaceholderText(): string {
+    const placeholder = rawOf(this.node, 'customPlaceholder');
+    return typeof placeholder === 'string' ? placeholder as string : '输入自己的回答…';
   }
 }
 

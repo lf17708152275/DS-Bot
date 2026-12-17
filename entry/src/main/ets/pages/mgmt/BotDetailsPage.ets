@@ -1,4 +1,4 @@
-// 成员详情页 —— RN `mobile/src/screens/manage.tsx:214-285` 的 `BotDetails` 重写。
+﻿// 成员详情页 —— RN `mobile/src/screens/manage.tsx:214-285` 的 `BotDetails` 重写。
 //
 // 这是「重写」不是转译：RN 用 ScrollView + 一组 DetailTitle/Pressable 拼的桌面端详情抽屉，
 // 这里换成 ArkUI 声明式结构（Column + Scroll + MgmtUI 卡片），区块顺序与语义保持一致。
@@ -18,7 +18,7 @@ import { AppState } from '../../common/AppState';
 import { TeamStore } from '../../data/TeamStore';
 import { ApiError } from '../../data/api/Rpc';
 import {
-  Bot, ChatRouteParam, EffortChoice, EffortsView, MemoryView, ModelRef, SchedulesView,
+  Bot, EffortChoice, EffortsView, MemoryView, ModelRef, SchedulesView,
   UsageSummary, UsageTotals
 } from '../../data/Models';
 import { FontSize, Palette, Radius, Space } from '../../common/Theme';

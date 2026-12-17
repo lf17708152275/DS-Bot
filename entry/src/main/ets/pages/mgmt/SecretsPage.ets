@@ -143,7 +143,7 @@ export struct SecretsPage {
 
   /** RN `confirmDanger`：先问一句，再走门控发 `secret-delete`。 */
   private confirmRemove(name: string): void {
-    AlertDialog.show({
+    this.getUIContext().showAlertDialog({
       title: '删除「' + name + '」？',
       message: '这个密钥会从电脑端删掉，用到它的 Bot 会失去访问权限。',
       autoCancel: true,

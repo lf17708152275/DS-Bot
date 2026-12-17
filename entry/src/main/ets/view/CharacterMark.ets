@@ -272,7 +272,11 @@ export struct CharacterMark {
       ctx.translate(def.eyes[i], def.eyes[i + 1]);
       ctx.rotate(def.eyes[i + 4] * Math.PI / 180);
       const eye = new Path2D();
-      eye.roundRect(-eyeW / 2, -eyeH / 2, eyeW, eyeH, eyeW / 2);
+      try {
+        eye.roundRect(-eyeW / 2, -eyeH / 2, eyeW, eyeH, eyeW / 2);
+      } catch (error) {
+        // 半径非法时跳过这只眼睛，不影响其余绘制
+      }
       ctx.fill(eye);
       ctx.restore();
     }

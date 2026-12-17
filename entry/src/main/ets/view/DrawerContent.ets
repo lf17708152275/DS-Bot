@@ -1,18 +1,20 @@
 import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
 import { Space } from '../common/Theme';
+import { accentInkOf } from '../common/ThemePalette';
 import { SidebarList } from './SidebarList';
-import { pendingCountOf } from '../data/Pending';
+import { IconInbox } from './Icons';
+import { formatInboxBadge, pendingCountOf } from '../data/Pending';
 
 /**
- * 抽屉内容 = 桌面端侧边栏 —— 1:1 对齐 RN `nav/ShellB.tsx:43-154`（`DrawerContent`）。
+ * 抽屉内容 = 桌面端侧边栏 —— 1:1 对齐 RN `nav/ShellB.tsx:94-124`（`DrawerContent`，v0.4.12）。
  *
  * 自上而下：
- * 1. **头部**（`:94-102`）：`DS Bot` 文字 + 搜索圆钮 + 新建圆钮（36×36 描边圆）；
- * 2. **搜索框**（`:103-109`）：点搜索钮展开，高 36、圆角 10、底 `hover`；
- * 3. **需要你**（`:110-116`）：有待办时出现，行高 44，右侧 22 圆点数字徽标；
- * 4. **会话列表**（`:117-119`）：`SidebarList`，可搜索过滤；
- * 5. **底部**（`:144-151`）：齿轮圆钮 → 设置。
+ * 1. **头部**（`:97-117`）：`DS Bot` 文字 + 搜索圆钮 + **收件箱圆钮（带计数徽标）** + 新建圆钮
+ *    （36×36 描边圆）；v0.4.12 把原来的「需要你」文字行收进了这个圆钮（T055）；
+ * 2. **搜索框**（`:126-132`）：点搜索钮展开，高 36、圆角 10、底 `hover`；
+ * 3. **会话列表**：`SidebarList`，可搜索过滤；
+ * 4. **底部**：齿轮圆钮 → 设置。
  *
  * 与 RN 的差异：RN 的「新建」是 `Modal`（全屏遮罩），这里由外层 `Index` 用全屏覆盖层承载，
  * 本组件只负责发出 `onNewSheet` 请求。
@@ -36,7 +38,7 @@ export struct DrawerContent {
 
   build() {
     Column() {
-      // 头部：产品名 + 搜索 + 新建
+      // 头部：产品名 + 搜索 + 收件箱（计数徽标）+ 新建
       Row({ space: Space.sm }) {
         Text('DS Bot')
           .fontSize(17)
@@ -62,6 +64,42 @@ export struct DrawerContent {
           if (!this.searching) {
             this.query = '';
           }
+        })
+
+        Stack({ alignContent: Alignment.TopEnd }) {
+          Column() {
+            IconInbox({ markSize: 16, color: this.app.colors().ink2 })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .border({ width: 1, color: this.app.colors().hair })
+          .backgroundColor(this.app.colors().card)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+
+          if (this.pending() > 0) {
+            Text(formatInboxBadge(this.pending()))
+              .fontSize(9)
+              .fontWeight(700)
+              .fontColor(accentInkOf(this.app.colors().accent))
+              .constraintSize({ minWidth: 16 })
+              .height(16)
+              .padding({ left: 3.5, right: 3.5 })
+              .borderRadius(8)
+              .border({ width: 1.5, color: this.app.colors().home })
+              .backgroundColor(this.app.colors().accent)
+              .textAlign(TextAlign.Center)
+              .offset({ x: 5, y: -5 })
+          }
+        }
+        .width(36)
+        .height(36)
+        .accessibilityText(this.pending() > 0
+          ? '收件箱，' + this.pending() + ' 件等你处理'
+          : '收件箱')
+        .onClick(() => {
+          this.onNeeds();
         })
 
         Column() {
@@ -109,37 +147,6 @@ export struct DrawerContent {
         .borderRadius(10)
         .backgroundColor(this.app.colors().hover)
         .margin({ left: 14, right: 14, bottom: 8 })
-      }
-
-      // 需要你
-      if (this.pending() > 0) {
-        Row() {
-          Text('需要你')
-            .fontSize(16)
-            .fontColor(this.app.colors().accent)
-            .layoutWeight(1)
-          Column() {
-            Text(String(this.pending()))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(Color.White)
-          }
-          .constraintSize({ minWidth: 22, minHeight: 22 })
-          .borderRadius(11)
-          .padding({ left: 6, right: 6 })
-          .backgroundColor(this.app.colors().accent)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-        }
-        .width('auto')
-        .height(44)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(10)
-        .margin({ left: 12, right: 12, bottom: 4 })
-        .onClick(() => {
-          this.onNeeds();
-        })
-        .accessibilityText('需要你')
       }
 
       // 会话列表

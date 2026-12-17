@@ -1,26 +1,90 @@
-﻿import { AppState } from '../common/AppState';
+﻿// 会话页（RN `mobile/src/screens/Chat.tsx` v0.4.12 的移植，T019）。
+//
+// 结构对照：
+//   Chat.tsx:46        POLL_MS 15s 轮询      → startChat 的 pollTimer 链
+//   Chat.tsx:56-68     keepSame              → 本文件 keepSame（行键复用旧对象）
+//   Chat.tsx:101-107   lastRead / readChat   → 模块级 lastRead + readChat
+//   Chat.tsx:133-144   outbox Map + 订阅     → data/Outbox.ets（模块级）
+//   Chat.tsx:214-299   refresh（generation/reading/again + checkOutboxHistory）
+//   Chat.tsx:343-363   loadMore              → loadOlder（older 与页分开存）
+//   Chat.tsx:412-438   activityTarget        → @Computed computedActivityTarget
+//   Chat.tsx:1210-1283 useStableActivity     → ActivityStabilizer（本文件）
+//   Chat.tsx:544-548   online 翻转立即补读   → @Computed isOnline + @Monitor
+//   Chat.tsx:551-582   feed 订阅（流式 + message/room）
+//   Chat.tsx:146-154   cleanupSettled        → Outbox.cleanupSettled（回显退休的行清附件）
+//   Chat.tsx:602-715   deliver / send        → outbox 发送链：附件复用 Composer 的
+//                                          预暂存 staged id（在途就等它，没有就全新
+//                                          uploadAttachment）；带附件按主机串行
+//                                          （data/StagedSend.ets 的 queueStagedSend）
+//   Chat.tsx:744-756   visiblePending 对账   → syncPending
+//   Chat.tsx:862-868   keepDrafts            → keepChatDrafts（@Computed sig 驱动）
+//   Chat.tsx:373-395   drafts / wipeRegistry → drafts Map + SensitiveWipeRegistry
+//                                          （五路 wipeAll：换会话/卸载/掉线/退后台/hello）
+//   Chat.tsx:741-762   messageRows（倒序）    → @Computed viewSplit（items+outbox 反转）
+//   Chat.tsx:764-781   splitChatViews        → data/InlineViews.ets（inline/tail/suppressed）
+//   Chat.tsx:785-825   tailSpecs             → @Computed tailCards（buildTailCards）
+//   Chat.tsx:847-860   尾卡滚动决策           → @Computed tailKeysSig + @Monitor
+//   Chat.tsx:901-904   handleViewSettled     → store.refresh() + refresh(gen)
+//   Chat.tsx:935-962   renderRow             → List 内 LazyForEach + 尾卡 ForEach
+//                                          （PendingTailCard，T023 起替代 Dock）
+//
+// ArkTS / 平台适配（详见 docs/migration/04 台账）：
+//   cursor 原样 Object（string 或 {part, beforeSeq?}），null 已在解析层折叠 undefined。
+//   RN 的 `older` 与最新页分开保存（refresh 不冲掉已加载的更早页）—— 本文件同样
+//   拆成 `older` + `pageItems`，渲染时合成 `items`。
+//   RN 靠 react 重渲染消费 team 变化；这里用 @Computed + @Monitor 盯住
+//   @Trace 的 store.team，活动行与卡片草稿随 team 落地即时更新。
+//   `chatKey` 不含 computerId（本工程单电脑连接），偏离登记 04 台账。
+//   流式气泡仍单独渲染（T022 rows 重构收编），outbox 行作为额外 ListItem 追加。
+//   列表是正向 List（非 RN 倒置 FlatList）：视觉序 = 消息 → outbox → 流式 → 尾卡，
+//   与 RN 倒序数据（尾卡在 index 0）同构；`buildChatRows` 留作 T020 的对拍语义模型，
+//   渲染不经过它（保 LazyForEach 虚拟化，04 台账 D-056）。
+
+import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
-import { ChatItem, ChatImageRef, ChatPage as ChatPageModel, ChatRouteParam, ChatItemDataSource } from '../data/Models';
-import { ChatFileRef } from '../data/Models';
+import { Bot, Room, TeamState, WorkBot, WorkRoom, ChatItem, ChatImageRef, ChatFileRef,
+  ChatPage as ChatPageModel, ChatRouteParam, ChatItemDataSource, Approval, BtwCard,
+  ConnectorRequest, MailRequest, SecretRequest, Hello } from '../data/Models';
 import { parseChatItem, at, asRecord } from '../data/Parse';
-import { ChatBubble, EDGE_PAD } from '../view/ChatItems';
+import { ChatBubble } from '../view/ChatItems';
 import { MarkdownView } from '../view/Markdown';
 import { fileTargetOf } from '../data/LongFile';
 import { display } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
-import { FileDownloadParams } from '../data/api/FileApi';
+import { common, Want } from '@kit.AbilityKit';
+import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, FileDownloadParams,
+  StageUploadAbortParams, UploadOptions } from '../data/api/FileApi';
 import { FileFetcher, FetchProgress } from '../services/FileFetcher';
 import { isDocxName, readDocxMarkdown } from '../services/DocxPreview';
-import { Composer } from '../view/Composer';
+import { Composer, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_IMAGE_BYTES } from '../view/Composer';
 import { errorText } from '../common/Errors';
-import { Dock } from '../view/Dock';
+import { Globals } from '../common/Globals';
+import { markSeen } from '../data/Seen';
+import { TailCard, TailInput, TailBlocked, TailComputerHoldInput, TailBrowserHandoff,
+  TailJumpRow, buildTailCards, tailScrollDecision } from '../data/TailModel';
+import { PendingTailCard } from '../view/PendingCards';
+import { SensitiveWipeRegistry } from '../data/SensitiveWipe';
+import { splitChatViews, viewReminderLabel, PendingViewRef, SplitRow, ViewSplit } from '../data/InlineViews';
+import { ActionRow } from '../view/ActionRow';
 import { AvatarView, storedShape, storedColor } from '../view/Avatar';
 import { lookColor, lookShape } from '../common/Characters';
-import { pendingCountOf } from '../data/Pending';
+import { pendingCountOf, questionsForChat, viewsForChat, computerAsksForChat,
+  isComputerHandoff } from '../data/Pending';
 import { enterMode, sendsOnEnter } from '../common/EnterKey';
 import { SideRouteParam } from './SidePage';
 import { FontSize, Space } from '../common/Theme';
-import { AttachDraft } from '../common/FilePick';
+import { DraftAttachment } from '../common/FilePick';
+import { keysOf, pageWindowOf, sendBaseline, reconcileOutbox, cleanupSettled, outboxOf,
+  setOutbox, subscribeOutbox, nextLocalId, Outgoing, OutboxHistory, HistoryCursor, HistoryPage } from '../data/Outbox';
+import { queueStagedSend } from '../data/StagedSend';
+import { LinkAbortSignal } from '../link/Abort';
+import { ActivityTarget, ActivitySnapshot, resolveActivityTransition, ACTIVITY_FADE_MS } from '../data/Activity';
+import { ownWorkOf, workPhrase, workMarkState } from '../data/WorkMarks';
+import { keepDrafts } from '../data/DraftState';
+import { StreamingStore, streamingStoreFor, feedStreamingStores, streamingFrameOf } from '../data/StreamingStore';
+import { ApiError } from '../data/api/Rpc';
+
+/** RN `Chat.tsx:46`：feed 事件驱动刷新，轮询只兜底丢掉的事件。 */
+const POLL_MS: number = 15000;
 
 /**
  * 回车键最终语义：手机偏好（三态 `app.enterToSend`）+ 电脑端偏好
@@ -31,6 +95,197 @@ function composerSendsOnEnter(app: AppState, store: TeamStore): boolean {
   const teamPrefs = team !== undefined ? team.prefs : undefined;
   const computerEnterToSend = teamPrefs !== undefined ? teamPrefs.enterToSend : true;
   return sendsOnEnter(enterMode(app.enterToSend), computerEnterToSend);
+}
+
+function findBot(team: TeamState | undefined, id: string): Bot | undefined {
+  if (team === undefined) {
+    return undefined;
+  }
+  for (let i = 0; i < team.bots.length; i += 1) {
+    if (team.bots[i].id === id) {
+      return team.bots[i];
+    }
+  }
+  return undefined;
+}
+
+function findRoom(team: TeamState | undefined, id: string): Room | undefined {
+  const rooms = team !== undefined && team.rooms !== undefined ? team.rooms : undefined;
+  if (rooms === undefined) {
+    return undefined;
+  }
+  for (let i = 0; i < rooms.length; i += 1) {
+    if (rooms[i].id === id) {
+      return rooms[i];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * RN `Chat.tsx:592-596` 的能力位查表：hello 未到（掉线/未连）时一律 false，
+ * 同 RN 的 `hello?.capabilities?.includes(…) === true`。
+ */
+function capHas(hello: Hello | undefined, cap: string): boolean {
+  return hello !== undefined && hello.capabilities.indexOf(cap) >= 0;
+}
+
+/**
+ * RN `Chat.tsx:56-68` 的 `keepSame`：刷新页复用没变的 item 对象，让惰性行保持
+ * 身份、只有新增或变化的行重绘。行键与 RN 的 `keysOf` 同源（data/Outbox.ets）。
+ */
+function keepSame(prev: ChatItem[], next: ChatItem[]): ChatItem[] {
+  const prevKeys = keysOf(prev);
+  const known = new Map<string, ChatItem>();
+  for (let i = 0; i < prev.length; i += 1) {
+    known.set(prevKeys[i], prev[i]);
+  }
+  const nextKeys = keysOf(next);
+  let same = prev.length === next.length;
+  const merged: ChatItem[] = [];
+  for (let i = 0; i < next.length; i += 1) {
+    const old = known.get(nextKeys[i]);
+    if (old !== undefined && JSON.stringify(old) === JSON.stringify(next[i])) {
+      if (prev[i] !== old) {
+        same = false;
+      }
+      merged.push(old);
+    } else {
+      same = false;
+      merged.push(next[i]);
+    }
+  }
+  return same ? prev : merged;
+}
+
+/** 翻转 failed 标记时克隆行（保持其余字段与数组引用不变）。 */
+function cloneChatItem(item: ChatItem, failed: boolean): ChatItem {
+  const clone = new ChatItem();
+  clone.id = item.id;
+  clone.kind = item.kind;
+  clone.text = item.text;
+  clone.time = item.time;
+  clone.seq = item.seq;
+  clone.role = item.role;
+  clone.event = item.event;
+  clone.local = item.local;
+  clone.failed = failed;
+  clone.localId = item.localId;
+  clone.via = item.via;
+  clone.callId = item.callId;
+  clone.pending = item.pending;
+  clone.views = item.views;
+  clone.turn = item.turn;
+  clone.sessionId = item.sessionId;
+  clone.files = item.files;
+  clone.photos = item.photos;
+  clone.file = item.file;
+  clone.wholeFile = item.wholeFile;
+  return clone;
+}
+
+/**
+ * RN `useStableActivity`（`Chat.tsx:1210-1283`）的类形态：
+ * - 换会话 → 立即重置；
+ * - 同 Bot 的快速短语/状态切换 → 保持 ACTIVITY_PHRASE_HOLD_MS 再换字；
+ * - 退回空闲 → 保持 ACTIVITY_EXIT_GRACE_MS 才隐藏，之后淡出、卸载。
+ * 定时器链（swap → 换字；hide → 隐藏 → fade+20ms → 卸载）在 update 开头清空，
+ * 对应 RN effect 的 cleanup。
+ */
+class ActivityStabilizer {
+  private snapshot: ActivitySnapshot = new ActivitySnapshot();
+  private target: ActivityTarget | undefined = undefined;
+  private chatKey: string = '';
+  private swapTimer: number = -1;
+  private hideTimer: number = -1;
+  private unmountTimer: number = -1;
+
+  dispose(): void {
+    this.clearTimers();
+  }
+
+  private clearTimers(): void {
+    if (this.swapTimer >= 0) {
+      clearTimeout(this.swapTimer);
+      this.swapTimer = -1;
+    }
+    if (this.hideTimer >= 0) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = -1;
+    }
+    if (this.unmountTimer >= 0) {
+      clearTimeout(this.unmountTimer);
+      this.unmountTimer = -1;
+    }
+  }
+
+  update(target: ActivityTarget | undefined, chatKey: string,
+    apply: (snapshot: ActivitySnapshot) => void): void {
+    this.clearTimers();
+    const now = Date.now();
+    if (this.chatKey !== chatKey) {
+      this.chatKey = chatKey;
+      this.target = target;
+      const reset = new ActivitySnapshot();
+      if (target !== undefined) {
+        reset.entry = target;
+        reset.visible = true;
+        reset.shownAt = now;
+      }
+      this.snapshot = reset;
+      apply(reset);
+      return;
+    }
+    this.target = target;
+    const transition = resolveActivityTransition(this.snapshot, target, now);
+    if (transition.snapshot !== this.snapshot) {
+      this.snapshot = transition.snapshot;
+      apply(transition.snapshot);
+    }
+    if (transition.swapAfterMs !== undefined) {
+      this.swapTimer = setTimeout(() => {
+        const latest = this.target;
+        if (latest === undefined) {
+          return;
+        }
+        const next = new ActivitySnapshot();
+        next.entry = latest;
+        next.visible = true;
+        next.shownAt = Date.now();
+        this.snapshot = next;
+        apply(next);
+      }, transition.swapAfterMs);
+    } else if (transition.hideAfterMs !== undefined) {
+      this.hideTimer = setTimeout(() => {
+        if (this.target !== undefined) {
+          return;
+        }
+        const hiding = new ActivitySnapshot();
+        hiding.entry = this.snapshot.entry;
+        hiding.visible = false;
+        hiding.shownAt = this.snapshot.shownAt;
+        this.snapshot = hiding;
+        apply(hiding);
+        this.unmountTimer = setTimeout(() => {
+          if (this.target !== undefined) {
+            return;
+          }
+          const cleared = new ActivitySnapshot();
+          this.snapshot = cleared;
+          apply(cleared);
+        }, ACTIVITY_FADE_MS + 20);
+      }, transition.hideAfterMs);
+    } else if (target === undefined && this.snapshot.entry !== undefined && !this.snapshot.visible) {
+      this.unmountTimer = setTimeout(() => {
+        if (this.target !== undefined) {
+          return;
+        }
+        const cleared = new ActivitySnapshot();
+        this.snapshot = cleared;
+        apply(cleared);
+      }, ACTIVITY_FADE_MS + 20);
+    }
+  }
 }
 
 /**
@@ -64,14 +319,29 @@ export struct ChatPageInternal {
    * 会话是栈底，左上永远是抽屉按钮，不是返回箭头。
    */
   @Event onMenu: () => void = () => undefined;
+  /** 渲染行 = older（往上翻出来的更早页）+ 最新页（RN 的 `items = [...older, ...page.items]`）。 */
   @Local items: ChatItem[] = [];
-  @Local cursor: string = '';
+  /** 行键（RN `keysOf`）：LazyForEach 用它保持行身份，移动而不是重建。 */
+  @Local rowKeys: string[] = [];
+  /** 历史游标，原样保留 host 的值（string 或 {part, beforeSeq?}）。 */
+  @Local cursor: Object | undefined = undefined;
   @Local sessionId: string = '';
   @Local loading: boolean = true;
+  /** 首次读页是否完成（RN 的 `page === null` 对应 `!pageLoaded`）。 */
+  @Local pageLoaded: boolean = false;
   @Local errorCode: string = '';
   @Local loadingOlder: boolean = false;
-  /** 附件动作失败的一行提示（RN `Chat.tsx:692` 的 `fileError`，贴在输入框上方）。 */
+  /** 附件动作 / 发送失败的一行提示（RN `fileError`，贴在输入框上方）。 */
   @Local fileError: string = '';
+  /** outbox 里还没被回显的本机发送行（RN 的 `pending`）。 */
+  @Local pendingItems: Outgoing[] = [];
+  /** 流式通道（RN 的 `streamActive` + `StreamingRow` 的文本订阅）。 */
+  @Local streamText: string = '';
+  @Local streamActive: boolean = false;
+  /** 活动行（RN 的 `activity` 快照 + 透明度动画）。 */
+  @Local activityEntry: ActivityTarget | undefined = undefined;
+  @Local activityVisible: boolean = false;
+  @Local activityOpacity: number = 0;
   /** 整页阅读器（RN `Chat.tsx:325-326` 的 `readerTitle` / `readerText`）。 */
   @Local readerOpen: boolean = false;
   @Local readerTitle: string = '';
@@ -80,43 +350,181 @@ export struct ChatPageInternal {
   /** 正文是 Markdown（docx 预览生成的那种）：交给 `MarkdownView` 排版。 */
   @Local readerMarkdown: boolean = false;
   @Local dataSource: ChatItemDataSource = new ChatItemDataSource();
-  /**
-   * 流式打字气泡（RN `Chat.tsx` 的 `Streaming`）：模型正在输出时显示的临时
-   * bot 气泡，正式消息随 `message` 事件落盘后由真实消息顶替。
-   * 每次累积变化都**整体重建**对象 —— `ChatItem` 不是 @ObservedV2，
-   * 原地改 `.text` 不会触发重渲染。
-   */
-  @Local streamItem: ChatItem | undefined = undefined;
-  /** 一次回合可能有多个并发尝试（工具调用分段输出），按 attemptId 各自累积。 */
-  private streamAttempts: Map<string, string> = new Map<string, string>();
+  /** 最新页（不含 older）；对账基线只看它（RN `visiblePending` 同口径）。 */
+  private pageItems: ChatItem[] = [];
+  /** 往上翻加载的更早页；refresh 不冲掉它。 */
+  private older: ChatItem[] = [];
+  /** 最新页归属的 sessionId（keepSame 只在同会话内做）。 */
+  private pageSid: string | undefined = undefined;
+  /** 读戳（RN `Chat.tsx:101`）：对账时防止晚到的旧页退休一条已确认的发送。 */
+  @Local pageRead: number = 0;
   private scroller: Scroller = new Scroller();
+  /** 每个轮询循环持有一代号；换会话自增，旧循环和过期刷新停止写入（RN generation）。 */
+  private generation: number = 0;
+  private reading: boolean = false;
+  private again: boolean = false;
+  private pollTimer: number = -1;
+  private checkOutboxHistory: OutboxHistory = new OutboxHistory();
+  private stabilizer: ActivityStabilizer = new ActivityStabilizer();
+  /** 上次喂给稳定器的目标签名：没变不打断定时器链（RN 靠 memo 身份跳过）。 */
+  private activitySig: string = '';
+  /**
+   * 敏感草稿擦除器（T023，RN `Chat.tsx:373-380` 的 `wipeRegistry`）：
+   * 问题草稿、视图草稿、密钥/连接器/邮件请求的明文输入都登记在这里，
+   * 五路触发 `wipeAll()`（换会话/卸载/掉线/退后台/feed hello）。
+   */
+  private wipeRegistry: SensitiveWipeRegistry = new SensitiveWipeRegistry();
+  /** 上一次尾卡键集（RN `Chat.tsx:850` 的 `prevTailKeysRef`）：检测卡片增删。 */
+  private prevTailKeys: Set<string> | null = null;
+  /**
+   * 已按视图 id 触发过补读的集合（RN `Chat.tsx:770-781` 的 `fetchedViewIds`）：
+   * team 状态先带来 pending 视图、会话页还没读到它的工具调用行时，每个视图 id
+   * 只补读一次，让它能回到调用点内联。
+   */
+  private fetchedViewIds: Set<string> = new Set<string>();
+  /** 列表是否已滚到底部附近（RN `isNearEnd`，offset<=80；此处 onScrollIndex 近似）。 */
+  private nearEnd: boolean = true;
+  private lastOpacityChatKey: string = '';
+  /** 掉线→恢复的边沿检测（RN `Chat.tsx:544` 的 `wasOnline` ref；online 是全局态，不随换会话重置）。 */
+  private wasOnline: boolean = false;
+  /** 会话内交互卡片（问题/视图输入）的草稿；换会话重建（RN `useMemo([chatKey])`）。 */
+  private drafts: Map<string, Object> = new Map<string, Object>();
+  private streamStore: StreamingStore | undefined = undefined;
+  private streamStoreSid: string = '\u0000';
   private unsubscribeFeed: (() => void) | undefined = undefined;
-  private lastKind: string = '';
-  private lastId: string = '';
+  private unsubscribeOutbox: (() => void) | undefined = undefined;
+  private unsubscribeStreamText: (() => void) | undefined = undefined;
+  private unsubscribeStreamActive: (() => void) | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.wasOnline = this.store.online;
+    this.startChat();
+    if (this.unsubscribeFeed === undefined) {
+      this.unsubscribeFeed = this.store.onFeed((event: string, data: Object) => {
+        this.onFeedEvent(event, data);
+      });
+    }
+    if (this.unsubscribeOutbox === undefined) {
+      this.unsubscribeOutbox = subscribeOutbox(() => {
+        this.pendingItems = outboxOf(this.chatKey()).slice();
+      });
+    }
+  }
 
   aboutToDisappear(): void {
+    this.generation += 1;
+    if (this.pollTimer >= 0) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = -1;
+    }
     if (this.unsubscribeFeed !== undefined) {
       this.unsubscribeFeed();
       this.unsubscribeFeed = undefined;
     }
+    if (this.unsubscribeOutbox !== undefined) {
+      this.unsubscribeOutbox();
+      this.unsubscribeOutbox = undefined;
+    }
+    if (this.unsubscribeStreamText !== undefined) {
+      this.unsubscribeStreamText();
+      this.unsubscribeStreamText = undefined;
+    }
+    if (this.unsubscribeStreamActive !== undefined) {
+      this.unsubscribeStreamActive();
+      this.unsubscribeStreamActive = undefined;
+    }
+    this.stabilizer.dispose();
+    // T023：卸载擦净敏感草稿（RN `Chat.tsx:380-383` 的 cleanup wipeAll）。
+    this.wipeRegistry.wipeAll();
     AppState.instance.activeChatId = '';
   }
 
-  aboutToAppear(): void {
-    this.syncActiveChat();
-    if (this.kind !== this.lastKind || this.chatId !== this.lastId) {
-      this.lastKind = this.kind;
-      this.lastId = this.chatId;
-      this.items = [];
-      this.dataSource.setItems(this.items);
-      this.loadInitial();
+  @Monitor('kind', 'chatId')
+  onChatChange(): void {
+    this.startChat();
+  }
+
+  /**
+   * 掉线恢复的那一刻立即补读漏掉的消息（RN `Chat.tsx:544-548`：`online` 翻转 effect），
+   * 不等 15s 轮询。RN 同时 `refreshTeam?.()`，这里由 TeamStore 自身的链路事件覆盖。
+   */
+  @Computed
+  get isOnline(): boolean {
+    return this.store.online;
+  }
+
+  @Monitor('isOnline')
+  onOnlineChange(): void {
+    // T023：掉线即擦净敏感草稿（RN `Chat.tsx:386-389` 的 `!online && wipeAll()`）。
+    if (!this.isOnline) {
+      this.wipeRegistry.wipeAll();
     }
+    if (this.isOnline && !this.wasOnline) {
+      void this.refresh(this.generation);
+    }
+    this.wasOnline = this.isOnline;
+  }
+
+  /**
+   * 打开 / 切换会话（RN `Chat.tsx:301-325` 的挂载 effect）：
+   * 重置页面状态、重建 per-chat 的扫描器与稳定器、启动 15s 轮询链。
+   */
+  private startChat(): void {
+    this.syncActiveChat();
+    this.generation += 1;
+    const gen = this.generation;
+    this.reading = false;
+    this.again = false;
+    this.older = [];
+    this.pageItems = [];
+    this.pageSid = undefined;
+    this.setPageItems([]);
+    this.cursor = undefined;
+    this.pageRead = 0;
+    this.sessionId = '';
+    this.loading = true;
+    this.pageLoaded = false;
+    this.errorCode = '';
+    this.fileError = '';
+    this.loadingOlder = false;
+    this.drafts = new Map<string, Object>();
+    // T023：换会话先擦净敏感草稿再重建登记器（RN `Chat.tsx:376-380` 的
+    // `useMemo([chatKey])` 前置 wipe + 重建）。
+    this.wipeRegistry.wipeAll();
+    this.wipeRegistry = new SensitiveWipeRegistry();
+    this.prevTailKeys = null;
+    this.fetchedViewIds = new Set<string>();
+    this.nearEnd = true;
+    this.checkOutboxHistory = new OutboxHistory();
+    this.stabilizer.dispose();
+    this.stabilizer = new ActivityStabilizer();
+    this.activityEntry = undefined;
+    this.activityVisible = false;
+    this.lastOpacityChatKey = '';
+    this.activitySig = '';
+    this.pendingItems = outboxOf(this.chatKey()).slice();
+    this.ensureStreamStore();
+    // @Monitor 不回报初值：手动喂一次初始目标（RN useState 的初始化路径）。
+    this.onActivityTargetChange();
+    if (this.pollTimer >= 0) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = -1;
+    }
+    const loop = async (): Promise<void> => {
+      await this.refresh(gen);
+      if (this.generation === gen) {
+        this.pollTimer = setTimeout(() => {
+          this.pollTimer = -1;
+          void loop();
+        }, POLL_MS);
+      }
+    };
+    void loop();
   }
 
   /**
    * 把「当前正在看的会话」暴露给 `AppState`，供 `NoticeCenter` 精确做前台抑制：
-   * RN 只在**同一条会话**可见时不弹（`ShellB.tsx:353`），若只按"会话页可见"判断，
-   * 正在看 A 时会漏掉 B 的消息提醒。键格式与通知侧一致：`bot:<id>` / `room:<id>`。
+   * RN 只在**同一条会话**可见时不弹（`ShellB.tsx:353`）。键格式与通知侧一致。
    */
   private syncActiveChat(): void {
     if (this.chatId.length === 0) {
@@ -126,195 +534,244 @@ export struct ChatPageInternal {
     AppState.instance.activeChatId = this.kind + ':' + this.chatId;
   }
 
-  @Monitor('kind')
-  onKindChange(): void {
-    this.items = [];
-    // 立刻同步数据源，不等 `@Monitor('items')` 的异步回调 —— 否则 LazyForEach 会拿着
-    // 旧数据的 index 去渲染一帧，而 `this.items` 已经是空数组。
-    this.dataSource.setItems(this.items);
-    this.clearStream();
-    this.syncActiveChat();
-    this.loadInitial();
+  private chatKey(): string {
+    return `${this.kind}:${this.chatId}`;
   }
 
-  @Monitor('chatId')
-  onIdChange(): void {
-    this.items = [];
-    this.dataSource.setItems(this.items);
-    this.clearStream();
-    this.syncActiveChat();
-    this.loadInitial();
+  /**
+   * 这条会话的消息定位 id（RN `Chat.tsx:365`）：页 sessionId 优先，Bot 回退
+   * `bot.sessionId`，群回退 `roomId`，Agent 回退最新 session。
+   */
+  private sessionIdOf(): string {
+    if (this.sessionId.length > 0) {
+      return this.sessionId;
+    }
+    if (this.kind === 'room') {
+      return this.chatId;
+    }
+    if (this.kind === 'bot') {
+      const bot = findBot(this.store.team, this.chatId);
+      return bot !== undefined && bot.sessionId !== undefined ? bot.sessionId : '';
+    }
+    if (this.kind === 'agent') {
+      const team = this.store.team;
+      const agents = team !== undefined && team.agents !== undefined ? team.agents : [];
+      for (let i = 0; i < agents.length; i += 1) {
+        if (agents[i].id === this.chatId && agents[i].sessions.length > 0) {
+          return agents[i].sessions[agents[i].sessions.length - 1];
+        }
+      }
+    }
+    return '';
   }
 
-  @Monitor('items')
-  onItemsChange(): void {
-    this.dataSource.setItems(this.items);
+  /** RN `Chat.tsx:101-107`：读戳在读**开始**时落章，缓存页与晚到页都不能退休已确认的发送。 */
+  private async readChat(kind: string, id: string, cursor: Object | undefined): Promise<ChatPageModel> {
+    const read = ++lastRead;
+    const page = await this.store.loadChat(kind, id, cursor);
+    page.read = read;
+    return page;
   }
 
-  private async loadInitial(): Promise<void> {
-    if (this.kind.length === 0 || this.chatId.length === 0) {
-      this.loading = false;
+  /**
+   * RN `Chat.tsx:214-297` 的 `refresh`：一次一代号、一读一缓冲；读到的页与旧页
+   * 行键合并（keepSame），再对 outbox 做漏页扫描（checkOutboxHistory）与渲染对账。
+   */
+  private async refresh(gen: number): Promise<void> {
+    if (this.chatId.length === 0 || this.generation !== gen) {
       return;
     }
-    this.loading = true;
-    this.errorCode = '';
-    try {
-      const page: ChatPageModel = await this.store.loadChat(this.kind, this.chatId, '');
-      this.items = page.items;
-      this.cursor = page.cursor;
-      if (page.sessionId !== undefined) {
-        this.sessionId = page.sessionId;
-      }
-      this.loading = false;
-      this.scrollToBottom();
-    } catch (failure) {
-      this.errorCode = failure instanceof Error ? failure.message : 'error';
-      this.loading = false;
+    if (this.reading) {
+      this.again = true;
+      return;
     }
-    if (this.unsubscribeFeed === undefined) {
-      this.unsubscribeFeed = this.store.onFeed((event: string, data: Object) => {
-        if (event === 'revision' || event === 'live') {
-          this.reloadLatest();
-        } else if (event === 'message') {
-          this.onFeedMessage(data);
-        } else if (event === 'stream') {
-          this.onFeedStream(data);
+    this.reading = true;
+    try {
+      const next = await this.readChat(this.kind, this.chatId, undefined);
+      if (this.generation === gen) {
+        let merged = next.items;
+        if (this.pageLoaded && this.pageSid === next.sessionId) {
+          merged = keepSame(this.pageItems, next.items);
         }
+        this.pageSid = next.sessionId;
+        const wasLoaded = this.pageLoaded;
+        this.setPageItems(merged);
+        this.cursor = next.cursor;
+        this.pageRead = next.read;
+        if (next.sessionId !== undefined) {
+          this.sessionId = next.sessionId;
+        }
+        this.ensureStreamStore();
+        this.errorCode = '';
+        this.loading = false;
+        this.pageLoaded = true;
+        if (!wasLoaded) {
+          this.scrollToBottom();
+        }
+        // 漏页扫描：一次确认可能只意味着「已排队」，逐页回看直到发送基线
+        //（RN `Chat.tsx:269-284`）。
+        const key = this.chatKey();
+        const pending = outboxOf(key);
+        if (pending.length > 0) {
+          const window = pageWindowOf(this.kind, this.pageModel());
+          const missed = await this.checkOutboxHistory.check(pending, window, next.cursor,
+            async (probe: HistoryCursor): Promise<HistoryPage | undefined> => {
+              try {
+                const olderPage = await this.readChat(this.kind, this.chatId, probe as Object);
+                if (this.generation !== gen || olderPage.sessionId !== next.sessionId) {
+                  return undefined;
+                }
+                const page = new HistoryPage();
+                page.items = olderPage.items;
+                page.cursor = olderPage.cursor;
+                return page;
+              } catch (error) {
+                return undefined;
+              }
+            });
+          if (missed !== undefined && this.generation === gen) {
+            const missedItems = missed.items;
+            const missedWindow = missed.window;
+            setOutbox(key, (list: Outgoing[]): Outgoing[] => {
+              const next = reconcileOutbox(list, missedItems, missedWindow, true);
+              // 回显退休的行顺带清附件（RN `Chat.tsx:280` 的 `cleanupSettled`）。
+              cleanupSettled(list, next);
+              return next;
+            });
+          }
+        }
+        // 渲染路径对账：最新页吃掉的发送立刻下岗（RN `visiblePending`）。
+        this.syncPending();
+        this.keepChatDrafts();
+      }
+    } catch (failure) {
+      if (this.generation !== gen) {
+        return;
+      }
+      const code = failure instanceof ApiError ? failure.code : '';
+      // 掉线是链路状态，不是这条会话的；重连后的轮询会补读。
+      if (code !== 'link/offline') {
+        const message = failure instanceof Error ? failure.message : 'error';
+        if (!this.pageLoaded) {
+          this.errorCode = message;
+        } else {
+          this.fileError = message;
+        }
+      }
+    } finally {
+      this.reading = false;
+      this.loading = false;
+      if (this.again) {
+        this.again = false;
+        this.refresh(this.generation);
+      }
+    }
+  }
+
+  /** 页面状态 → 对账用的页模型（`pageWindowOf` 读 head/read/cursor）。 */
+  private pageModel(): ChatPageModel {
+    const page = new ChatPageModel();
+    page.sessionId = this.sessionId;
+    page.items = this.pageItems;
+    page.cursor = this.cursor;
+    page.read = this.pageRead;
+    return page;
+  }
+
+  private setPageItems(list: ChatItem[]): void {
+    this.pageItems = list;
+    this.rebuildItems();
+  }
+
+  private rebuildItems(): void {
+    this.items = this.older.concat(this.pageItems);
+    this.rowKeys = keysOf(this.items);
+    this.dataSource.setItems(this.items);
+    this.markChatSeen();
+  }
+
+  /**
+   * RN `Chat.tsx:532-541`：会话在焦点且有新消息时把「已读时间」推进到最新一条。
+   * 上游是 `markSeen(hostId, id, latestAt)`，未读判定在 `data/Seen.ets`。
+   * ArkTS 无导航焦点 API：页面存活即视为打开（离开页面时由 aboutToDisappear 收尾）。
+   */
+  private markChatSeen(): void {
+    const hostId = this.store.hostDeviceId();
+    if (hostId.length === 0 || this.chatId.length === 0) {
+      return;
+    }
+    let latest = 0;
+    const team = this.store.team;
+    if (team !== undefined) {
+      if (this.kind === 'room') {
+        const rooms = team.rooms === undefined ? [] : team.rooms;
+        for (let i = 0; i < rooms.length; i += 1) {
+          const lastAt = rooms[i].lastAt;
+          if (rooms[i].id === this.chatId && lastAt !== undefined && lastAt > latest) {
+            latest = lastAt;
+          }
+        }
+      } else {
+        for (let i = 0; i < team.bots.length; i += 1) {
+          const lastAt = team.bots[i].lastAt;
+          if (team.bots[i].id === this.chatId && lastAt !== undefined && lastAt > latest) {
+            latest = lastAt;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < this.items.length; i += 1) {
+      const time = this.items[i].time;
+      if (time !== undefined && time > latest) {
+        latest = time;
+      }
+    }
+    if (latest > 0) {
+      void markSeen(hostId, this.chatId, latest);
+    }
+  }
+
+  /**
+   * RN `Chat.tsx:744-756`：最新页回显吃掉的发送立刻从 outbox 退休；
+   * 对账只在最新页上做（不含 older），与 RN 的 `visiblePending` 同口径。
+   */
+  private syncPending(): void {
+    if (!this.pageLoaded) {
+      return;
+    }
+    const key = this.chatKey();
+    const pending = outboxOf(key);
+    if (pending.length === 0) {
+      return;
+    }
+    const visible = reconcileOutbox(pending, this.pageItems, pageWindowOf(this.kind, this.pageModel()));
+    if (visible !== pending) {
+      // 退休的行清附件（RN `Chat.tsx:748-756` 的 `cleanupSettled` effect）：沙箱
+      // 预览图随行退休释放；中途别家已改 list 就不动（RN 的 `list !== pending` 守卫）。
+      setOutbox(key, (list: Outgoing[]): Outgoing[] => {
+        if (list !== pending) {
+          return list;
+        }
+        cleanupSettled(list, visible);
+        return visible;
       });
     }
   }
 
-  private async reloadLatest(): Promise<void> {
-    if (this.loading) {
-      return;
-    }
-    try {
-      const page: ChatPageModel = await this.store.loadChat(this.kind, this.chatId, '');
-      if (page.items.length > 0) {
-        this.items = page.items;
-      }
-      this.cursor = page.cursor;
-      if (page.sessionId !== undefined) {
-        this.sessionId = page.sessionId;
-      }
-    } catch (failure) {
-    }
-  }
-
   /**
-   * 电脑端推来一条落盘消息（`feed.js` 会话事件 → `publish('message', { botId, sessionId, item })`，
-   * 经 `phone.js` 的 feedTap 原样转发到手机）。
-   *
-   * RN `Chat.tsx:421` 的对齐实现：sessionId 匹配当前会话时把 item 追加进列表（按 seq
-   * 去重），随后 refresh 兜底。这是回复实时上屏的**主通道** —— 电脑端的 `revision`
-   * 只在团队存档时发、`live` 只在 agent 状态变化时节流发，光靠它们，回复要等很久
-   * 甚至不出现（「杀掉 App 重进才能看到回复」的根因就是没处理 `message` 事件）。
+   * RN `Chat.tsx:343-363` 的 `loadMore`：向上翻到头再读一页更早的；
+   * `older` 与最新页分开存，refresh 不冲掉它。
    */
-  private onFeedMessage(data: Object): void {
-    if (this.sessionId.length === 0 || this.kind.length === 0 || this.chatId.length === 0) {
-      return;
-    }
-    const payload = asRecord(data);
-    const sid = at(payload, 'sessionId');
-    if (sid === undefined || (sid as string) !== this.sessionId) {
-      return;
-    }
-    const rawItem = at(payload, 'item');
-    if (rawItem === undefined) {
-      return;
-    }
-    const item = parseChatItem(rawItem);
-    if (item.seq !== undefined) {
-      for (let i = 0; i < this.items.length; i += 1) {
-        if (this.items[i].seq !== undefined && this.items[i].seq === item.seq) {
-          // 已在列表里（如本机发出的消息回声）：不重复追加，但 refresh 兜底。
-          this.reloadLatest();
-          return;
-        }
-      }
-      // 本机乐观行没有 seq：自己消息的回声匹配不到上面的 seq 去重，会先短暂
-      // 重复一条、等 reloadLatest 才收敛（肉眼看是双气泡闪一下）。回声到达时
-      // 直接顶掉同文本的本地乐观行。
-      if (item.kind === 'user') {
-        const localIdx = this.items.findIndex((existing: ChatItem) =>
-          existing.local === true && (existing.text ?? '') === (item.text ?? ''));
-        if (localIdx >= 0) {
-          const next = this.items.slice();
-          next[localIdx] = item;
-          this.items = next;
-          this.scrollToBottom();
-          this.reloadLatest();
-          return;
-        }
-      }
-    }
-    this.items = this.items.concat([item]);
-    this.scrollToBottom();
-    this.reloadLatest();
-  }
-
-  /**
-   * 流式输出（RN `Chat.tsx` 的 `Streaming` 组件）：`{ botId, sessionId, attemptId,
-   * phase?: 'start'|'end', text?: 增量token }`。每个 attemptId 是一段独立回复，
-   * 空段不显示；正式消息落盘（`message` 事件）后由真实气泡顶替。
-   */
-  private onFeedStream(data: Object): void {
-    if (this.sessionId.length === 0) {
-      return;
-    }
-    const payload = asRecord(data);
-    const sid = at(payload, 'sessionId');
-    if (sid === undefined || (sid as string) !== this.sessionId) {
-      return;
-    }
-    const attemptId = at(payload, 'attemptId');
-    if (attemptId === undefined) {
-      return;
-    }
-    const key = attemptId as string;
-    const phase = at(payload, 'phase');
-    if (phase !== undefined && (phase as string) === 'start') {
-      this.streamAttempts.set(key, '');
-    } else if (phase !== undefined && (phase as string) === 'end') {
-      this.streamAttempts.delete(key);
-    } else {
-      const chunk = at(payload, 'text');
-      if (chunk !== undefined) {
-        const prev = this.streamAttempts.has(key) ? this.streamAttempts.get(key) as string : '';
-        this.streamAttempts.set(key, prev + (chunk as string));
-      }
-    }
-    const parts: string[] = [];
-    this.streamAttempts.forEach((value: string) => {
-      if (value.length > 0) {
-        parts.push(value);
-      }
-    });
-    if (parts.length === 0) {
-      this.streamItem = undefined;
-      return;
-    }
-    const bubble = new ChatItem();
-    bubble.kind = 'bot';
-    bubble.text = parts.join('\n\n');
-    this.streamItem = bubble;
-  }
-
-  /** 切会话/断开时清掉打字气泡（RN 靠 `hello` 事件清，这里按会话切换清）。 */
-  private clearStream(): void {
-    this.streamAttempts.clear();
-    this.streamItem = undefined;
-  }
-
   private async loadOlder(): Promise<void> {
-    if (this.loadingOlder || this.cursor.length === 0) {
+    if (this.loadingOlder || this.cursor === undefined || this.chatId.length === 0) {
       return;
     }
     this.loadingOlder = true;
     try {
-      const page: ChatPageModel = await this.store.loadChat(this.kind, this.chatId, this.cursor);
+      const page = await this.readChat(this.kind, this.chatId, this.cursor);
       if (page.items.length > 0) {
-        this.items = page.items.concat(this.items);
+        this.older = page.items.concat(this.older);
+        this.rebuildItems();
       }
       this.cursor = page.cursor;
     } catch (failure) {
@@ -330,146 +787,947 @@ export struct ChatPageInternal {
     }, 60);
   }
 
+  // ------------------------------------------------------------ feed（Chat.tsx:551-582）
+
+  private onFeedEvent(event: string, data: Object): void {
+    // 流式通道全事件先喂（'stream' 累积、'hello' 清空），与页面无关。
+    feedStreamingStores(event, streamingFrameOf(data));
+    // T023：feed hello = 电脑端重连/换机——本地敏感草稿全部作废
+    // （RN `Chat.tsx:391-395` 的 `wipeAll()`）。
+    if (event === 'hello') {
+      this.wipeRegistry.wipeAll();
+    }
+    if (event === 'revision' || event === 'live') {
+      // TeamStore 收到这两个事件会自行 poll；team 是 @Trace，
+      // computedActivityTarget / chatCardsSig 会随之重算——不需要读会话。
+      return;
+    }
+    if (event === 'room') {
+      if (this.kind === 'room') {
+        const roomId = at(asRecord(data), 'roomId');
+        if (typeof roomId === 'string' && roomId === this.chatId) {
+          this.refresh(this.generation);
+        }
+      }
+      return;
+    }
+    if (event === 'message') {
+      this.onFeedMessage(data);
+    }
+  }
+
   /**
-   * 发送。附件逐个预传换 staged id，再在 `send` 的 `images` / `files` 里引用
-   * （`Chat.tsx:56-62` 的顺序）：图片走 `stage-image`，其余走 `stage-file`。
-   * Agent 会话没有这两条链路，附件会被忽略。
+   * RN `Chat.tsx:564-580`：落盘消息先按 seq 去重追加（发送挂着时不吃 user 回声，
+   * 回声随 refresh 与发送基线对齐），随后 refresh 兜底。
    */
-  private async send(text: string, attaches: AttachDraft[]): Promise<void> {
-    const images: string[] = [];
-    const files: string[] = [];
-    if (attaches.length > 0 && this.kind !== 'agent') {
-      try {
-        for (let i = 0; i < attaches.length; i += 1) {
-          const draft = attaches[i];
-          if (draft.isImage) {
-            const staged = await this.store.chat.stageImage(draft.mime, draft.base64, draft.name);
-            if (staged.length > 0) {
-              images.push(staged);
-            }
-          } else {
-            const staged = await this.store.chat.stageFile(draft.name, draft.base64, draft.mime);
-            if (staged.length > 0) {
-              files.push(staged);
+  private onFeedMessage(data: Object): void {
+    const sid = this.sessionIdOf();
+    if (sid.length === 0) {
+      return;
+    }
+    const payload = asRecord(data);
+    const sessionId = at(payload, 'sessionId');
+    if (typeof sessionId !== 'string' || sessionId !== sid) {
+      return;
+    }
+    const rawItem = at(payload, 'item');
+    if (rawItem !== undefined) {
+      const item = parseChatItem(rawItem);
+      if (item.kind !== 'user' || outboxOf(this.chatKey()).length === 0) {
+        let exists = false;
+        if (item.seq !== undefined) {
+          for (let i = 0; i < this.pageItems.length; i += 1) {
+            if (this.pageItems[i].seq !== undefined && this.pageItems[i].seq === item.seq) {
+              exists = true;
+              break;
             }
           }
         }
-      } catch (failure) {
-        this.errorCode = failure instanceof Error ? failure.message : 'stage failed';
-        return;
+        if (!exists) {
+          this.setPageItems(this.pageItems.concat([item]));
+          this.scrollToBottom();
+        }
       }
     }
+    this.refresh(this.generation);
+  }
 
+  // ------------------------------------------------------------ 流式通道（Chat.tsx:367-371）
+
+  /** 订阅当前会话的流式 store；切会话 / sessionId 更新时换绑。 */
+  private ensureStreamStore(): void {
+    const sid = this.sessionIdOf();
+    if (sid === this.streamStoreSid) {
+      return;
+    }
+    if (this.unsubscribeStreamText !== undefined) {
+      this.unsubscribeStreamText();
+      this.unsubscribeStreamText = undefined;
+    }
+    if (this.unsubscribeStreamActive !== undefined) {
+      this.unsubscribeStreamActive();
+      this.unsubscribeStreamActive = undefined;
+    }
+    this.streamStoreSid = sid;
+    if (sid.length === 0) {
+      this.streamStore = undefined;
+      this.streamText = '';
+      this.streamActive = false;
+      return;
+    }
+    const store = streamingStoreFor(sid);
+    this.streamStore = store;
+    this.streamText = store.getSnapshot();
+    this.streamActive = store.getActive();
+    this.unsubscribeStreamText = store.subscribeText(() => {
+      if (this.streamStore !== undefined) {
+        this.streamText = this.streamStore.getSnapshot();
+      }
+    });
+    this.unsubscribeStreamActive = store.subscribeActive(() => {
+      if (this.streamStore !== undefined) {
+        this.streamActive = this.streamStore.getActive();
+      }
+    });
+  }
+
+  /** 流式打字气泡的临时行（RN `StreamingRow` 的 `{ kind: 'bot', text }`）。 */
+  private streamBubble(): ChatItem {
+    const bubble = new ChatItem();
+    bubble.kind = 'bot';
+    bubble.text = this.streamText;
+    return bubble;
+  }
+
+  // ------------------------------------------------------------ 能力位与上限（Chat.tsx:592-596）
+
+  /** `send-images`：能发图片。 */
+  @Computed
+  get canAttachImages(): boolean {
+    return capHas(this.store.hello, 'send-images');
+  }
+
+  /** `stage-file` / `send-files` / `stage-upload-chunks` 任一即可发文件。 */
+  @Computed
+  get canAttachFiles(): boolean {
+    return capHas(this.store.hello, 'stage-file') || capHas(this.store.hello, 'send-files')
+      || capHas(this.store.hello, 'stage-upload-chunks');
+  }
+
+  /** `stage-upload-chunks`：预暂存走分块二进制 RPC，否则旧主机整段 base64。 */
+  @Computed
+  get canChunkUpload(): boolean {
+    return capHas(this.store.hello, 'stage-upload-chunks');
+  }
+
+  /** host 给的图片上限（`team.imageLimits`）；没给回退 Composer 的 16 MB 默认。 */
+  @Computed
+  get maxImageBytes(): number {
+    const team = this.store.team;
+    const limits = team !== undefined ? team.imageLimits : undefined;
+    return limits !== undefined && limits.maxImageBytes !== undefined
+      ? limits.maxImageBytes : DEFAULT_MAX_IMAGE_BYTES;
+  }
+
+  /** host 给的文件上限；没给回退 64 MB 默认。 */
+  @Computed
+  get maxFileBytes(): number {
+    const team = this.store.team;
+    const limits = team !== undefined ? team.imageLimits : undefined;
+    return limits !== undefined && limits.maxFileBytes !== undefined
+      ? limits.maxFileBytes : DEFAULT_MAX_FILE_BYTES;
+  }
+
+  // ------------------------------------------------------------ 发送链（Chat.tsx:602-734）
+
+  /**
+   * 发送（RN `Chat.tsx:692-715`）：乐观行立刻上屏（outbox），附件是 Composer 移交的
+   * 预暂存草稿（`DraftAttachment`：staged id 已有或在途，deliver 复用/等它/续传）；
+   * 行留在 outbox 直到会话回显它。
+   */
+  private send(text: string, attachments: DraftAttachment[]): void {
+    const key = this.chatKey();
+    const localId = nextLocalId();
     const optimistic = new ChatItem();
     optimistic.kind = 'user';
     optimistic.text = text;
     optimistic.local = true;
-    // 乐观行也要带时间：否则 formatTime 返回空串，时间戳不渲染；且 LazyForEach
-    // 的 key 不含 time，重载后组件复用旧实例，这条气泡会一直没有时间。
+    optimistic.failed = false;
+    optimistic.localId = localId;
     optimistic.time = Date.now();
-    if (images.length > 0) {
-      const refs: ChatImageRef[] = [];
-      for (let i = 0; i < images.length; i += 1) {
+    // 乐观行只放本机立刻可显示的（RN `localImages` / `fileRefs`）：图片给本地预览
+    // URI（staged id 此时还查不到 `image` 端点），文件给惰性 chip（name + bytes）；
+    // 真正的附件引用在 deliver 里换成 staged id，等回显行带正式附件落地。
+    const photos: ChatImageRef[] = [];
+    const files: ChatFileRef[] = [];
+    for (let i = 0; i < attachments.length; i += 1) {
+      const att = attachments[i];
+      if (att.item.kind === ATTACHMENT_KIND_IMAGE && att.item.previewUri.length > 0) {
         const ref = new ChatImageRef();
-        ref.attachmentId = images[i];
-        ref.mime = 'image/jpeg';
-        const draft = this.imageAt(attaches, i);
-        if (draft !== undefined) {
-          ref.name = draft.name;
-          // 乐观行直接显示本机图：staged id 还查不到 `image` 端点。
-          ref.local = draft.uri;
-        }
-        refs.push(ref);
+        ref.name = att.item.name;
+        ref.mime = att.item.mediaType;
+        ref.local = att.item.previewUri;
+        photos.push(ref);
+      } else if (att.item.kind === ATTACHMENT_KIND_FILE) {
+        const ref = new ChatFileRef();
+        ref.name = att.item.name;
+        ref.bytes = att.item.size;
+        files.push(ref);
       }
-      optimistic.photos = refs;
+    }
+    if (photos.length > 0) {
+      optimistic.photos = photos;
     }
     if (files.length > 0) {
-      // 乐观行只做展示：`attachmentId` 是 staged id，不是真正的附件 id，
-      // 点开必然失败 —— 所以不给它，`ChatItems` 会提示「没有可用的定位信息」。
-      optimistic.files = this.fileRefsOf(attaches, files.length);
+      optimistic.files = files;
     }
-    this.items = this.items.concat([optimistic]);
+    const entry = new Outgoing();
+    entry.item = optimistic;
+    entry.attachments = attachments;
+    entry.sessionId = this.sessionIdOf();
+    if (this.kind === 'agent') {
+      entry.agentId = this.chatId;
+    }
+    setOutbox(key, (list: Outgoing[]): Outgoing[] => list.concat([entry]));
+    // 新行排好后把最新消息带进视野（RN `Chat.tsx:713`）。
     this.scrollToBottom();
-    try {
-      if (this.kind === 'agent') {
-        let sid = this.sessionId;
-        if (sid.length === 0) {
-          sid = await this.store.createAgentSession(this.chatId);
-          this.sessionId = sid;
+    this.deliver(key, entry);
+  }
+
+  /**
+   * 投递（RN `Chat.tsx:602-689`）：附件先复用 Composer 预暂存的 staged id（在途就
+   * 等它，两者都没有就全新 `uploadAttachment`）→（Agent 落点）→ 首试记基线 →
+   * `send`（requestId = localId 幂等）→ 确认戳 confirmedAfter = lastRead。
+   * 带附件的发送按主机串行（`queueStagedSend`）：host 对同主机的并发上传没有隔离
+   * 保证，两条消息同时传可能踩 `bot/conflict` 的续传偏移。
+   * 失败：行还在 outbox 才标 failed；`bot/stale` 顺带清 staged 句柄（重试走全新上传）。
+   */
+  private async deliver(key: string, entry: Outgoing): Promise<void> {
+    const localId = entry.item.localId !== undefined ? entry.item.localId : '';
+    if (localId.length === 0) {
+      return;
+    }
+    this.markOutbox(key, localId, false);
+    const sendMessage = async (): Promise<void> => {
+      const images: string[] = [];
+      const files: string[] = [];
+      for (let i = 0; i < entry.attachments.length; i += 1) {
+        const att = entry.attachments[i];
+        const handle = att.handle;
+        let stagedId = handle.stagedId !== undefined ? handle.stagedId : att.stagedId;
+        const inflight = handle.promise !== undefined ? handle.promise : att.promise;
+        if (stagedId === undefined && inflight !== undefined) {
+          try {
+            const staged = await inflight;
+            stagedId = staged.id;
+            handle.stagedId = stagedId;
+            att.stagedId = stagedId;
+          } catch (error) {
+            // 在途预传已失败：落到下面的全新上传。
+          }
         }
-        await this.store.sendAgentText(sid, text);
+        if (stagedId === undefined) {
+          const abort = new LinkAbortSignal();
+          handle.abort = abort;
+          handle.uploadId = undefined;
+          const options = new UploadOptions();
+          options.canChunkUpload = this.canChunkUpload;
+          options.signal = abort;
+          options.onUploadId = (uploadId: string): void => {
+            handle.uploadId = uploadId;
+            att.uploadId = uploadId;
+          };
+          const uploaded = await this.store.files.uploadAttachment(att.item, options);
+          stagedId = uploaded.id;
+          handle.stagedId = stagedId;
+          handle.uploadId = undefined;
+          att.stagedId = stagedId;
+          att.uploadId = undefined;
+        }
+        if (att.item.kind === ATTACHMENT_KIND_IMAGE) {
+          images.push(stagedId);
+        } else {
+          files.push(stagedId);
+        }
+      }
+      // Agent 落点：entry 自带 sessionId 优先，没有就新建一个会话（RN `Chat.tsx:645`）。
+      let target = entry.sessionId;
+      if (target.length === 0 && entry.agentId.length > 0) {
+        target = await this.agentSession();
+      }
+      // 轮询可能在 send 返回前就带回 host 的副本：首次尝试的基线跨重试保留
+      //（RN `Chat.tsx:647-652`）。
+      if (entry.attempt === undefined) {
+        const before = await this.readChat(this.kind, this.chatId, undefined);
+        entry.attempt = sendBaseline(before.items, pageWindowOf(this.kind, before));
+      }
+      if (this.kind === 'agent') {
+        await this.store.sendAgentText(target, entry.item.text ?? '', localId);
       } else {
-        await this.store.sendText(this.kind, this.chatId, text, images, files);
+        await this.store.sendText(this.kind, this.chatId, entry.item.text ?? '', images, files, localId);
+      }
+      this.confirmOutbox(key, localId, lastRead);
+      if (this.chatKey() === key) {
+        this.refresh(this.generation);
+      }
+    };
+    try {
+      if (entry.attachments.length > 0) {
+        // 带附件 → 按主机串行；排到的时刻行可能已被回显吃掉，先查再发。
+        await queueStagedSend(this.store.hostDeviceId(), async (): Promise<void> => {
+          if (!this.outboxHas(key, localId)) {
+            return;
+          }
+          await sendMessage();
+        });
+      } else {
+        await sendMessage();
       }
     } catch (failure) {
-      this.markFailed(optimistic);
+      if (!this.outboxHas(key, localId)) {
+        return;
+      }
+      // `bot/stale`：host 侧会话已翻页，staged 产物作废，重试必须全新上传。
+      const code = failure instanceof ApiError ? failure.code : '';
+      if (code === 'bot/stale') {
+        for (let i = 0; i < entry.attachments.length; i += 1) {
+          const att = entry.attachments[i];
+          att.stagedId = undefined;
+          att.promise = undefined;
+          att.handle.stagedId = undefined;
+          att.handle.promise = undefined;
+        }
+      }
+      this.markOutbox(key, localId, true);
+      if (this.chatKey() === key) {
+        this.fileError = failure instanceof Error ? failure.message : '发送失败';
+      }
+    }
+  }
+
+  /** Agent 会话的落点（RN `agentSession`：最新 session，没有就新建一个）。 */
+  private async agentSession(): Promise<string> {
+    if (this.sessionId.length > 0) {
+      return this.sessionId;
+    }
+    const sid = await this.store.createAgentSession(this.chatId);
+    this.sessionId = sid;
+    return sid;
+  }
+
+  private outboxHas(key: string, localId: string): boolean {
+    const list = outboxOf(key);
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].item.localId === localId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private markOutbox(key: string, localId: string, failed: boolean): void {
+    setOutbox(key, (list: Outgoing[]): Outgoing[] => {
+      let changed = false;
+      const next: Outgoing[] = [];
+      for (let i = 0; i < list.length; i += 1) {
+        const entry = list[i];
+        if (entry.item.localId === localId && entry.item.failed !== failed) {
+          const clone = new Outgoing();
+          clone.item = cloneChatItem(entry.item, failed);
+          clone.attachments = entry.attachments;
+          clone.sessionId = entry.sessionId;
+          clone.agentId = entry.agentId;
+          clone.attempt = entry.attempt;
+          clone.confirmedAfter = entry.confirmedAfter;
+          next.push(clone);
+          changed = true;
+        } else {
+          next.push(entry);
+        }
+      }
+      return changed ? next : list;
+    });
+  }
+
+  private confirmOutbox(key: string, localId: string, stamp: number): void {
+    setOutbox(key, (list: Outgoing[]): Outgoing[] => {
+      let changed = false;
+      const next: Outgoing[] = [];
+      for (let i = 0; i < list.length; i += 1) {
+        const entry = list[i];
+        if (entry.item.localId === localId && entry.confirmedAfter !== stamp) {
+          const clone = new Outgoing();
+          clone.item = entry.item;
+          clone.attachments = entry.attachments;
+          clone.sessionId = entry.sessionId;
+          clone.agentId = entry.agentId;
+          clone.attempt = entry.attempt;
+          clone.confirmedAfter = stamp;
+          next.push(clone);
+          changed = true;
+        } else {
+          next.push(entry);
+        }
+      }
+      return changed ? next : list;
+    });
+  }
+
+  /**
+   * 点失败行（RN `Chat.tsx:716-734`）：默认按 localId 找回 entry 重投；
+   * `discard = true`（「删除」钮）中止在途上传、`stage-upload-abort` 清 host 侧
+   * 暂存、本地清理后把整行从 outbox 移除。
+   */
+  private retry(item: ChatItem, discard: boolean): void {
+    const localId = item.localId;
+    if (localId === undefined) {
       return;
     }
-    this.reloadLatest();
-  }
-
-  /** 第 `index` 张**图片**附件（乐观行显示本地图用）。 */
-  private imageAt(attaches: AttachDraft[], index: number): AttachDraft | undefined {
-    let seen = 0;
-    for (let i = 0; i < attaches.length; i += 1) {
-      if (!attaches[i].isImage) {
-        continue;
-      }
-      if (seen === index) {
-        return attaches[i];
-      }
-      seen += 1;
-    }
-    return undefined;
-  }
-
-  /** 乐观行的文件引用：按顺序把**非图片**附件配上名字/类型/大小（图片不进 `files`）。 */
-  private fileRefsOf(attaches: AttachDraft[], count: number): ChatFileRef[] {
-    const refs: ChatFileRef[] = [];
-    for (let i = 0; i < attaches.length; i += 1) {
-      if (attaches[i].isImage || refs.length >= count) {
-        continue;
-      }
-      const ref = new ChatFileRef();
-      ref.name = attaches[i].name;
-      ref.mime = attaches[i].mime;
-      ref.bytes = attaches[i].bytes;
-      refs.push(ref);
-    }
-    return refs;
-  }
-
-  private markFailed(target: ChatItem): void {
-    const next: ChatItem[] = [];
-    for (let i = 0; i < this.items.length; i += 1) {
-      const item = this.items[i];
-      if (item === target) {
-        const failed = new ChatItem();
-        failed.kind = item.kind;
-        failed.text = item.text;
-        failed.failed = true;
-        next.push(failed);
-      } else {
-        next.push(item);
+    const key = this.chatKey();
+    const list = outboxOf(key);
+    let entry: Outgoing | undefined = undefined;
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].item.localId === localId) {
+        entry = list[i];
+        break;
       }
     }
-    this.items = next;
-  }
-
-  private retry(item: ChatItem): void {
-    if (item.text === undefined) {
+    if (entry === undefined) {
       return;
     }
-    const text = item.text;
-    const remaining: ChatItem[] = [];
+    if (discard) {
+      for (let i = 0; i < entry.attachments.length; i += 1) {
+        const att = entry.attachments[i];
+        const abort = att.handle.abort !== undefined ? att.handle.abort : att.abort;
+        if (abort !== undefined) {
+          abort.abort();
+        }
+        const uploadId = att.handle.uploadId !== undefined ? att.handle.uploadId : att.uploadId;
+        const stagedId = att.handle.stagedId !== undefined ? att.handle.stagedId : att.stagedId;
+        if (uploadId !== undefined || stagedId !== undefined) {
+          const target = new StageUploadAbortParams();
+          target.uploadId = uploadId;
+          target.id = stagedId;
+          void this.store.files.abortStagedAttachment(target);
+        }
+        const cleanup = att.item.cleanup;
+        if (cleanup !== undefined) {
+          cleanup();
+        }
+      }
+      setOutbox(key, (entries: Outgoing[]): Outgoing[] => {
+        const next: Outgoing[] = [];
+        for (let i = 0; i < entries.length; i += 1) {
+          if (entries[i] !== entry) {
+            next.push(entries[i]);
+          }
+        }
+        return next;
+      });
+      return;
+    }
+    this.errorCode = '';
+    this.deliver(key, entry);
+  }
+
+  // ------------------------------------------------------------ 活动行（Chat.tsx:412-459, 1210-1283）
+
+  /**
+   * RN `Chat.tsx:412-438` 的 `activityTarget`：跑着的 Bot + 它在做什么 + 状态字。
+   * @Computed 盯住 @Trace 的 store.team，team 落地即重算——等价 RN 的 useMemo 链。
+   */
+  @Computed
+  get computedActivityTarget(): ActivityTarget | undefined {
+    const team = this.store.team;
+    let doing: WorkBot | string | undefined = undefined;
+    let roomWork: WorkRoom[] = [];
+    let agentWork: WorkBot | undefined = undefined;
+    if (this.kind === 'bot') {
+      doing = ownWorkOf(team, this.chatId);
+    } else if (this.kind === 'room') {
+      const work = team !== undefined && team.work !== undefined ? team.work.rooms.get(this.chatId) : undefined;
+      roomWork = work !== undefined ? work : [];
+    } else {
+      agentWork = team !== undefined && team.work !== undefined ? team.work.agents.get(this.chatId) : undefined;
+    }
+    const running = doing !== undefined || roomWork.length > 0 || agentWork !== undefined;
+    let doingBot: Bot | undefined = undefined;
+    if (this.kind === 'bot') {
+      doingBot = findBot(team, this.chatId);
+    } else if (roomWork.length > 0) {
+      doingBot = findBot(team, roomWork[0].botId);
+    }
+    if (!running || doingBot === undefined) {
+      return undefined;
+    }
+    let doingText = '';
+    let doingState = '';
+    if (doing !== undefined) {
+      doingText = workPhrase(doing);
+      doingState = workMarkState(doing);
+    } else if (roomWork.length > 0) {
+      doingText = `${doingBot.name} · ${workPhrase(roomWork[0])}`;
+      doingState = workMarkState(roomWork[0]);
+    }
+    const target = new ActivityTarget();
+    target.bot = doingBot;
+    target.doing = doingText;
+    target.state = doingState;
+    return target;
+  }
+
+  /** 目标变了才喂稳定器（签名没变不打断定时器链，对应 RN 的 memo 身份判断）。 */
+  @Monitor('computedActivityTarget')
+  onActivityTargetChange(): void {
+    const target = this.computedActivityTarget;
+    const sig = target === undefined ? '' : `${target.bot.id}\u0001${target.doing}\u0001${target.state}`;
+    if (sig === this.activitySig) {
+      return;
+    }
+    this.activitySig = sig;
+    this.stabilizer.update(target, this.chatKey(), (snapshot: ActivitySnapshot) => {
+      this.applyActivity(snapshot);
+    });
+  }
+
+  /**
+   * 稳定器快照 → 页面状态；可见性翻转时透明度做 ACTIVITY_FADE_MS 的过渡
+   *（RN `Chat.tsx:443-459` 的 Animated.timing；换会话直接跳变）。
+   */
+  private applyActivity(snapshot: ActivitySnapshot): void {
+    const targetOpacity = snapshot.visible ? 1 : 0;
+    const key = this.chatKey();
+    if (this.lastOpacityChatKey !== key) {
+      this.lastOpacityChatKey = key;
+      this.activityOpacity = targetOpacity;
+    } else if (this.activityOpacity !== targetOpacity) {
+      this.getUIContext().animateTo({ duration: ACTIVITY_FADE_MS }, () => {
+        this.activityOpacity = targetOpacity;
+      });
+    }
+    this.activityEntry = snapshot.entry;
+    this.activityVisible = snapshot.visible;
+  }
+
+  // ------------------------------------------------------------ 卡片草稿（Chat.tsx:862-868）
+
+  /** 会话内问题/视图的签名：team 或 sessionId 变了就重算，驱动草稿清理与流式换绑。 */
+  @Computed
+  get chatCardsSig(): string {
+    const team = this.store.team;
+    const room = this.kind === 'room' ? findRoom(team, this.chatId) : undefined;
+    const sid = this.sessionIdOf();
+    const questions = questionsForChat(team, room, sid);
+    const views = viewsForChat(team, room, sid);
+    let qSig = '';
+    for (let i = 0; i < questions.length; i += 1) {
+      qSig += `${questions[i].sessionId}:${questions[i].question.id},`;
+    }
+    let vSig = '';
+    for (let i = 0; i < views.length; i += 1) {
+      vSig += `${views[i].sessionId}:${views[i].view.id},`;
+    }
+    return `${this.chatKey()}\u0001${sid}\u0001${qSig}\u0001${vSig}`;
+  }
+
+  @Monitor('chatCardsSig')
+  onChatCardsChange(): void {
+    this.ensureStreamStore();
+    this.keepChatDrafts();
+  }
+
+  /** 答过 / 撤走的卡片把草稿带走，还开着的留下（RN `Chat.tsx:865-868`）。 */
+  private keepChatDrafts(): void {
+    const team = this.store.team;
+    const room = this.kind === 'room' ? findRoom(team, this.chatId) : undefined;
+    const sid = this.sessionIdOf();
+    const questions = questionsForChat(team, room, sid);
+    const views = viewsForChat(team, room, sid);
+    const qKeys: string[] = [];
+    for (let i = 0; i < questions.length; i += 1) {
+      qKeys.push(`question:${questions[i].sessionId}:${questions[i].question.id}`);
+    }
+    keepDrafts(this.drafts, 'question:', qKeys);
+    const vKeys: string[] = [];
+    for (let i = 0; i < views.length; i += 1) {
+      vKeys.push(`view:${views[i].sessionId}:${views[i].view.id}`);
+    }
+    keepDrafts(this.drafts, 'view:', vKeys);
+  }
+
+  // ------------------------------------------------------------ 尾部待办卡（Chat.tsx:757-860, 901-904）
+
+  /** 退后台即擦净敏感草稿（RN `Chat.tsx:382-395` 的 AppState/visibility 监听）。 */
+  @Computed
+  get appForeground(): boolean {
+    return this.app.appForeground;
+  }
+
+  @Monitor('appForeground')
+  onAppForegroundChange(): void {
+    if (!this.appForeground) {
+      this.wipeRegistry.wipeAll();
+    }
+  }
+
+  /**
+   * team 状态里的 pending 视图拆分（RN `Chat.tsx:757-767`）：行 = 已载消息 +
+   * outbox 本机行，倒序（index 0 = 最新，RN 倒置列表口径）后交给 `splitChatViews`
+   * 配对出 inline / suppressed / tail 三组。
+   */
+  @Computed
+  get viewSplit(): ViewSplit {
+    const all: ChatItem[] = [];
     for (let i = 0; i < this.items.length; i += 1) {
-      if (this.items[i] !== item) {
-        remaining.push(this.items[i]);
+      all.push(this.items[i]);
+    }
+    for (let i = 0; i < this.pendingItems.length; i += 1) {
+      all.push(this.pendingItems[i].item);
+    }
+    const keys = keysOf(all);
+    const rows: SplitRow[] = [];
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      const row = new SplitRow();
+      row.item = all[i];
+      row.key = keys[i];
+      rows.push(row);
+    }
+    const team = this.store.team;
+    const room = this.kind === 'room' ? findRoom(team, this.chatId) : undefined;
+    return splitChatViews(rows, viewsForChat(team, room, this.sessionIdOf()));
+  }
+
+  /**
+   * 尾部待办卡（RN `Chat.tsx:785-825` 的 `tailSpecs`）。RN 把 questions/secrets/
+   * connectorRequests/mailRequests/learning/btw/browserHold 各写成一段 useMemo
+   * （`Chat.tsx:397-428`），这里在同一个 @Computed 里就地重算——盯住 @Trace 的
+   * team，同一帧内取值一致。
+   */
+  @Computed
+  get tailCards(): TailCard[] {
+    const team = this.store.team;
+    const room = this.kind === 'room' ? findRoom(team, this.chatId) : undefined;
+    const bot = this.kind === 'bot' ? findBot(team, this.chatId) : undefined;
+    const sid = this.sessionIdOf();
+    const input = new TailInput();
+    input.sessionId = sid;
+    if (bot !== undefined) {
+      input.botName = bot.name;
+      // blocked：直连被卡（未绑 room）才在会话里拦（`mark-state.ts:68` 的
+      // `directChatBlock`）；providerName 从 team.models 按 ref 前缀对上。
+      if (bot.blocked !== undefined && bot.blocked.roomId === undefined) {
+        const blocked = new TailBlocked();
+        blocked.bot = bot;
+        const models = team !== undefined && team.models !== undefined ? team.models : [];
+        for (let i = 0; i < models.length; i += 1) {
+          const ref = models[i].ref;
+          const slash = ref.indexOf('/');
+          const prefix = slash >= 0 ? ref.substring(0, slash) : ref;
+          if (prefix === bot.blocked.provider && models[i].providerName.length > 0) {
+            blocked.providerName = models[i].providerName;
+            break;
+          }
+        }
+        input.blocked = blocked;
+      }
+      // computerHold：电脑接管（RN `Chat.tsx:789-795`）。
+      const holds = team !== undefined && team.computerLive !== undefined
+        ? team.computerLive.holds : undefined;
+      const rawHold = holds !== undefined ? holds.get(bot.id) : undefined;
+      if (rawHold !== undefined && isComputerHandoff(rawHold)) {
+        const holdInput = new TailComputerHoldInput();
+        holdInput.hold.reason = rawHold.reason;
+        holdInput.hold.note = rawHold.note;
+        holdInput.botId = bot.id;
+        input.computerHold = holdInput;
+      }
+      // learning：当前会话 Bot 的学习提案（`learning.ts:15` 的 `learningForChat`）。
+      if (team !== undefined && team.learning !== undefined) {
+        const current = bot.sessionId !== undefined ? bot.sessionId : bot.id;
+        if (current === sid) {
+          const proposals = team.learning.get(bot.id);
+          if (proposals !== undefined) {
+            input.learning = proposals;
+          }
+        }
+      }
+      if (team !== undefined) {
+        // 密钥（#2925：群发的只在私有 Inbox 处理，这里限直连）/
+        // 连接器 / 邮件：本 Bot 的 pending 项（RN `Chat.tsx:414-419`）。
+        if (team.secretRequests !== undefined) {
+          const secrets = team.secretRequests.get(bot.id);
+          if (secrets !== undefined) {
+            const list: SecretRequest[] = [];
+            for (let i = 0; i < secrets.length; i += 1) {
+              if (secrets[i].status === 'pending' && secrets[i].roomId === undefined) {
+                list.push(secrets[i]);
+              }
+            }
+            input.secrets = list;
+          }
+        }
+        if (team.connectorRequests !== undefined) {
+          const requests = team.connectorRequests.get(bot.id);
+          if (requests !== undefined) {
+            const list: ConnectorRequest[] = [];
+            for (let i = 0; i < requests.length; i += 1) {
+              if (requests[i].status === 'pending') {
+                list.push(requests[i]);
+              }
+            }
+            input.connectorRequests = list;
+          }
+        }
+        if (team.mailRequests !== undefined) {
+          const requests = team.mailRequests.get(bot.id);
+          if (requests !== undefined) {
+            const list: MailRequest[] = [];
+            for (let i = 0; i < requests.length; i += 1) {
+              if (requests[i].status === 'pending') {
+                list.push(requests[i]);
+              }
+            }
+            input.mailRequests = list;
+          }
+        }
+        // 浏览器交接（RN `Chat.tsx:420-424`：带 callId 的 hold 才算）。
+        if (team.browserHolds !== undefined) {
+          const hold = team.browserHolds.get(bot.id);
+          if (hold !== undefined && hold.callId.length > 0) {
+            const handoff = new TailBrowserHandoff();
+            handoff.callId = hold.callId;
+            handoff.reason = hold.reason;
+            handoff.note = hold.note;
+            input.handoff = handoff;
+            input.handoffBotId = bot.id;
+          }
+        }
+        // btw 卡：全局的 + 本会话 part 的（RN `Chat.tsx:425-428`；partId '' = 全局）。
+        if (team.btwCards !== undefined) {
+          const cards = team.btwCards.get(bot.id);
+          if (cards !== undefined) {
+            const list: BtwCard[] = [];
+            for (let i = 0; i < cards.length; i += 1) {
+              if (cards[i].partId === '' || cards[i].partId === sid) {
+                list.push(cards[i]);
+              }
+            }
+            input.btw = list;
+          }
+        }
       }
     }
-    this.items = remaining;
-    this.send(text, []);
+    // 审批：本会话的 + 本群的（RN `Chat.tsx:405-411`）。
+    const approvals = team !== undefined && team.work !== undefined ? team.work.approvals : [];
+    const chatApprovals: Approval[] = [];
+    for (let i = 0; i < approvals.length; i += 1) {
+      const approval = approvals[i];
+      if (approval.sessionId === sid ||
+        (approval.roomId !== undefined && room !== undefined && approval.roomId === room.id)) {
+        chatApprovals.push(approval);
+      }
+    }
+    input.approvals = chatApprovals;
+    input.computerAsks = computerAsksForChat(team, bot, room);
+    input.questions = questionsForChat(team, room, sid);
+    const split = this.viewSplit;
+    input.views = split.tail;
+    // 跳转提醒：内联视图不贴最新一行时才提醒（RN `Chat.tsx:798-803`）。
+    const jumpRows: TailJumpRow[] = [];
+    const botName = bot !== undefined ? bot.name : '';
+    for (let i = 0; i < split.inline.length; i += 1) {
+      const entry = split.inline[i];
+      if (entry.rowIndex <= 0) {
+        continue;
+      }
+      const jump = new TailJumpRow();
+      jump.rowKey = `msg:${entry.rowKey}`;
+      jump.label = viewReminderLabel(botName, entry.view.title);
+      jump.viewId = entry.view.id.length > 0 ? entry.view.id : entry.view.callId;
+      jump.sessionId = entry.sessionId;
+      jumpRows.push(jump);
+    }
+    input.jumpRows = jumpRows;
+    return buildTailCards(input);
   }
+
+  /** 内联配对签名（RN `Chat.tsx:925` 的 `inlineViewSig`）：变了才整体重发行。 */
+  @Computed
+  get inlineSig(): string {
+    const inline = this.viewSplit.inline;
+    let sig = '';
+    for (let i = 0; i < inline.length; i += 1) {
+      sig += `${inline[i].rowKey}:${inline[i].view.id}`;
+      if (i < inline.length - 1) {
+        sig += '|';
+      }
+    }
+    return sig;
+  }
+
+  @Monitor('inlineSig')
+  onInlineSigChange(): void {
+    // 配对结果变了：整体重发数据源，让对应气泡拿到新的 pendingView 参数
+    //（RN 靠 `listExtraData` 里的 inlineViewSig 触发 FlatList 行重绘）。
+    this.dataSource.setItems(this.items);
+  }
+
+  /** 尾部视图签名：驱动「每个视图 id 只补读一次」（RN `Chat.tsx:770-781`）。 */
+  @Computed
+  get tailViewsSig(): string {
+    const tail = this.viewSplit.tail;
+    let sig = '';
+    for (let i = 0; i < tail.length; i += 1) {
+      const vid = tail[i].view.id.length > 0 ? tail[i].view.id : tail[i].view.callId;
+      sig += `${tail[i].sessionId}:${vid},`;
+    }
+    return sig;
+  }
+
+  @Monitor('tailViewsSig')
+  onTailViewsChange(): void {
+    // team 状态先带来 pending 视图、会话页还没读到它的工具调用行时，每个视图
+    // id 只补读一次，让它能回到调用点内联。
+    if (!this.pageLoaded || this.viewSplit.tail.length === 0) {
+      return;
+    }
+    let missing = false;
+    const tail = this.viewSplit.tail;
+    for (let i = 0; i < tail.length; i += 1) {
+      const vid = tail[i].view.id.length > 0 ? tail[i].view.id : tail[i].view.callId;
+      const key = `${tail[i].sessionId}:${vid}`;
+      if (!this.fetchedViewIds.has(key)) {
+        this.fetchedViewIds.add(key);
+        missing = true;
+      }
+    }
+    if (missing) {
+      this.refresh(this.generation);
+    }
+  }
+
+  /** 尾卡键签名（RN `Chat.tsx:853-860` 的 `prevTailKeysRef` effect 输入）。 */
+  @Computed
+  get tailKeysSig(): string {
+    const cards = this.tailCards;
+    let sig = '';
+    for (let i = 0; i < cards.length; i += 1) {
+      sig += `tail:${cards[i].id}\u0001`;
+    }
+    return sig;
+  }
+
+  @Monitor('tailKeysSig')
+  onTailKeysChange(): void {
+    const cards = this.tailCards;
+    const keys: string[] = [];
+    for (let i = 0; i < cards.length; i += 1) {
+      keys.push(`tail:${cards[i].id}`);
+    }
+    // 只有真正新增的尾卡才拉底；offset 贴底按 0（RN offsetRef ≤ 80 才滚），
+    // 离开底部给远超阈值的 10000（04 台账：onScrollIndex 近似的换算）。
+    const decision = tailScrollDecision(this.prevTailKeys, keys, this.nearEnd ? 0 : 10000, false);
+    this.prevTailKeys = decision.next;
+    if (!decision.scroll) {
+      return;
+    }
+    setTimeout(() => {
+      this.scroller.scrollEdge(Edge.Bottom);
+    }, 80);
+  }
+
+  /** LazyForEach 第 index 行配对的 pending 视图（RN `inlineByKey.get(row.rawKey)`）。 */
+  private pendingViewAt(index: number): PendingViewRef | undefined {
+    if (index < 0 || index >= this.rowKeys.length) {
+      return undefined;
+    }
+    const entry = this.viewSplit.inlineByKey.get(this.rowKeys[index]);
+    if (entry === undefined) {
+      return undefined;
+    }
+    const ref = new PendingViewRef();
+    ref.sessionId = entry.sessionId;
+    ref.view = entry.view;
+    return ref;
+  }
+
+  /** 列表子项总数（`onScrollIndex` 的近底判定用）。 */
+  private listChildCount(): number {
+    return this.items.length + this.pendingItems.length + this.tailCards.length +
+      (this.loadingOlder ? 1 : 0) + (this.streamText.length > 0 ? 1 : 0);
+  }
+
+  /** 内联视图卡提交 / 关闭成功（RN `Chat.tsx:901-904`）：补读团队与会话。 */
+  private handleViewSettled(): void {
+    this.store.refresh();
+    this.refresh(this.generation);
+  }
+
+  /**
+   * 跳到某条消息行（RN `Chat.tsx:888-900` 的 `jumpToRowKey`，view-jump 卡携带
+   * `msg:` 前缀行键）。本页列表是正向的：剥前缀后在本页行键里定位，再补上顶部
+   * `loadingOlder` 占位行的偏移；ArkUI 无 RN 的落点保持/重试链，跳失败静默。
+   */
+  private jumpToRow(rowKey: string): void {
+    if (!rowKey.startsWith('msg:')) {
+      return;
+    }
+    const index = this.rowKeys.indexOf(rowKey.substring(4));
+    if (index < 0) {
+      return;
+    }
+    try {
+      this.scroller.scrollToIndex(index + (this.loadingOlder ? 1 : 0), true, ScrollAlign.CENTER);
+    } catch (error) {
+      // 目标行在懒加载窗口外暂不可达：忽略本次跳转，下次 team 刷新再试。
+    }
+  }
+
+  // ------------------------------------------------------------ 尾卡回调（Chat.tsx:935-947）
+
+  /**
+   * 连接器卡「去连接」：mail 不支持手机端连接（`connectors.ts:54`），其余进
+   * 连接器设置（RN 还带 `focusId`，路由参数随 D-056 暂不传）。
+   */
+  private openConnector(connectorId: string): void {
+    if (connectorId === 'mail') {
+      return;
+    }
+    this.nav.pushPathByName('SetConnectors', new Object());
+  }
+
+  /** blocked 卡的「模型设置」。 */
+  private openProviders(): void {
+    this.nav.pushPathByName('SetProviders', new Object());
+  }
+
+  /** 尾卡上的 Bot 详情入口（RN `onOpenBotDetails`）。 */
+  private openBotDetailsFromCard(): void {
+    const bot = this.kind === 'bot' ? findBot(this.store.team, this.chatId) : undefined;
+    if (bot === undefined) {
+      return;
+    }
+    const arg = new BotDetailArg();
+    arg.botId = bot.id;
+    this.nav.pushPathByName('BotDetails', arg);
+  }
+
+  /** 余额不足的「充值」：拉起系统浏览器开 DeepSeek 充值页（RN `Linking.openURL`）。 */
+  private openTopUp(): void {
+    const ctx = Globals.context;
+    if (ctx === undefined) {
+      return;
+    }
+    try {
+      const want: Want = { action: 'ohos.want.action.viewData',
+        uri: 'https://platform.deepseek.com/top_up' };
+      ctx.startAbility(want).catch((): void => undefined);
+    } catch (error) {
+      // 没有可拉起的应用：静默失败（RN Linking 同样只吞错）。
+    }
+  }
+
+  // ------------------------------------------------------------ 文件（阅读器 / 长文）
 
   /**
    * 「读取全文」（RN `Chat.tsx:354-360` 的 `readLongMessage` + `openFile`）：
@@ -493,7 +1751,7 @@ export struct ChatPageInternal {
         this.readerMarkdown = true;
         this.readerText = markdown;
       } else {
-        const read = await this.store.files.fileText(fileTargetOf(file, this.sessionId));
+        const read = await this.store.files.fileText(fileTargetOf(file, this.sessionIdOf()));
         this.readerText = read.text;
       }
       this.readerBusy = false;
@@ -509,8 +1767,12 @@ export struct ChatPageInternal {
 
   /** docx：先按分块协议把整份文件落盘，再解压取正文。 */
   private async docxMarkdown(file: ChatFileRef): Promise<string> {
-    const context = getContext(this) as common.Context;
-    const target = fileTargetOf(file, this.sessionId);
+    const host = this.getUIContext().getHostContext();
+    if (host === undefined) {
+      throw new Error('缺少应用上下文，读不到附件目录');
+    }
+    const context: common.Context = host;
+    const target = fileTargetOf(file, this.sessionIdOf());
     const params = new FileDownloadParams();
     if (target.sessionId !== undefined) {
       params.sessionId = target.sessionId;
@@ -540,12 +1802,15 @@ export struct ChatPageInternal {
   private readerWidth(): number {
     let width = 360;
     try {
-      width = px2vp(display.getDefaultDisplaySync().width);
+      const d: display.Display = display.getDefaultDisplaySync();
+      width = d.width / d.densityPixels;
     } catch (error) {
       width = 360;
     }
     return Math.max(200, Math.floor(width - 40));
   }
+
+  // ------------------------------------------------------------ 杂项
 
   private formatTime(ts: number | undefined): string {
     if (ts === undefined) {
@@ -572,7 +1837,7 @@ export struct ChatPageInternal {
     const prev = this.items[index - 1];
     const curr = this.items[index];
     // `LazyForEach` 的 index 来自数据源，而 `this.items` 在切会话时会被立刻换成新数组
-    // （`onIdChange` / `onKindChange` 里 `this.items = []`），两者之间存在一帧不同步窗口：
+    //（`startChat` 里 `setPageItems([])`），两者之间存在一帧不同步窗口：
     // 这一帧里按旧 index 取 `this.items[index]` 会越界拿到 undefined，直接读 `.time`
     // 会抛 TypeError 把进程带崩（切到没有消息的新会话时必现）。这里必须先判空。
     if (prev === undefined || curr === undefined) {
@@ -595,13 +1860,13 @@ export struct ChatPageInternal {
   private openSide(): void {
     const param = new SideRouteParam();
     param.botId = this.chatId;
-    param.sessionId = this.sessionId;
+    param.sessionId = this.sessionIdOf();
     this.nav.pushPathByName('Side', param);
   }
 
   /**
    * 会话页标题 → 详情页：对应 RN `ShellB.tsx:227` 的头部胶囊 `onPill`
-   * （`navigate('BotDetails', {botId})` / `navigate('GroupDetails', {roomId})`）。
+   *（`navigate('BotDetails', {botId})` / `navigate('GroupDetails', {roomId})`）。
    * Agent 会话（`kind === 'agent'`）在原版里 `onPill` 为 undefined，这里同样不跳。
    */
   private canOpenDetail(): boolean {
@@ -628,7 +1893,11 @@ export struct ChatPageInternal {
 
   private resStr(r: Resource): string {
     try {
-      return getContext(this).resourceManager.getStringSync(r);
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        return '';
+      }
+      return host.resourceManager.getStringSync(r.id);
     } catch (e) {
       return '';
     }
@@ -711,17 +1980,14 @@ export struct ChatPageInternal {
 
   /** 侧聊入口只在 Bot 会话、且该 Bot 有 sessionId 时出现（`ShellB.tsx:227`）。 */
   private canOpenSide(): boolean {
-    if (this.kind !== 'bot' || this.chatId.length === 0 || this.sessionId.length === 0) {
+    if (this.kind !== 'bot' || this.chatId.length === 0 || this.sessionIdOf().length === 0) {
       return false;
     }
     return true;
   }
 
-  /**
-   * 会话页头部 —— 1:1 对齐 RN `ShellB.tsx:167-201`（`Header`）：
-   * 左 44×44 抽屉按钮（有待办时右上 8dp 红点）、中间居中的会话胶囊（24 头像 + 14/500 标题、
-   * 高 40、圆角 20、0.5 描边）、右侧 44 宽的侧聊按钮；链路断开时下方居中一行「重连中…」。
-   */
+  // ------------------------------------------------------------ UI
+
   /**
    * 整页阅读器（RN `Chat.tsx:699-707`）：顶部一行文件名，正文可选中，
    * 底部悬浮「完成」按钮。用 `bindContentCover` 承载 —— 等价于 RN 的
@@ -751,7 +2017,7 @@ export struct ChatPageInternal {
               text: this.readerText,
               palette: this.app.colors(),
               mdMax: this.readerWidth(),
-              sessionId: this.sessionId
+              sessionId: this.sessionIdOf()
             })
           } else {
             Text(this.readerText)
@@ -792,6 +2058,11 @@ export struct ChatPageInternal {
     .backgroundColor(this.app.colors().bg)
   }
 
+  /**
+   * 会话页头部 —— 1:1 对齐 RN `ShellB.tsx:167-201`（`Header`）：
+   * 左 44×44 抽屉按钮（有待办时右上 8dp 红点）、中间居中的会话胶囊（24 头像 + 14/500 标题、
+   * 高 40、圆角 20、0.5 描边）、右侧 44 宽的侧聊按钮；链路断开时下方居中一行「重连中…」。
+   */
   @Builder
   headerBar() {
     Row() {
@@ -942,14 +2213,15 @@ export struct ChatPageInternal {
               .border({ width: 1, color: this.app.colors().hair, radius: 12 })
               .constraintSize({ minHeight: 48 })
               .onClick(() => {
-                this.loadInitial();
+                this.startChat();
               })
           }
           .width('100%')
           .layoutWeight(1)
           .justifyContent(FlexAlign.Center)
           .padding(24)
-        } else if (this.items.length === 0 && this.streamItem === undefined) {
+        } else if (this.items.length === 0 && this.pendingItems.length === 0 &&
+          this.streamText.length === 0 && this.tailCards.length === 0) {
           Column({ space: Space.sm }) {
             Text($r('app.string.chat_empty'))
               .fontSize(FontSize.body)
@@ -974,27 +2246,75 @@ export struct ChatPageInternal {
             LazyForEach(this.dataSource, (item: ChatItem, index: number) => {
               ListItem() {
                 ChatBubble({ item: item, palette: this.app.colors(), lang: this.app.lang,
-                  sessionId: this.sessionId,
+                  sessionId: this.sessionIdOf(),
                   timestamp: this.formatTime(item.time),
                   showDateSep: this.needDateSeparator(index),
                   dateLabel: this.needDateSeparator(index) ? this.formatDate(item.time) : '',
                   peerName: this.name,
-                  onRetry: (target: ChatItem) => {
-                    this.retry(target);
+                  pendingView: this.pendingViewAt(index),
+                  onRetry: (target: ChatItem, discard: boolean) => {
+                    this.retry(target, discard);
+                  },
+                  onReadLong: (file: ChatFileRef) => {
+                    this.readLong(file);
+                  },
+                  onViewSettled: () => {
+                    this.handleViewSettled();
+                  } })
+              }
+            }, (item: ChatItem, index: number) => this.rowKeys[index] ?? `${index}`)
+            // 发件箱行：本机已发、会话还没回显的消息（RN `visiblePending`，
+            // 失败行可点重试）。
+            ForEach(this.pendingItems, (entry: Outgoing) => {
+              ListItem() {
+                ChatBubble({ item: entry.item, palette: this.app.colors(), lang: this.app.lang,
+                  sessionId: this.sessionIdOf(),
+                  timestamp: this.formatTime(entry.item.time),
+                  peerName: this.name,
+                  onRetry: (target: ChatItem, discard: boolean) => {
+                    this.retry(target, discard);
                   },
                   onReadLong: (file: ChatFileRef) => {
                     this.readLong(file);
                   } })
               }
-            }, (item: ChatItem, index: number) => `${index}:${item.id ?? ''}:${item.text ?? ''}`)
-            // 流式打字气泡：不在数据源里（不进历史），随 `streamItem` 变化独立刷新。
-            if (this.streamItem !== undefined) {
+            }, (entry: Outgoing) => entry.item.localId ?? `${entry.item.time ?? 0}`)
+            // 流式打字气泡：接缝行（RN `StreamingRow`），正式消息落盘后由真实气泡顶替。
+            if (this.streamText.length > 0) {
               ListItem() {
-                ChatBubble({ item: this.streamItem, palette: this.app.colors(), lang: this.app.lang,
-                  sessionId: this.sessionId,
-                  showDateSep: false })
+                ChatBubble({ item: this.streamBubble(), palette: this.app.colors(), lang: this.app.lang,
+                  sessionId: this.sessionIdOf(),
+                  showDateSep: false,
+                  peerName: this.name })
               }
             }
+            // 尾部待办卡（RN 倒置列表里排在最新消息之下的 tail 行，T023 起替代
+            // Dock）：问题 / 视图 / 审批 / 密钥 / 连接器 / 邮件 / 交接 / 学习 / btw。
+            ForEach(this.tailCards, (card: TailCard) => {
+              ListItem() {
+                PendingTailCard({ spec: card, indent: this.kind === 'room',
+                  palette: this.app.colors(), drafts: this.drafts, wipe: this.wipeRegistry,
+                  connectable: true, viewable: false,
+                  onOpenConnector: (connectorId: string) => {
+                    this.openConnector(connectorId);
+                  },
+                  onViewSettled: () => {
+                    this.handleViewSettled();
+                  },
+                  onJumpToRow: (rowKey: string) => {
+                    this.jumpToRow(rowKey);
+                  },
+                  onOpenProviders: () => {
+                    this.openProviders();
+                  },
+                  onOpenBotDetails: () => {
+                    this.openBotDetailsFromCard();
+                  },
+                  onTopUp: () => {
+                    this.openTopUp();
+                  } })
+              }
+            }, (card: TailCard) => card.id)
           }
           .cachedCount(5)
           .layoutWeight(1)
@@ -1004,14 +2324,23 @@ export struct ChatPageInternal {
           .onReachStart(() => {
             this.loadOlder();
           })
+          .onScrollIndex((first: number, last: number) => {
+            // 近底判定（RN `isNearEnd`：offset ≤ 80；onScrollIndex 近似，
+            // 04 台账）：最后一行落在列表总长倒数第二行以内即视为贴底。
+            this.nearEnd = last >= this.listChildCount() - 2;
+          })
         }
 
-        Dock({ store: this.store, palette: this.app.colors(), kind: this.kind,
-          chatId: this.chatId, sessionId: this.sessionId })
-          // 容器不再给水平留白（List 要贴边），Dock 自己补回 lg，保持原位。
-          .padding({ left: Space.lg, right: Space.lg })
+        // 活动行（RN `Chat.tsx:1058`）：列表与输入框之间；换短语有保持期，
+        // 退场有宽限期 + 淡出（ActivityStabilizer）。
+        if (this.activityEntry !== undefined) {
+          ActionRow({ bot: this.activityEntry.bot, doing: this.activityEntry.doing,
+            state: this.activityEntry.state, palette: this.app.colors(), dark: this.app.isDark(),
+            active: this.activityVisible, containerOpacity: this.activityOpacity })
+            .padding({ left: Space.lg, right: Space.lg })
+        }
 
-        // 附件动作失败：输入框上方一行红字（RN `Chat.tsx:692`）。
+        // 附件动作 / 发送失败：输入框上方一行红字（RN `Chat.tsx:692`）。
         if (this.fileError.length > 0) {
           Text(this.fileError)
             .fontSize(FontSize.caption)
@@ -1022,10 +2351,17 @@ export struct ChatPageInternal {
             .padding({ bottom: Space.xs, left: Space.lg, right: Space.lg })
         }
 
-        Composer({ palette: this.app.colors(), sendsOnEnter: composerSendsOnEnter(this.app, this.store),
-          canAttach: this.kind !== 'agent',
-          placeholder: this.name.length > 0 ? '发消息给 ' + this.name : this.resStr($r('app.string.chat_say_something')), onSend: (text: string, attaches: AttachDraft[]) => {
-            this.send(text, attaches);
+        // 输入卡（RN `Chat.tsx:1070-1073` 的 composer）：能力位/上限由本页算好传入，
+        // 草稿附件在卡内即选即预暂存，onSend 把 `DraftAttachment[]` 移交给发送链。
+        Composer({ palette: this.app.colors(), store: this.store, chatKey: this.chatKey(),
+          sendsOnEnter: composerSendsOnEnter(this.app, this.store),
+          canAttachImages: this.canAttachImages,
+          canAttachFiles: this.canAttachFiles,
+          canChunkUpload: this.canChunkUpload,
+          maxImageBytes: this.maxImageBytes,
+          maxFileBytes: this.maxFileBytes,
+          placeholder: this.name.length > 0 ? '发消息给 ' + this.name : this.resStr($r('app.string.chat_say_something')), onSend: (text: string, drafts: DraftAttachment[]) => {
+            this.send(text, drafts);
           } })
           // 容器不再给水平留白（List 要贴边），输入栏自己补回 lg，保持原位。
           .padding({ left: Space.lg, right: Space.lg })
@@ -1045,6 +2381,12 @@ export struct ChatPageInternal {
     })
   }
 }
+
+/**
+ * RN `Chat.tsx:101`：全局读戳。读在**开始**时落章；`deliver` 成功后把
+ * `confirmedAfter` 记成当时的最新戳，晚到的旧页（read 更小）不能退休它。
+ */
+let lastRead: number = 0;
 
 @ComponentV2
 export struct ChatPage {

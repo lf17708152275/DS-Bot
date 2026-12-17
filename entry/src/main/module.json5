@@ -62,7 +62,8 @@
             ]
           },
           {
-            // 深链 `dsbot://pair?…` / `dsbot://open?…`：扫码配对、通知点按跳会话都走它。
+            // 深链 `dsbot://pair?…` / `dsbot://auth/callback?…` / `dsbot://open?…`：
+            // 扫码配对、浏览器云端登录回调、通知点按跳会话都走它。
             "entities": [
               "entity.system.browsable"
             ],

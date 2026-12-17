@@ -1,8 +1,11 @@
 // 设置根页 —— 1:1 对齐 RN `mobile/src/screens/Settings.tsx:65-109`。
 //
 // 两段，与 RN 完全同序：
-// - 「手机」：电脑 → 外观 → 语言 → 通知 → 应用更新 → 回车发送
+// - 「手机」：电脑 → DS Bot → 外观 → 语言 → 通知 → 应用更新 → 回车发送
 // - 「团队」：模型 → 连接器 → 能力 → 用量 → 密钥 → 位置 → 更新与诊断 → 关于
+//
+// 「DS Bot」行（RN Settings.tsx:77-82）：值 = 会话用户名/邮箱或登录状态，
+// 链路报账号类错误（未登录态）时值染 danger；onCloudAuthChange 订阅刷新。
 //
 // 形态也对齐了：RN 的 `SettingsSheet` 是一个 Sheet 里的**独立栈**，根屏自带
 // `SheetHeader`（标题居中 + 右侧「完成」），往内 push 的子页有自己的返回行。
@@ -30,6 +33,7 @@ import { NoticeCenter, NoticePrefs } from '../../services/NoticeCenter';
 import { FontSize, Space } from '../../common/Theme';
 import { SheetHeader } from '../../view/SheetHeader';
 import { MgmtRow, MgmtDivider, MgmtSegmented, SegOption } from '../../view/MgmtUI';
+import { StoredCloudSession, loadCloudSession, onCloudAuthChange } from '../../data/CloudAuth';
 
 const LANG_SYSTEM: string = 'system';
 
@@ -74,6 +78,9 @@ export struct SettingsHomePage {
 
   @Local appVersion: string = '';
   @Local notifyOn: boolean = true;
+  /** 云账号会话（RN Settings.tsx:19 `cloudSession`；「DS Bot」行的值来源）。 */
+  @Local cloudSession: StoredCloudSession | null = null;
+  private offAccount: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
     try {
@@ -87,6 +94,46 @@ export struct SettingsHomePage {
     NoticeCenter.instance.ensurePrefs().then((snapshot: NoticePrefs) => {
       this.notifyOn = snapshot.enabled;
     }).catch((): void => undefined);
+    this.loadAccount();
+    this.offAccount = onCloudAuthChange((): void => {
+      this.loadAccount();
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.offAccount !== undefined) {
+      this.offAccount();
+      this.offAccount = undefined;
+    }
+  }
+
+  /** RN Settings.tsx:35 的 `loadAccount`。 */
+  private loadAccount(): void {
+    loadCloudSession().then((session: StoredCloudSession | null): void => {
+      this.cloudSession = session;
+    }, (): void => undefined);
+  }
+
+  /** 链路错误是否账号类（RN `authError`：link 只在 ACCOUNT_AUTH_* 时置位）。 */
+  private isAccountAuthError(): boolean {
+    const code = this.store.error;
+    return code === 'ACCOUNT_AUTH_REQUIRED' || code === 'ACCOUNT_AUTH_EXPIRED' ||
+      code === 'ACCOUNT_AUTH_INVALID';
+  }
+
+  /** RN Settings.tsx:70-72 的 `accountSummary`。 */
+  private accountSummary(): string {
+    if (this.cloudSession !== null) {
+      const user = this.cloudSession.user;
+      if (user !== null && user.displayName !== null && user.displayName.length > 0) {
+        return user.displayName;
+      }
+      if (user !== null && user.email !== null && user.email.length > 0) {
+        return user.email;
+      }
+      return '已登录';
+    }
+    return this.isAccountAuthError() ? '需要登录' : '登录';
   }
 
   /** 写回本地偏好：`Prefs` 是整份写，未列出的字段沿用 app 现值。 */
@@ -184,6 +231,22 @@ export struct SettingsHomePage {
               })
               MgmtDivider({ app: this.app })
 
+              MgmtRow({
+                app: this.app,
+                label: 'DS Bot',
+                value: this.accountSummary(),
+                valueColor: this.cloudSession === null && this.isAccountAuthError()
+                  ? this.app.colors().danger : '',
+                showChevron: true,
+                onTap: () => {
+                  this.nav.pushPathByName('Account', new Object());
+                }
+              })
+              MgmtDivider({ app: this.app })
+
+              // 外观：RN `Settings.tsx:83-84` 的 `Choice` 只有 system/light/dark 三档（本地明暗偏好）。
+              // 主题名 / accent / 自带主题表（`prefs.themes`）是**电脑端**的团队设置，手机端
+              // 不设选择器、随 `team.prefs` 自动跟随（T048 多主题引擎，D-072 / T049）。
               SettingsSegmented({
                 app: this.app,
                 label: '外观',

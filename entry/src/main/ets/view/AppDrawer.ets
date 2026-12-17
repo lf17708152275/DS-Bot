@@ -55,11 +55,11 @@ export struct AppDrawer {
   handleOpenChange(): void {
     if (this.open) {
       this.rendered = true;
-      animateTo({ duration: 280, curve: Curve.Friction }, () => {
+      this.getUIContext().animateTo({ duration: 280, curve: Curve.Friction }, () => {
         this.offsetX = 0;
       });
     } else {
-      animateTo({
+      this.getUIContext().animateTo({
         duration: 230, curve: Curve.Friction, onFinish: () => {
           this.rendered = false;
         }
@@ -122,7 +122,7 @@ export struct AppDrawer {
             if (event.offsetX >= 60 || event.velocityX > 350) {
               this.requestOpen();
             } else {
-              animateTo({ duration: 180, curve: Curve.Friction }, () => {
+              this.getUIContext().animateTo({ duration: 180, curve: Curve.Friction }, () => {
                 this.offsetX = -this.panelWidth;
               });
             }
@@ -166,7 +166,7 @@ export struct AppDrawer {
               if (event.velocityX < -350 || this.offsetX < -this.panelWidth / 2) {
                 this.requestClose();
               } else {
-                animateTo({ duration: 200, curve: Curve.Friction }, () => {
+                this.getUIContext().animateTo({ duration: 200, curve: Curve.Friction }, () => {
                   this.offsetX = 0;
                 });
               }

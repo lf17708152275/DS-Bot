@@ -163,7 +163,12 @@ export async function pickAvatarImage(): Promise<string> {
   options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
   options.maxSelectNumber = 1;
   const picker = new photoAccessHelper.PhotoViewPicker();
-  const picked = await picker.select(options);
+  let picked: photoAccessHelper.PhotoSelectResult;
+  try {
+    picked = await picker.select(options);
+  } catch (error) {
+    return '';
+  }
   if (picked.photoUris.length === 0) {
     return '';
   }
@@ -180,7 +185,15 @@ export async function pickAvatarImage(): Promise<string> {
   const pixelMap = await source.createPixelMap(decoding);
   const packer = image.createImagePacker();
   const packOption: image.PackingOption = { format: 'image/jpeg', quality: 80 };
-  const buffer = await packer.packToData(pixelMap, packOption);
+  let buffer: ArrayBuffer = new ArrayBuffer(0);
+  try {
+    buffer = await packer.packToData(pixelMap, packOption);
+  } catch (error) {
+    pixelMap.release();
+    packer.release();
+    source.release();
+    return '';
+  }
   const base64 = new util.Base64Helper().encodeToStringSync(new Uint8Array(buffer));
   pixelMap.release();
   packer.release();

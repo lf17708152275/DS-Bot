@@ -1,34 +1,72 @@
 import { LengthMetrics } from '@kit.ArkUI';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
 import { Agent, Bot, Room, TeamState } from '../data/Models';
+import { orderConversations, reorderIdList, OrderEntry, OrderItem } from '../data/SidebarOrder';
 import { Space, Radius } from '../common/Theme';
 import { AvatarView, storedShape, storedColor } from './Avatar';
 import { RoomAvatarView, RoomMember, membersOfRoom } from './RoomAvatar';
 import { lookColor, lookShape } from '../common/Characters';
+import { IconPin } from './Icons';
 
 /**
- * 抽屉里的会话列表 —— 1:1 对齐 RN `screens/TeamList.tsx`。
+ * 抽屉里的会话列表 —— 1:1 对齐 RN `screens/TeamList.tsx`（v0.4.12）。
  *
  * 结构（`TeamList.tsx:91-133`）：
  * 1. **Main Bot 磁贴区**（`:104-116`）：`flexWrap` 居中排列，每块 104 宽，52 头像 + 名字(13/600) + role 标签；
  * 2. **Agent 行**（`:117`）：36 圆底 + 名字；
- * 3. **其余 Bot / 群 行**（`:56-65`）：按 `pinned` 优先、再按 `lastAt` 降序；行高 52，36 头像，
+ * 3. **其余 Bot / 群 行**（`entries` useMemo，`:56-65`）：`orderConversations` 排序 ——
+ *    置顶在前；置顶之间按分区桶（未分组 < 各分区按 `sections` 顺序）→ `pinOrder`
+ *    升序；其余按 `lastAt`（回退 `createdAt`）降序。行高 52，36 头像，
  *    名字(16) + 置顶图标 + 未读圆点(8)，第二行预览(14)。
  *
- * **与旧 `view/TeamList.ets` 的根本区别**：那份是 demo 的「多团队卡片 → 团队详情」两级结构，
- * 还带在线状态点、RTT 与流光链路卡；RN 侧 `TeamList` 是**单团队的扁平列表**，
- * 团队列表不展示在线状态、不分组、不套卡片，整块背景是抽屉的 sidebar 色。
+ * ## US6 拖拽重排（feat/sidebar-drag-reorder #2910 的移动端落地）
+ *
+ * RN 移动端 `TeamList.tsx` 只按 `orderConversations` 展示（拖拽是桌面端
+ * `client/sidebar.js:885-949` 的能力）；本组件把它带到移动抽屉（spec US6），
+ * 语义对齐桌面、实现走平台原生 `List` + `ForEach(...).onMove` 拖拽排序（API 12+）：
+ *
+ * - **手势**：系统长按浮起 + 快照浮牌跟手 + 让位回流 + 边缘自动滚动 + 落位动画，
+ *   全部由框架提供；只有**置顶组**的 ForEach 挂 `onMove`，未置顶组 / Agent / 磁贴
+ *   无 `onMove` → 不可拖、不可作落点（桌面只有 `pinned` 行才有 `draggable` 同款约束）；
+ * - **落手映射**（`onMove(from, to)`，位置有变才触发）：splice 语义展开即桌面
+ *   `onDropRow` —— `target = 拖前置顶组[to]`，`position = to > from ? 'after'
+ *   : 'before'`（桌面 `dropHalf` 半行落点的序号化等价物）；
+ * - **intent-based 移动**：只发 `pin-order` `{ moveId, targetId, position,
+ *   sectionId, baseOrder }`（`MgmtApi.pinOrder`），**不写序号**——host 在
+ *   `withSidebarLock` 里按 live 状态重算 `pinOrder` 并事务性落盘（stage/commit，
+ *   失败回滚），回包 state 经 `callWrite` → `TeamStore.applyState` 落地；
+ *   `reorderIdList` 预校验无效不发（桌面 `if (!next) return` 同款）；
+ * - **本地预览与收敛**：`onMove` 动画契约要求同步数据源 → 置顶组维护
+ *   `@Local pinnedRows`（`@Monitor` 盯 `store.revision`/`query` 重建），落手时
+ *   本地 splice 只作落位预览；host 回包（revision 变化）后重建为权威序自然收敛，
+ *   发送失败也仅 hilog、下一轮回包同样自愈回真实序（桌面「无乐观更新」的
+ *   onMove 最小等价物）；
+ * - **跨分区**：拖到别分区行上自动归入目标行所在分区（`sectionId = targetSec`，
+ *   桌面同款）；**重启保留**：顺序持久化在电脑端（roster 事务保存），手机端无本地顺序。
+ *
+ * 与桌面的形状差异（移动端天然限制，D-070）：抽屉是平铺列表（RN 移动端不渲染
+ * 分区头，分区只影响置顶排序桶），因此**分区拖拽（`section-order`）无 UI 载体**，
+ * API 侧保留声明不接 UI。
  */
-class SidebarEntry {
+class EntryItem implements OrderItem {
+  pinned: boolean = false;
+  pinOrder?: number;
+  sectionId?: string;
+  createdAt?: number;
+  lastAt?: number;
+}
+
+class SidebarEntry implements OrderEntry {
   kind: string = 'bot';
   id: string = '';
   name: string = '';
   preview: string = '';
-  at: number = 0;
-  pinned: boolean = false;
   bot: Bot | undefined = undefined;
   room: Room | undefined = undefined;
+  item: EntryItem = new EntryItem();
 }
 
 @ComponentV2
@@ -38,6 +76,30 @@ export struct SidebarList {
   @Param query: string = '';
   @Param current: string = '';
   @Event onOpen: (kind: string, id: string, name: string) => void = (kind: string, id: string, name: string) => undefined;
+
+  // ------------------------------------------------------------ US6：置顶组（可拖拽切片）
+  /** 置顶组渲染源：`onMove` 契约要求可变（落手 splice 出落位动画），host 回包后重建收敛。 */
+  @Local pinnedRows: SidebarEntry[] = [];
+
+  aboutToAppear(): void {
+    this.pinnedRows = this.pinnedEntries();
+  }
+
+  /** host state 版本号（`applyState` 每次落地自增）—— 置顶组重建的最小触发源。 */
+  @Computed
+  get liveRevision(): number {
+    return this.store.revision;
+  }
+
+  @Monitor('liveRevision')
+  onLiveState(): void {
+    this.pinnedRows = this.pinnedEntries();
+  }
+
+  @Monitor('query')
+  onQueryChange(): void {
+    this.pinnedRows = this.pinnedEntries();
+  }
 
   private needle(): string {
     return this.query.trim().toLowerCase();
@@ -68,6 +130,48 @@ export struct SidebarList {
     }
     return ids;
   }
+
+  // ------------------------------------------------------------ US6：分区 / 排序
+
+  /** `team.sections` 的 id 序（RN `orderConversations` 的 `options.sections`）；无分区 → undefined。 */
+  private sectionIds(): string[] | undefined {
+    const team = this.store.team;
+    if (team === undefined || team.sections === undefined) {
+      return undefined;
+    }
+    const ids: string[] = [];
+    for (let i = 0; i < team.sections.length; i += 1) {
+      ids.push(team.sections[i].id);
+    }
+    return ids;
+  }
+
+  /** 桌面 `ownerSectionOf`：`sectionId` 指向现存分区才认，否则未分组（null）。 */
+  private ownerSection(sectionId: string | undefined): string | null {
+    if (typeof sectionId !== 'string' || sectionId.length === 0) {
+      return null;
+    }
+    const ids = this.sectionIds();
+    if (ids === undefined) {
+      return null;
+    }
+    return ids.includes(sectionId) ? sectionId : null;
+  }
+
+  /** 桌面 `pinnedIdsIn`（移动端口径）：当前可见的、分区归属为 `secId` 的置顶 id 序（live，不含本地预览）。 */
+  private pinnedIdsIn(secId: string | null): string[] {
+    const ids: string[] = [];
+    const list = this.entries();
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i];
+      if (entry.item.pinned && this.ownerSection(entry.item.sectionId) === secId) {
+        ids.push(entry.id);
+      }
+    }
+    return ids;
+  }
+
+  // ------------------------------------------------------------ 列表切片
 
   /** Main Bot 磁贴（`TeamList.tsx:51`）。 */
   private mains(): Bot[] {
@@ -105,7 +209,7 @@ export struct SidebarList {
     return list;
   }
 
-  /** 其余会话行：Bot 与群合并排序（`TeamList.tsx:56-65`）。 */
+  /** 其余会话行：Bot 与群合并，`orderConversations` 排序（`TeamList.tsx:56-65` 的 v0.4.12 形态）。 */
   private entries(): SidebarEntry[] {
     const team = this.store.team;
     if (team === undefined) {
@@ -123,9 +227,12 @@ export struct SidebarList {
       entry.id = bot.id;
       entry.name = bot.name;
       entry.preview = bot.preview !== undefined ? bot.preview : (bot.role !== undefined ? bot.role : '');
-      entry.at = bot.lastAt !== undefined ? bot.lastAt : 0;
-      entry.pinned = bot.pinned === true;
       entry.bot = bot;
+      entry.item.pinned = bot.pinned;
+      entry.item.pinOrder = bot.pinOrder;
+      entry.item.sectionId = bot.sectionId;
+      entry.item.createdAt = bot.createdAt;
+      entry.item.lastAt = bot.lastAt;
       out.push(entry);
     }
     const rooms: Room[] = team.rooms !== undefined ? team.rooms : [];
@@ -140,19 +247,84 @@ export struct SidebarList {
       entry.id = room.id;
       entry.name = title;
       entry.preview = room.preview !== undefined ? room.preview : '';
-      entry.at = room.lastAt !== undefined ? room.lastAt : 0;
-      entry.pinned = room.pinned === true;
       entry.room = room;
+      entry.item.pinned = room.pinned;
+      entry.item.pinOrder = room.pinOrder;
+      entry.item.sectionId = room.sectionId;
+      entry.item.createdAt = room.createdAt;
+      entry.item.lastAt = room.lastAt;
       out.push(entry);
     }
-    out.sort((a: SidebarEntry, b: SidebarEntry): number => {
-      if (a.pinned !== b.pinned) {
-        return a.pinned ? -1 : 1;
+    const ordered = orderConversations(out, this.sectionIds());
+    return ordered as SidebarEntry[];
+  }
+
+  /** 置顶组：`orderConversations` 置顶块（comparator 首键保证置顶恒排前，输出天然分区）。 */
+  private pinnedEntries(): SidebarEntry[] {
+    const list = this.entries();
+    const out: SidebarEntry[] = [];
+    for (let i = 0; i < list.length; i += 1) {
+      if (!list[i].item.pinned) {
+        break;
       }
-      return b.at - a.at;
-    });
+      out.push(list[i]);
+    }
     return out;
   }
+
+  /** 未置顶组：置顶块之后的尾部（无 `onMove` → 不可拖）。 */
+  private unpinnedEntries(): SidebarEntry[] {
+    const list = this.entries();
+    const out: SidebarEntry[] = [];
+    let i = 0;
+    while (i < list.length && list[i].item.pinned) {
+      i += 1;
+    }
+    for (; i < list.length; i += 1) {
+      out.push(list[i]);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ US6：落手 → pin-order intent
+
+  /**
+   * `ForEach.onMove(from, to)`：落手且位置有变才触发（from/to 为拖前数组索引）。
+   * 映射桌面 `onDropRow`：`target = 拖前置顶组[to]`，`position = to > from
+   * ? 'after' : 'before'`（splice 语义展开即桌面 `dropHalf` 落点）。
+   */
+  private onPinnedMove(from: number, to: number): void {
+    const rows = this.pinnedRows;
+    if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) {
+      return;
+    }
+    const dragged = rows[from];
+    const target = rows[to];
+    const position = to > from ? 'after' : 'before';
+    const targetSec = this.ownerSection(target.item.sectionId);
+    // baseOrder / 预校验都取 live 序（host 眼中的当前序），不掺本地预览。
+    const ids = this.pinnedIdsIn(targetSec);
+    if (reorderIdList(ids, dragged.id, target.id, position) === undefined) {
+      return;
+    }
+    // 落位动画契约：同步数据源（本地预览）；host 回包后 @Monitor 重建收敛为权威序。
+    this.pinnedRows.splice(from, 1);
+    this.pinnedRows.splice(to, 0, dragged);
+    this.sendPinOrder(dragged.id, target.id, position, targetSec, ids);
+  }
+
+  /** 发 `pin-order` intent；失败不弹层（下一轮回包按 live 序重建，自愈），仅日志（桌面 `reportError` 的移动端口径）。 */
+  private async sendPinOrder(moveId: string, targetId: string, position: string,
+    sectionId: string | null, baseOrder: string[]): Promise<void> {
+    try {
+      await this.store.mgmt.pinOrder(moveId, targetId, position, sectionId, baseOrder);
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(0x4453, 'DSBot', 'pin-order fail %{public}s', `${err.code}`);
+    }
+  }
+
+  // ------------------------------------------------------------ 展示辅助
 
   private roomTitle(room: Room): string {
     if (room.named === true || (room.name !== 'You' && !room.name.startsWith('You, '))) {
@@ -302,10 +474,8 @@ export struct SidebarList {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .flexShrink(1)
-          if (entry.pinned) {
-            Text('📌')
-              .fontSize(11)
-              .fontColor(this.app.colors().ink2)
+          if (entry.item.pinned) {
+            IconPin({ markSize: 12, color: this.app.colors().sub })
           }
           Blank()
           if (entry.kind === 'bot' && entry.bot !== undefined && this.unreadOf(entry.bot)) {
@@ -343,9 +513,9 @@ export struct SidebarList {
   }
 
   build() {
-    Scroll() {
-      Column() {
-        if (this.mains().length > 0) {
+    List() {
+      if (this.mains().length > 0) {
+        ListItem() {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
             ForEach(this.mains(), (bot: Bot) => {
               this.mainTile(bot)
@@ -354,19 +524,31 @@ export struct SidebarList {
           .width('100%')
           .padding({ left: 12, right: 12, top: 4, bottom: 10 })
         }
-        ForEach(this.agents(), (agent: Agent) => {
-          this.agentRow(agent)
-        }, (agent: Agent) => 'agent:' + agent.id)
-        ForEach(this.entries(), (entry: SidebarEntry) => {
-          this.entryRow(entry)
-        }, (entry: SidebarEntry) => entry.kind + ':' + entry.id)
       }
-      .width('100%')
-      .padding({ left: 8, right: 8 })
+      ForEach(this.agents(), (agent: Agent) => {
+        ListItem() {
+          this.agentRow(agent)
+        }
+      }, (agent: Agent) => 'agent:' + agent.id)
+      // US6：置顶组（唯一挂 onMove 的切片）—— 长按浮起拖拽重排。
+      ForEach(this.pinnedRows, (entry: SidebarEntry) => {
+        ListItem() {
+          this.entryRow(entry)
+        }
+      }, (entry: SidebarEntry) => entry.kind + ':' + entry.id)
+        .onMove((from: number, to: number) => {
+          this.onPinnedMove(from, to);
+        })
+      // 未置顶组：活动序，不参与拖拽。
+      ForEach(this.unpinnedEntries(), (entry: SidebarEntry) => {
+        ListItem() {
+          this.entryRow(entry)
+        }
+      }, (entry: SidebarEntry) => entry.kind + ':' + entry.id)
     }
     .width('100%')
     .layoutWeight(1)
-    .align(Alignment.Top)
+    .padding({ left: 8, right: 8 })
     .scrollBar(BarState.Off)
   }
 }

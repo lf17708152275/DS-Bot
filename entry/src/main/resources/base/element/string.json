@@ -30,27 +30,27 @@
     },
     {
       "name": "status_update_required",
-      "value": "请更新电脑上的 DS Bot 后使用本手机。"
+      "value": "请先更新电脑上的 DS Bot，再用这台手机。"
     },
     {
       "name": "error_rejected",
-      "value": "电脑未接受此手机，请在电脑上显示新的二维码并重新扫描。"
+      "value": "电脑没有接受这台手机。在电脑上出示新的二维码，再扫一次。"
     },
     {
       "name": "error_host_offline",
-      "value": "电脑未连接到服务器，请确认 DS Bot 已打开且手机访问已开启。"
+      "value": "电脑没有连上服务器。确认 DS Bot 已打开且手机访问已开启。"
     },
     {
       "name": "error_server_unreachable",
-      "value": "无法连接服务器，请检查网络。"
+      "value": "连不上服务器。请检查网络；如果电脑的服务器地址改了，在「电脑」里重新配对。"
     },
     {
       "name": "error_offline",
-      "value": "尚未连接到电脑。"
+      "value": "还没有连上电脑。"
     },
     {
       "name": "error_generic",
-      "value": "出错了"
+      "value": "出了点问题"
     },
     {
       "name": "pair_start",
@@ -94,7 +94,7 @@
     },
     {
       "name": "error_invalid_format",
-      "value": "这不是 DS Bot 配对码，请检查后重试。"
+      "value": "这不是 DS Bot 配对码。"
     },
     {
       "name": "pair_ttl_desc",

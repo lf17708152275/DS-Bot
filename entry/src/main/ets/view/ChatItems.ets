@@ -3,11 +3,20 @@ import { common, Want } from '@kit.AbilityKit';
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Palette, FontSize, Space } from '../common/Theme';
-import { ChatFileRef, ChatItem } from '../data/Models';
+import { ChatFileRef, ChatItem, Photo } from '../data/Models';
+import { PendingViewRef } from '../data/InlineViews';
 import { FileDownloadParams } from '../data/api/FileApi';
 import { stripLongNote, wholeFileOf } from '../data/LongFile';
 import { TeamStore } from '../data/TeamStore';
+import {
+  CachedImage, fetchChatImageEntry, photoFromCachedImage
+} from '../services/ImageCache';
+import {
+  canSaveToGallery, photoUnavailable, saveFailure, saveImageToGallery, shareImage
+} from '../services/ImageSave';
 import { MarkdownView } from './Markdown';
+import { ShownViewCard } from './ShownView';
+import { DeepViewCard } from './DeepViewCard';
 import {
   FileFetcher, FetchedFile, FileFetchError, FetchProgress, KIND_TEXT
 } from '../services/FileFetcher';
@@ -28,7 +37,8 @@ export function bubbleInnerWidth(): number {
   if (bubbleInnerCache <= 0) {
     let width = 360;
     try {
-      width = px2vp(display.getDefaultDisplaySync().width);
+      const d: display.Display = display.getDefaultDisplaySync();
+      width = d.width / d.densityPixels;
     } catch (error) {
       width = 360;
     }
@@ -41,6 +51,32 @@ export function bubbleInnerWidth(): number {
 // ---------------------------------------------------------------- 长文（整份文件）
 // 判定与转换在 `data/LongFile.ets`（纯函数，单测可直接导入）。
 
+/** 阅读器认的文本类格式（RN `file-preview.ts` 的 `previewFormat`）。 */
+const PREVIEW_FORMATS: Record<string, string> = {
+  'md': 'markdown',
+  'markdown': 'markdown',
+  'txt': 'text',
+  'html': 'html',
+  'htm': 'html',
+  'docx': 'docx'
+};
+
+/** 阅读器上限（RN `file-preview.ts`）：正文 2 MB、docx 4 MB，超过只提示不进阅读器。 */
+const MAX_TEXT_BYTES: number = 2 * 1024 * 1024;
+const MAX_DOCX_BYTES: number = 4 * 1024 * 1024;
+
+/**
+ * 文件名 → 阅读器格式（RN `previewFormat`）：md/markdown→markdown、txt、html/htm、docx；
+ * 其余（pdf/zip/无扩展名…）返回 `''`，调用方直接走「保存」（下载 + 分享）。
+ */
+function previewFormatOf(name: string): string {
+  const dot: number = name.lastIndexOf('.');
+  if (dot < 0 || dot === name.length - 1) {
+    return '';
+  }
+  return PREVIEW_FORMATS[name.substring(dot + 1).toLowerCase()] ?? '';
+}
+
 @ComponentV2
 export struct ChatBubble {
   @Param item: ChatItem = new ChatItem();
@@ -52,9 +88,23 @@ export struct ChatBubble {
   @Param peerName: string = '';
   /** 页面级会话 id：消息自身没带时用它定位附件（`image` / `file-text` 都要）。 */
   @Param sessionId: string = '';
-  @Event onRetry: (item: ChatItem) => void = (item: ChatItem) => undefined;
+  /**
+   * T023（RN `items.tsx:164-188` 的 view 分支）：这条 view 行在 team 状态里
+   * 配对的 pending 视图卡 —— 有则在调用点内联渲染整卡（DeepViewCard active +
+   * ShownViewCard bare）；`pending` 且无配对卡时不渲染；其余（settled）保持
+   * 富文本气泡（04 台账 D-056）。
+   */
+  @Param pendingView: PendingViewRef | undefined = undefined;
+  /**
+   * 点失败行（RN `items.tsx:281-282`）：`discard = false` 重投；`true` 是旁边的
+   * 「删除」钮 —— 中止上传、清 host 侧暂存、把行从 outbox 移除。
+   */
+  @Event onRetry: (item: ChatItem, discard: boolean) => void =
+    (item: ChatItem, discard: boolean) => undefined;
   /** 点「读取全文」：带上整份文件交给会话页去调 `file-text`。 */
   @Event onReadLong: (file: ChatFileRef) => void = (file: ChatFileRef) => undefined;
+  /** 内联视图卡提交/关闭成功（RN `onViewSettled`）：会话页补读 team + 页。 */
+  @Event onViewSettled: () => void = () => undefined;
 
   /** 这条消息该用哪个 sessionId：自带的优先，否则用页面传下来的。 */
   private sessionIdOf(): string {
@@ -80,6 +130,11 @@ export struct ChatBubble {
   private isRich(): boolean {
     return this.item.kind === 'bot' || this.item.kind === 'post' || this.item.kind === 'answer' ||
       this.item.kind === 'steps' || this.item.kind === 'view' || this.item.kind === '';
+  }
+
+  /** T023：view 行（内联视图分支，RN `items.tsx:164`）。 */
+  private isViewRow(): boolean {
+    return this.item.kind === 'view';
   }
 
   /** 有没有附件（图片 / 文件 / 长文体）。三者都没有就不渲染附件区。 */
@@ -167,6 +222,29 @@ export struct ChatBubble {
         .width('100%')
         .alignItems(VerticalAlign.Top)
         .justifyContent(FlexAlign.End)
+      } else if (this.isViewRow() && this.pendingView !== undefined) {
+        // T023：pending 的工具调用行配上 team 状态里的视图卡 —— 在调用点内联
+        // 渲染整卡（RN `items.tsx:165-177` 的 ViewCard）。
+        DeepViewCard({
+          variant: 'active',
+          palette: this.palette,
+          title: this.pendingView.view.title,
+        }) {
+          ShownViewCard({
+            sessionId: this.pendingView.sessionId,
+            viewId: this.pendingView.view.id,
+            title: this.pendingView.view.title,
+            root: this.pendingView.view.view,
+            palette: this.palette,
+            bare: true,
+            onSettled: () => {
+              this.onViewSettled();
+            },
+          })
+        }
+      } else if (this.isViewRow() && this.item.pending === true) {
+        // RN `items.tsx:179`：pending 的 view 行还没配上卡（team 状态先到、
+        // transcript 工具调用行未载入）——不渲染，等 refresh 带回后内联。
       } else if (this.isRich()) {
         Row({ space: Space.sm }) {
           Column() {
@@ -264,15 +342,26 @@ export struct ChatBubble {
         .justifyContent(FlexAlign.Start)
       }
       if (this.item.failed === true) {
-        Text($r('app.string.chat_send_failed'))
-          .fontSize(FontSize.caption)
-          .fontColor(this.palette.danger)
-          .padding({ left: Space.sm, right: Space.sm, top: Space.sm, bottom: Space.sm })
-          .constraintSize({ minHeight: 48 })
-          .accessibilityText($r('app.string.chat_send_failed'))
-          .onClick(() => {
-            this.onRetry(this.item);
-          })
+        // RN `items.tsx:277-285`：失败行是「未发出点按重试」+「删除」两段小字
+        //（重试 danger 色、删除次级色），同行 gap 12。
+        Row({ space: 12 }) {
+          Text($r('app.string.chat_send_failed'))
+            .fontSize(FontSize.caption)
+            .fontColor(this.palette.danger)
+            .accessibilityText($r('app.string.chat_send_failed'))
+            .onClick(() => {
+              this.onRetry(this.item, false);
+            })
+          Text('删除')
+            .fontSize(FontSize.caption)
+            .fontColor(this.palette.ink2)
+            .accessibilityText('删除')
+            .onClick(() => {
+              this.onRetry(this.item, true);
+            })
+        }
+        .padding({ left: Space.sm, right: Space.sm, top: Space.sm, bottom: Space.sm })
+        .constraintSize({ minHeight: 48 })
       }
     }
     .width('100%')
@@ -297,13 +386,11 @@ class PhotoCell {
   @Trace sessionId: string = '';
   @Trace mime: string = 'image/png';
   @Trace name: string = 'image';
+  /** 缩略图 data URI（`previewImageCache` 的条目，或乐观行的本地图）。 */
   @Trace thumb: string = '';
-  @Trace full: string = '';
   @Trace loading: boolean = false;
-  @Trace expanded: boolean = false;
-  @Trace error: string = '';
-  @Trace saved: FetchedFile | undefined = undefined;
-  @Trace actionError: string = '';
+  /** 拉取失败：格子回退到固定文案「在电脑上查看」（RN `items.tsx` 的 failed 格子）。 */
+  @Trace failed: boolean = false;
 }
 
 /** 一个文件行的运行状态（同样需要可观察：下载进度靠它刷新）。 */
@@ -345,6 +432,8 @@ export struct ChatAttachmentStrip {
 
   @Local photos: PhotoCell[] = [];
   @Local files: FileCell[] = [];
+  /** 全屏查看器打开的格子下标；-1 = 关着（`bindContentCover` 的开关）。 */
+  @Local viewerIndex: number = -1;
   private builtFor: string = '';
 
   aboutToAppear(): void {
@@ -354,10 +443,6 @@ export struct ChatAttachmentStrip {
   @Monitor('item')
   onItemChanged(): void {
     this.rebuild();
-  }
-
-  private inkColor(): ResourceColor {
-    return this.own ? this.palette.card : this.palette.ink;
   }
 
   private subColor(): ResourceColor {
@@ -394,6 +479,8 @@ export struct ChatAttachmentStrip {
       return;
     }
     this.builtFor = key;
+    // 换了一份附件列表：全屏查看器一并关掉，避免指向已不存在的格子。
+    this.viewerIndex = -1;
     const nextPhotos: PhotoCell[] = [];
     const photos = this.item.photos;
     if (photos !== undefined) {
@@ -408,7 +495,6 @@ export struct ChatAttachmentStrip {
         // 乐观行：本机已有图就直接用，不必（也没法）走 `image` 端点。
         if (ref.local !== undefined && ref.local.length > 0) {
           cell.thumb = ref.local;
-          cell.full = ref.local;
         }
         nextPhotos.push(cell);
       }
@@ -422,9 +508,9 @@ export struct ChatAttachmentStrip {
     }
     this.photos = nextPhotos;
     this.files = nextFiles;
-    // 首屏自动取缩略图（小图，最多 6 张，避免一次拉爆）。
-    const auto = Math.min(nextPhotos.length, 6);
-    for (let i = 0; i < auto; i += 1) {
+    // 缩略图全量预取：单条消息的图片数有限，并发/在途去重/字节预算全由
+    // ImageCache 的 runBounded(3) 与 LRU 把关（RN 每个格子各发各的 query 同理）。
+    for (let i = 0; i < nextPhotos.length; i += 1) {
       this.loadThumb(i);
     }
   }
@@ -458,97 +544,65 @@ export struct ChatAttachmentStrip {
     return parts.join(' · ');
   }
 
-  private dataUri(mime: string, base64: string): string {
-    return 'data:' + (mime.length > 0 ? mime : 'image/png') + ';base64,' + base64;
-  }
-
-  private fileFetcher(): FileFetcher {
-    const context = getContext(this) as common.Context;
-    return FileFetcher.of(TeamStore.instance.files, context.filesDir);
-  }
-
   // ---------------------------------------------------------- 图片
 
+  /**
+   * 取一张缩略图（RN `items.tsx` 格子的 `usePhotoQuery`）：`previewImageCache` 命中
+   * 直接回显（`fetchChatImageEntry` 内部先查 LRU + 在途去重），否则走 `image`
+   * 端点的 preview 档。失败不重试，格子回退「在电脑上查看」。
+   */
   private async loadThumb(index: number): Promise<void> {
     const cell = this.photos[index];
-    if (cell === undefined || cell.loading || cell.thumb.length > 0 || cell.error.length > 0) {
+    if (cell === undefined || cell.loading || cell.thumb.length > 0 || cell.failed) {
       return;
     }
     if (cell.sessionId.length === 0 || cell.attachmentId.length === 0) {
-      this.patchPhoto(index, '这条消息没有会话信息，无法读取图片。');
+      // 无会话信息 / 无附件 id：没有可拉的东西（乐观行在 rebuild 已塞了本地图）。
+      this.mutatePhoto(index, (target: PhotoCell) => {
+        target.failed = true;
+      });
       return;
     }
     this.mutatePhoto(index, (target: PhotoCell) => {
       target.loading = true;
     });
     try {
-      const blob = await TeamStore.instance.files.image(cell.sessionId, cell.attachmentId, true);
-      const mime = blob.mime.length > 0 ? blob.mime : cell.mime;
-      hilog.debug(0x4453, 'ChatItems', 'thumb id=%{public}s mime=%{public}s bytes=%{public}d',
-        cell.attachmentId, mime, blob.bytes.length);
+      const entry: CachedImage = await fetchChatImageEntry(TeamStore.instance.caller(),
+        TeamStore.instance.binaryCaller(), cell.sessionId, cell.attachmentId, true);
+      // 到货前列表可能重建过（消息刷新）：格子换人就不要把图贴错地方。
+      const fresh = this.photos[index];
+      if (fresh === undefined || fresh.attachmentId !== cell.attachmentId) {
+        return;
+      }
+      const uri: string | undefined = entry.uri;
       this.mutatePhoto(index, (target: PhotoCell) => {
         target.loading = false;
-        target.mime = mime;
-        target.thumb = this.dataUri(mime, blob.bytes);
-      });
-    } catch (failure) {
-      this.mutatePhoto(index, (target: PhotoCell) => {
-        target.loading = false;
-        target.error = '图片加载失败：' +
-          (failure instanceof FileFetchError ? failure.message
-            : (failure instanceof Error ? failure.message : '未知原因'));
-      });
-    }
-  }
-
-  private async openFull(index: number): Promise<void> {
-    const cell = this.photos[index];
-    if (cell === undefined) {
-      return;
-    }
-    if (cell.expanded) {
-      this.mutatePhoto(index, (target: PhotoCell) => {
-        target.expanded = false;
-      });
-      return;
-    }
-    if (cell.sessionId.length === 0 || cell.attachmentId.length === 0) {
-      this.patchPhoto(index, '这条消息没有会话信息，无法读取原图。');
-      return;
-    }
-    if (cell.full.length > 0) {
-      this.mutatePhoto(index, (target: PhotoCell) => {
-        target.expanded = true;
-      });
-      return;
-    }
-    this.mutatePhoto(index, (target: PhotoCell) => {
-      target.loading = true;
-      target.actionError = '';
-    });
-    try {
-      const blob = await TeamStore.instance.files.image(cell.sessionId, cell.attachmentId, false);
-      const mime = blob.mime.length > 0 ? blob.mime : cell.mime;
-      const fetcher = this.fileFetcher();
-      const saved = fetcher.saveBlob(blob.bytes, cell.name, mime, cell.attachmentId);
-      this.mutatePhoto(index, (target: PhotoCell) => {
-        target.loading = false;
-        target.mime = mime;
-        target.full = this.dataUri(mime, blob.bytes);
-        target.expanded = true;
-        target.saved = saved;
-        if (target.thumb.length === 0) {
-          target.thumb = target.full;
+        if (uri !== undefined && uri.length > 0) {
+          target.thumb = uri;
+          const mime: string | undefined = entry.mime;
+          if (mime !== undefined && mime.length > 0) {
+            target.mime = mime;
+          }
+        } else {
+          target.failed = true;
         }
       });
     } catch (failure) {
+      hilog.warn(0x4453, 'ChatItems', 'thumb failed id=%{public}s', cell.attachmentId);
       this.mutatePhoto(index, (target: PhotoCell) => {
         target.loading = false;
-        target.error = '原图读取失败：' +
-          (failure instanceof FileFetchError ? failure.message
-            : (failure instanceof Error ? failure.message : '未知原因'));
+        target.failed = true;
       });
     }
+  }
+
+  /** 打开全屏查看器：失败的格子、还没取回缩略图的格子不响应（原图还没就绪）。 */
+  private openViewer(index: number): void {
+    const cell = this.photos[index];
+    if (cell === undefined || cell.failed || cell.thumb.length === 0 || cell.attachmentId.length === 0) {
+      return;
+    }
+    this.viewerIndex = index;
   }
 
   private mutatePhoto(index: number, change: (target: PhotoCell) => void): void {
@@ -561,26 +615,65 @@ export struct ChatAttachmentStrip {
     this.photos = next;
   }
 
-  private patchPhoto(index: number, error: string): void {
-    this.mutatePhoto(index, (target: PhotoCell) => {
-      target.error = error;
-    });
+  /** `bindContentCover` 的全屏查看器内容（`viewerIndex < 0` 时什么都不构建）。 */
+  @Builder
+  viewerBuilder() {
+    if (this.viewerIndex >= 0) {
+      ChatPhotoViewer({
+        cells: this.photos,
+        palette: this.palette,
+        startIndex: this.viewerIndex,
+        onClose: () => {
+          this.viewerIndex = -1;
+        }
+      })
+    }
+  }
+
+  private hostContextOrUndefined(): common.UIAbilityContext | undefined {
+    const host = this.getUIContext().getHostContext();
+    if (host === undefined) {
+      return undefined;
+    }
+    return host as common.UIAbilityContext;
+  }
+
+  private fileFetcher(): FileFetcher {
+    const context = this.getUIContext().getHostContext();
+    const filesDir: string = context === undefined ? '' : context.filesDir;
+    return FileFetcher.of(TeamStore.instance.files, filesDir);
   }
 
   // ---------------------------------------------------------- 文件
 
   /**
-   * 点文件行（RN `items.tsx:107-113` 的 `onOpenFile` → `Chat.tsx:361-381` 的 `openFile`）：
-   *   有 `attachmentId` → 走 `file-text`「读取全文」（预览/文本都由电脑端给）；
-   *   只有 `seq` 的老附件 → 直接下下来。
-   * 右侧「保存」按钮才是真正的下载 + 分享面板。
+   * 点文件行（RN `Chat.tsx:500-518` 的 `openFile`，按 `attachmentOpenMode` 分派）：
+   *   - 阅读器不认的格式（pdf/zip/…）→ 下载 + 弹分享面板（RN 的 `saveFile`）；
+   *   - 认识但超上限（正文 2 MB / docx 4 MB）→ 提示「文件太大，无法预览」，不进阅读器；
+   *   - 可预览且有定位（`attachmentId` 或老附件的 `seq`）→ 交给会话页走 `file-text`；
+   *   - 没有定位信息 → 也走下载兜底。
    */
   private openCell(index: number): void {
     const cell = this.files[index];
     if (cell === undefined || cell.busy) {
       return;
     }
-    if (cell.ref.attachmentId !== undefined && cell.ref.attachmentId.length > 0) {
+    const format = previewFormatOf(cell.name);
+    if (format.length === 0) {
+      this.downloadFile(index, true);
+      return;
+    }
+    const limit = format === 'docx' ? MAX_DOCX_BYTES : MAX_TEXT_BYTES;
+    const bytes = cell.ref.bytes;
+    if (bytes !== undefined && bytes > limit) {
+      this.mutateFile(index, (target: FileCell) => {
+        target.error = '文件太大，无法预览';
+      });
+      return;
+    }
+    const hasLocator = (cell.ref.attachmentId !== undefined && cell.ref.attachmentId.length > 0) ||
+      cell.ref.seq !== undefined;
+    if (hasLocator) {
       this.onReadLong(cell.ref);
       return;
     }
@@ -706,22 +799,10 @@ export struct ChatAttachmentStrip {
       return;
     }
     try {
-      const context = getContext(this) as common.UIAbilityContext;
-      await this.fileFetcher().share(context, file);
-    } catch (failure) {
-      this.setActionError(cell.key, '分享面板打不开：' +
-        (failure instanceof Error ? (failure as Error).message : '未知原因'));
-    }
-  }
-
-  private async sharePhoto(cell: PhotoCell): Promise<void> {
-    const file = cell.saved;
-    if (file === undefined) {
-      this.setActionError(cell.key, '原图还没取回来，先点一下图片。');
-      return;
-    }
-    try {
-      const context = getContext(this) as common.UIAbilityContext;
+      const context = this.hostContextOrUndefined();
+      if (context === undefined) {
+        return;
+      }
       await this.fileFetcher().share(context, file);
     } catch (failure) {
       this.setActionError(cell.key, '分享面板打不开：' +
@@ -730,17 +811,20 @@ export struct ChatAttachmentStrip {
   }
 
   /** 用户主动点的「用其他应用打开」：失败必须看得见（模拟器上多半没有接收方）。 */
-  private async openExternally(path: string, mime: string): Promise<void> {
+  private async openExternally(key: string, path: string, mime: string): Promise<void> {
     const want: Want = {
       action: 'ohos.want.action.viewData',
       uri: fileUri.getUriFromPath(path),
       type: mime.length > 0 ? mime : '*/*'
     };
     try {
-      const context = getContext(this) as common.UIAbilityContext;
+      const context = this.hostContextOrUndefined();
+      if (context === undefined) {
+        return;
+      }
       await context.startAbility(want);
     } catch (failure) {
-      this.setActionError(path, '没有可打开此类文件的应用。');
+      this.setActionError(key, '没有可打开此类文件的应用。');
     }
   }
 
@@ -752,13 +836,6 @@ export struct ChatAttachmentStrip {
       }
     }
     this.files = nextFiles;
-    const nextPhotos = this.photos.slice();
-    for (let i = 0; i < nextPhotos.length; i += 1) {
-      if (nextPhotos[i].key === key) {
-        nextPhotos[i].actionError = message;
-      }
-    }
-    this.photos = nextPhotos;
   }
 
   private openFileExternally(cell: FileCell): void {
@@ -766,7 +843,7 @@ export struct ChatAttachmentStrip {
     if (file === undefined) {
       return;
     }
-    this.openExternally(file.path, file.mime);
+    this.openExternally(cell.key, file.path, file.mime);
   }
 
   // ---------------------------------------------------------- UI
@@ -789,87 +866,45 @@ export struct ChatAttachmentStrip {
       if (this.photos.length > 0) {
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(this.photos, (cell: PhotoCell, index: number) => {
-            Column({ space: 2 }) {
-              if (cell.error.length > 0) {
-                Text(cell.error)
-                  .fontSize(FontSize.caption)
-                  .fontColor(this.palette.danger)
-                  .width(160)
-                  .maxLines(3)
-              } else if (cell.expanded && cell.full.length > 0) {
-                // 固定到气泡内宽：`width('100%')` 在「宽度由内容定」的气泡里会取父级可用宽，
-                // 大图会顶出气泡（和附件行同一个坑）。
-                Image(cell.full)
-                  .width(bubbleInnerWidth())
-                  .constraintSize({ maxHeight: 300 })
-                  .objectFit(ImageFit.Contain)
+            Stack() {
+              if (cell.thumb.length > 0) {
+                Image(cell.thumb)
+                  .width(76)
+                  .height(76)
+                  .objectFit(ImageFit.Cover)
                   .borderRadius(10)
-                  .onClick(() => {
-                    this.openFull(index);
-                  })
-                Row({ space: Space.sm }) {
-                  Text('分享')
-                    .fontSize(FontSize.caption)
-                    .fontColor(this.inkColor())
-                    .padding({ top: 2, bottom: 2, left: 4, right: 4 })
-                    .onClick(() => {
-                      this.sharePhoto(cell);
-                    })
-                  Text('用其他应用打开')
-                    .fontSize(FontSize.caption)
-                    .fontColor(this.inkColor())
-                    .padding({ top: 2, bottom: 2, left: 4, right: 4 })
-                    .onClick(() => {
-                      const saved = cell.saved;
-                      if (saved === undefined) {
-                        this.setActionError(cell.key, '原图还没取回来，先点一下图片。');
-                        return;
-                      }
-                      this.openExternally(saved.path, saved.mime);
-                    })
-                  Text('收起')
-                    .fontSize(FontSize.caption)
-                    .fontColor(this.subColor())
-                    .padding({ top: 2, bottom: 2, left: 4, right: 4 })
-                    .onClick(() => {
-                      this.openFull(index);
-                    })
-                }
-                .constraintSize({ maxWidth: bubbleInnerWidth() })
-              } else {
-                Stack() {
-                  if (cell.thumb.length > 0) {
-                    Image(cell.thumb)
-                      .width(76)
-                      .height(76)
-                      .objectFit(ImageFit.Cover)
-                      .borderRadius(10)
-                  } else {
-                    Column() {
-                      Text(cell.loading ? '…' : '图')
-                        .fontSize(FontSize.caption)
-                        .fontColor(this.subColor())
-                    }
-                    .width(76)
-                    .height(76)
-                    .borderRadius(10)
-                    .justifyContent(FlexAlign.Center)
-                  }
+              } else if (cell.loading) {
+                Column() {
+                  LoadingProgress()
+                    .width(20)
+                    .height(20)
+                    .color(this.subColor())
                 }
                 .width(76)
                 .height(76)
-                .onClick(() => {
-                  this.openFull(index);
-                })
-              }
-              if (cell.actionError.length > 0) {
-                Text(cell.actionError)
-                  .fontSize(FontSize.caption)
-                  .fontColor(this.palette.danger)
-                  .width(160)
-                  .maxLines(2)
+                .borderRadius(10)
+                .justifyContent(FlexAlign.Center)
+              } else {
+                // 拉取失败的格子回退固定文案（RN zh：'在电脑上查看'）。
+                Column() {
+                  Text('在电脑上查看')
+                    .fontSize(FontSize.caption)
+                    .fontColor(this.subColor())
+                    .textAlign(TextAlign.Center)
+                }
+                .width(76)
+                .height(76)
+                .borderRadius(10)
+                .backgroundColor(this.palette.hover)
+                .justifyContent(FlexAlign.Center)
+                .padding({ left: 4, right: 4 })
               }
             }
+            .width(76)
+            .height(76)
+            .onClick(() => {
+              this.openViewer(index);
+            })
             .margin({ right: Space.sm, bottom: Space.xs })
           }, (cell: PhotoCell) => cell.key)
         }
@@ -982,5 +1017,282 @@ export struct ChatAttachmentStrip {
     // 反过来把气泡顶宽（用户气泡的附件白卡因此溢出到气泡左侧）。
     .alignItems(HorizontalAlign.Start)
     .margin({ top: Space.xs })
+    // 全屏图片查看器（保存/分享/逐张原图）：盖在整个窗口上，ALPHA 过渡对齐 RN 的 fade Modal。
+    .bindContentCover(this.viewerIndex >= 0, this.viewerBuilder(), {
+      modalTransition: ModalTransition.ALPHA,
+      onDisappear: () => {
+        this.viewerIndex = -1;
+      }
+    })
+  }
+}
+
+// ---------------------------------------------------------------- 全屏图片查看器
+
+/**
+ * 全屏图片查看器（RN `mobile/src/screens/chat/photo-actions.tsx` 的 ChatPhotoViewer）：
+ * - 左右滑动逐张看，原图按需取（`originalImageCache` 命中即回显，否则 `image` 端点原图档），
+ *   未到货前先显示缩略图、加载中转圈；
+ * - 底部动作条：分享（系统分享面板）/ 保存到相册（安全控件授权 + MediaAssetChangeRequest）；
+ * - 说明行的排法与 RN 一致：问题文案（`photoUnavailable`）> 进行中 > 结果；
+ *   图片本身没法保存/分享时只显示问题文案，不出按钮；
+ * - 滑到下一张时丢弃上一张的原图与状态（RN 的 onChange 重置）。
+ */
+@ComponentV2
+struct ChatPhotoViewer {
+  @Param cells: PhotoCell[] = [];
+  @Param palette: Palette = new Palette();
+  @Param startIndex: number = 0;
+  @Event onClose: () => void = (): void => undefined;
+
+  @Local current: number = 0;
+  /** 当前张的原图条目；`wholeId` 与当前格子的 attachmentId 对得上才算数。 */
+  @Local whole: CachedImage | undefined = undefined;
+  @Local wholeId: string = '';
+  @Local loadingOriginal: boolean = false;
+  /** '' / 'share' / 'save'：动作进行中（RN 的 busy）。 */
+  @Local busy: string = '';
+  @Local status: string = '';
+
+  aboutToAppear(): void {
+    this.current = Math.max(0, Math.min(this.startIndex, this.cells.length - 1));
+    this.loadOriginal();
+  }
+
+  private cellAt(index: number): PhotoCell | undefined {
+    return this.cells[index];
+  }
+
+  /** 当前张是否已拿到原图。 */
+  private hasOriginal(cell: PhotoCell): boolean {
+    return this.whole !== undefined && this.wholeId === cell.attachmentId;
+  }
+
+  /** 当前张的原图（还没到货或已滑走 → undefined）。 */
+  private photoOf(): Photo | undefined {
+    const cell = this.cellAt(this.current);
+    if (cell === undefined || !this.hasOriginal(cell)) {
+      return undefined;
+    }
+    return photoFromCachedImage(this.whole, cell.name);
+  }
+
+  /** RN 的 `problem`：图片本身保存/分享不了时的说明（'' = 没问题，出按钮）。 */
+  private problemOf(): string {
+    const photo = this.photoOf();
+    return photo === undefined ? '' : photoUnavailable(photo);
+  }
+
+  /** 当前页显示的图：原图到货用原图，否则降级缩略图（RN 查看器的降级链）。 */
+  private shownUri(cell: PhotoCell): string {
+    if (this.hasOriginal(cell) && this.whole !== undefined) {
+      const uri: string | undefined = this.whole.uri;
+      if (uri !== undefined && uri.length > 0) {
+        return uri;
+      }
+    }
+    return cell.thumb;
+  }
+
+  private async loadOriginal(): Promise<void> {
+    const cell = this.cellAt(this.current);
+    if (cell === undefined || this.loadingOriginal) {
+      return;
+    }
+    if (cell.sessionId.length === 0 || cell.attachmentId.length === 0) {
+      return;
+    }
+    const id = cell.attachmentId;
+    this.loadingOriginal = true;
+    try {
+      const entry = await fetchChatImageEntry(TeamStore.instance.caller(),
+        TeamStore.instance.binaryCaller(), cell.sessionId, id, false);
+      // 到货时用户可能已经滑走：只有仍停在同一张才上原图。
+      const now = this.cellAt(this.current);
+      if (now !== undefined && now.attachmentId === id) {
+        this.whole = entry;
+        this.wholeId = id;
+      }
+    } catch (failure) {
+      hilog.warn(0x4453, 'ChatItems', 'original failed id=%{public}s', id);
+      const now = this.cellAt(this.current);
+      if (now !== undefined && now.attachmentId === id) {
+        this.status = '在电脑上查看';
+      }
+    } finally {
+      this.loadingOriginal = false;
+    }
+  }
+
+  private onSwipe(to: number): void {
+    if (to === this.current) {
+      return;
+    }
+    this.current = to;
+    this.whole = undefined;
+    this.wholeId = '';
+    this.busy = '';
+    this.status = '';
+    this.loadOriginal();
+  }
+
+  /** 底部说明行：问题文案 > 保存进行中 > 结果（分享进行中由分享按钮自己的文案表达）。 */
+  private bottomNote(): string {
+    const problem = this.problemOf();
+    if (problem.length > 0) {
+      return problem;
+    }
+    if (this.busy === 'save') {
+      return '正在保存…';
+    }
+    return this.status;
+  }
+
+  private async sharePhoto(): Promise<void> {
+    const photo = this.photoOf();
+    if (photo === undefined || this.busy.length > 0) {
+      return;
+    }
+    this.busy = 'share';
+    this.status = '';
+    try {
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.status = '分享这张图片失败';
+        return;
+      }
+      await shareImage(host as common.UIAbilityContext, photo);
+    } catch (failure) {
+      this.status = '分享这张图片失败';
+    } finally {
+      if (this.busy === 'share') {
+        this.busy = '';
+      }
+    }
+  }
+
+  private async savePhoto(): Promise<void> {
+    const photo = this.photoOf();
+    if (photo === undefined || this.busy.length > 0) {
+      return;
+    }
+    this.busy = 'save';
+    this.status = '';
+    try {
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.status = '保存这张图片失败';
+        return;
+      }
+      await saveImageToGallery(host as common.UIAbilityContext, photo);
+      this.status = '已保存到相册';
+    } catch (failure) {
+      this.status = saveFailure(failure as Object);
+    } finally {
+      if (this.busy === 'save') {
+        this.busy = '';
+      }
+    }
+  }
+
+  build() {
+    Stack() {
+      Swiper() {
+        ForEach(this.cells, (cell: PhotoCell, index: number) => {
+          Stack({ alignContent: Alignment.Center }) {
+            Image(this.shownUri(cell))
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Contain)
+              .onClick(() => {
+                this.onClose();
+              })
+            if (index === this.current && this.loadingOriginal && !this.hasOriginal(cell)) {
+              LoadingProgress()
+                .width(28)
+                .height(28)
+                .color(Color.White)
+            }
+          }
+          .width('100%')
+          .height('100%')
+        }, (cell: PhotoCell) => cell.key)
+      }
+      .width('100%')
+      .height('100%')
+      .index(this.current)
+      .loop(false)
+      .indicator(false)
+      .onChange((index: number) => {
+        this.onSwipe(index);
+      })
+
+      // 全屏透明的顶栏（页码/完成）与底部动作条，点击穿透给图片。
+      Column() {
+        Row() {
+          if (this.cells.length > 1) {
+            Text(`${this.current + 1} / ${this.cells.length}`)
+              .fontSize(FontSize.body)
+              .fontColor(Color.White)
+              .margin({ left: Space.md })
+          }
+          Blank()
+          Text('完成')
+            .fontSize(FontSize.body)
+            .fontColor(Color.White)
+            .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
+            .onClick(() => {
+              this.onClose();
+            })
+        }
+        .width('100%')
+        .padding({ top: Space.sm })
+
+        Blank()
+
+        Column({ space: Space.xs }) {
+          Text(this.bottomNote())
+            .fontSize(FontSize.caption)
+            .fontColor(Color.White)
+            .maxLines(2)
+            .textAlign(TextAlign.Center)
+
+          if (this.problemOf().length === 0) {
+            Row({ space: Space.sm }) {
+              Text(this.busy === 'share' ? '正在分享…' : '分享')
+                .fontSize(FontSize.body)
+                .fontColor(Color.White)
+                .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
+                .borderRadius(22)
+                .backgroundColor('rgba(255,255,255,0.14)')
+                .opacity(this.photoOf() === undefined ? 0.5 : 1)
+                .onClick(() => {
+                  this.sharePhoto();
+                })
+              // 保存按钮是安全控件（SaveButton）：系统校验点击来源，授权窗口只在
+              // 点击后 10 秒内有效，所以保存动作必须从它的 SUCCESS 回调里发起。
+              // 文案由系统提供（SaveDescription），换不了 —— 「正在保存…」放在说明行。
+              if (canSaveToGallery()) {
+                SaveButton({ text: SaveDescription.SAVE_TO_GALLERY, buttonType: ButtonType.Capsule })
+                  .onClick((event: ClickEvent, result: SaveButtonOnClickResult) => {
+                    if (result === SaveButtonOnClickResult.SUCCESS) {
+                      this.savePhoto();
+                    }
+                  })
+              }
+            }
+            .justifyContent(FlexAlign.Center)
+          }
+        }
+        .width('100%')
+        .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.lg })
+      }
+      .width('100%')
+      .height('100%')
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Black)
   }
 }

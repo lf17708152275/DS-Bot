@@ -107,6 +107,8 @@ export struct MgmtRow {
   @Param label: string = '';
   @Param hint: string = '';
   @Param value: string = '';
+  /** 右侧值的显式着色（RN `SettingsRow.valueColor`）：空串 = 默认 ink2。 */
+  @Param valueColor: string = '';
   @Param showChevron: boolean = false;
   @Param disabled: boolean = false;
   @Param onTap: () => void = () => undefined;
@@ -130,7 +132,7 @@ export struct MgmtRow {
       if (this.value.length > 0) {
         Text(this.value)
           .fontSize(FontSize.body)
-          .fontColor(this.app.colors().ink2)
+          .fontColor(this.valueColor.length > 0 ? this.valueColor : this.app.colors().ink2)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ maxWidth: '54%' })

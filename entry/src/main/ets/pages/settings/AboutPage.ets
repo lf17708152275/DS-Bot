@@ -12,6 +12,8 @@ import { TeamStore } from '../../data/TeamStore';
 import { Globals } from '../../common/Globals';
 import { FontSize, Space } from '../../common/Theme';
 import { MgmtCard, MgmtDivider, MgmtHeader, MgmtRow, MgmtSectionTitle } from '../../view/MgmtUI';
+import { ReleaseNotesSheet } from '../../view/ReleaseNotesSheet';
+import { cleanSemver } from '../../data/ReleaseNotes';
 import { bundleManager, Want } from '@kit.AbilityKit';
 
 const REPO_URL: string = 'https://github.com/Fei-Craft/DS-Bot';
@@ -41,6 +43,8 @@ export struct AboutPage {
   @Local dsVersion: string = '';
   @Local dshVersion: string = '';
   @Local error: string = '';
+  /** Release Notes 手动弹层（RN `settings-pages.tsx:787`；T051）。 */
+  @Local notesOpen: boolean = false;
 
   aboutToAppear(): void {
     this.loadAppVersion();
@@ -130,7 +134,7 @@ export struct AboutPage {
                 }
                 MgmtDivider()
                 MgmtRow({
-                  label: '手机应用',
+                  label: '手机 App',
                   hint: '检查更新并前往应用市场',
                   value: this.appVersion.length > 0 ? this.appVersion : '—',
                   showChevron: true,
@@ -139,12 +143,21 @@ export struct AboutPage {
                   }
                 })
                 MgmtDivider()
+                MgmtRow({
+                  label: '发布说明',
+                  hint: '本版本的更新内容',
+                  showChevron: true,
+                  onTap: () => {
+                    this.notesOpen = true;
+                  }
+                })
+                MgmtDivider()
                 MgmtRow({ label: '电脑', value: this.computerLabel() })
               }
               .width('100%')
             }
 
-            MgmtSectionTitle({ label: '许可与项目' })
+            MgmtSectionTitle({ label: '许可' })
             MgmtCard() {
               Column() {
                 MgmtRow({
@@ -154,7 +167,7 @@ export struct AboutPage {
                 })
                 MgmtDivider()
                 MgmtRow({
-                  label: '项目主页', hint: 'github.com/Fei-Craft/DS-Bot', showChevron: true, onTap: () => {
+                  label: '仓库', hint: 'github.com/Fei-Craft/DS-Bot', showChevron: true, onTap: () => {
                     openExternal(REPO_URL);
                   }
                 })
@@ -178,8 +191,34 @@ export struct AboutPage {
     .title('关于')
     .hideTitleBar(true)
     .backgroundColor(this.app.colors().bg)
+    .bindContentCover(this.notesOpen, this.notesBuilder(), {
+      modalTransition: ModalTransition.ALPHA,
+      onDisappear: () => {
+        this.notesOpen = false;
+      }
+    })
     .onReady((context: NavDestinationContext) => {
       this.nav = context.pathStack;
+    })
+  }
+
+  /** 本机版本（`versionName (versionCode)` 取前段，`cleanSemver` 后）供 Release Notes 定位条目。 */
+  private currentVersion(): string {
+    const raw = this.appVersion;
+    const space = raw.indexOf(' ');
+    const name = space > 0 ? raw.substring(0, space) : raw;
+    return cleanSemver(name);
+  }
+
+  @Builder
+  notesBuilder() {
+    ReleaseNotesSheet({
+      app: this.app,
+      version: this.currentVersion(),
+      lang: this.app.lang,
+      onClose: () => {
+        this.notesOpen = false;
+      }
     })
   }
 }

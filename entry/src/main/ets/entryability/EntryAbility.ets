@@ -1,6 +1,6 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { AppState } from '../common/AppState';
 import { Globals } from '../common/Globals';
 import { SecureStore } from '../data/SecureStore';
@@ -45,19 +45,27 @@ export default class EntryAbility extends UIAbility {
     // 崩溃日志采集必须最早装：上次运行遗留的崩溃事件在本次 onCreate 之后随时会回调，
     // 订阅晚了就漏了。`install()` 幂等，且异步写盘不阻塞启动。
     CrashLog.install();
-    // 冷启动走深链（通知点按 / 扫码）时，把 uri 交给 `Index` 落地。
+    // 冷启动走深链（通知点按 / 扫码 / 浏览器云端登录回调 `dsbot://auth/callback?…`）时，
+    // 把 uri 交给 `Index` 落地（RN `App.tsx:212` 的 `Linking.getInitialURL` 冷启路径）。
     EntryAbility.takeLink(want);
   }
 
   /**
-   * 热启动：应用已在前台/后台时再收到 `dsbot://…`，系统不会重建 Ability，
-   * 只会回调 `onNewWant`。这里同样把 uri 交给 `Index`。
+   * 热启动：应用已在前台/后台时再收到 `dsbot://…`（配对 / 会话 / 登录回调），
+   * 系统不会重建 Ability，只会回调 `onNewWant`。这里同样把 uri 交给 `Index`
+   * （RN `App.tsx:239` 的 `Linking.addEventListener('url')` 热启路径）。
    */
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onNewWant');
     EntryAbility.takeLink(want);
   }
 
+  /**
+   * 深链分发（冷/热同一条路）：`want.uri` 原样交给 `AppState.deliverLink`，
+   * 由 `Index.applyDeepLink` 按 RN `App.tsx:159-193` 的顺序分流 ——
+   * `dsbot://pair` → 配对预填；`dsbot://auth/callback?…` → 云端登录回调编排
+   * （`parseMobileAuthCallbackUrl` + `completeCloudSignIn`）；`dsbot://open?…` → 跳会话。
+   */
   private static takeLink(want: Want): void {
     const uri = want.uri;
     if (uri === undefined || uri.length === 0) {
@@ -118,7 +126,7 @@ export default class EntryAbility extends UIAbility {
       const win = windowStage.getMainWindowSync();
       this.mainWindow = win;
       const before = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-      this.measuredStatusBar = before.visible ? px2vp(before.topRect.height) : 0;
+      this.measuredStatusBar = before.visible ? this.toVp(before.topRect.height) : 0;
       await win.setWindowLayoutFullScreen(true);
       const bar: string = AppState.instance.systemBarColor();
       const properties: WindowBarProperties = {};
@@ -147,13 +155,23 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  /** px → vp（全局 px2vp 已弃用；按当前显示密度等价换算）。 */
+  private toVp(px: number): number {
+    try {
+      const d: display.Display = display.getDefaultDisplaySync();
+      return px / d.densityPixels;
+    } catch (error) {
+      return px;
+    }
+  }
+
   private applyAvoidArea(area: window.AvoidArea): void {
-    const reportedTop = area.visible ? px2vp(area.topRect.height) : 0;
+    const reportedTop = area.visible ? this.toVp(area.topRect.height) : 0;
     // 沉浸式后系统返回的 topRect 为 0，但状态栏仍然显示；沿用进入沉浸式前的测量值。
     const top = reportedTop > 0 ? reportedTop : this.measuredStatusBar;
-    const bottom = area.visible ? px2vp(area.bottomRect.height) : 0;
-    const left = area.visible ? px2vp(area.leftRect.width) : 0;
-    const right = area.visible ? px2vp(area.rightRect.width) : 0;
+    const bottom = area.visible ? this.toVp(area.bottomRect.height) : 0;
+    const left = area.visible ? this.toVp(area.leftRect.width) : 0;
+    const right = area.visible ? this.toVp(area.rightRect.width) : 0;
     hilog.info(DOMAIN, TAG, 'avoid area status=%{public}d top=%{public}d bottom=%{public}d',
       Math.round(this.measuredStatusBar), Math.round(top), Math.round(bottom));
     AppState.instance.applyWindowInsets(top, bottom, left, right);
@@ -177,6 +195,7 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onForeground');
+    AppState.instance.appForeground = true;
     AppState.instance.refreshSystemBars();
     // 先通知后台策略恢复前台状态（取消短时任务、重新评估延迟同步），
     // 再让 TeamStore 探测链路 —— 顺序反了会在重连成功后又被策略当成后台。
@@ -186,6 +205,7 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onBackground');
+    AppState.instance.appForeground = false;
     // 鸿蒙三方应用保不住长连（进程冻结即断），策略层按 RN 的
     // `BACKGROUND_DISCONNECT_MS = 4000` 语义：先申请短时任务把手上的请求收尾，
     // 宽限期后主动断链。详见 `services/BackgroundPolicy.ets` 的能力边界注释。

@@ -2,14 +2,18 @@ import { display } from '@kit.ArkUI';
 import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
 import { Agent, Bot, DeviceIdentity, Prefs } from '../data/Models';
-import { loadIdentity, loadActiveComputer, readPrefs } from '../data/Store';
+import { loadIdentityWithMeta, loadActiveComputer, readPrefs } from '../data/Store';
 import { PairView } from './PairPage';
 import { isPairLink, pairOfferOf, parseOpenChatUrl, OpenChatLink } from '../common/DeepLink';
+import { CompleteCloudSignInOptions, CompleteCloudSignInResult, completeCloudSignIn, parseMobileAuthCallbackUrl } from '../data/CloudAuth';
 import { ChatPageInternal } from './ChatPage';
 import { AppDrawer } from '../view/AppDrawer';
 import { DrawerContent } from '../view/DrawerContent';
 import { FontSize, Space } from '../common/Theme';
 import { SheetParam } from '../common/SheetParam';
+import { checkMobileReleaseNotes, ReleaseNotesCheckResult } from '../data/ReleaseNotes';
+import { selfVersionName } from '../services/AppUpdate';
+import { ReleaseNotesSheet } from '../view/ReleaseNotesSheet';
 
 /**
  * 应用外壳 —— 1:1 对齐 RN `mobile/App.tsx` + `nav/ShellB.tsx` 的顶层结构。
@@ -65,9 +69,18 @@ struct Index {
   @Local chatKind: string = 'bot';
   @Local chatId: string = '';
   @Local chatName: string = '';
+  /** Release Notes 自动弹层（T051；升版后首启弹一次）。 */
+  @Local notesOpen: boolean = false;
+  @Local notesVersion: string = '';
 
   aboutToAppear(): void {
-    const screenWidth: number = px2vp(display.getDefaultDisplaySync().width);
+    let screenWidth: number = 360;
+    try {
+      const d: display.Display = display.getDefaultDisplaySync();
+      screenWidth = d.width / d.densityPixels;
+    } catch (error) {
+      screenWidth = 360;
+    }
     this.drawerWidth = Math.min(screenWidth * 0.85, 340);
     this.bootstrap();
     // 注册深链处理器：冷启动时把 `onCreate` 留下的那条立刻消费掉，
@@ -167,7 +180,8 @@ struct Index {
     } catch (error) {
     }
     try {
-      const identity = await loadIdentity();
+      const identityResult = await loadIdentityWithMeta();
+      const identity = identityResult.identity;
       this.identity = identity;
       const computer = await loadActiveComputer();
       if (computer !== undefined) {
@@ -177,22 +191,61 @@ struct Index {
       } else {
         this.app.hasComputer = false;
       }
+      // T051：升版后首启弹一次 Release Notes（RN `checkMobileReleaseNotes` 语义；
+      // v0.4.12 的 RN 只留了手动入口，自动 host 未接线 —— 见 D-074）。
+      this.showReleaseNotesIfPending(identityResult.existed);
     } catch (error) {
       this.app.hasComputer = false;
     }
     this.ready = true;
   }
 
+  private async showReleaseNotesIfPending(hadExistingIdentity: boolean): Promise<void> {
+    try {
+      const check: ReleaseNotesCheckResult =
+        await checkMobileReleaseNotes(selfVersionName(), hadExistingIdentity);
+      if (check.show && check.versions.length > 0) {
+        this.notesVersion = check.versions[0];
+        this.notesOpen = true;
+      }
+    } catch (error) {
+      // 读不到已见版本就不弹，下次启动再试（RN 同：落盘失败保持未见）。
+    }
+  }
+
   /**
-   * 深链落地（`App.tsx:135-152` 的 `applyDeepLink`）：
-   * `dsbot://pair?code=…` → 进配对并预填；`dsbot://open?kind=…` → 跳会话 / 待办。
+   * 深链落地（`App.tsx:159-193` 的 `applyDeepLink`，三段同序）：
+   * - `dsbot://pair?code=…` → 进配对并预填；
+   * - `dsbot://auth/callback?…` → 云端登录回调：`completeCloudSignIn` 完成登录，
+   *   成功且带 `pendingOffer`（登录前在配对的场景）时预填并回配对页续接；
+   * - `dsbot://open?kind=…` → 跳会话 / 待办。
    */
 
-  private applyDeepLink(uri: string): void {
+  private async applyDeepLink(uri: string): Promise<void> {
     if (isPairLink(uri)) {
       this.app.pairOffer = pairOfferOf(uri);
       // 未配对时本来就在配对页；已配对则强制进一次配对流程（RN `setAdding(true)`）。
       this.app.pairing = !this.app.hasComputer;
+      return;
+    }
+    const authCb = parseMobileAuthCallbackUrl(uri);
+    if (authCb !== null) {
+      // RN App.tsx:165-173：解析命中就完成登录（失败也吞掉，`.catch(() => null)`；
+      // AccountPage 经 onCloudAuthUiChange 自己刷新）。成功且带 pendingOffer
+      // （登录前正在配对）时预填并强制回配对页（RN `setOffer` + `setAdding(true)`）。
+      let finished: CompleteCloudSignInResult | null;
+      try {
+        const options = new CompleteCloudSignInOptions();
+        options.isWeb = false;
+        finished = await completeCloudSignIn(authCb, options);
+      } catch (error) {
+        finished = null;
+      }
+      if (finished !== null && finished.ok && finished.pendingOffer !== null &&
+        finished.pendingOffer.length > 0) {
+        this.app.pairOffer = finished.pendingOffer;
+        this.app.pairing = true;
+      }
       return;
     }
     const link: OpenChatLink | undefined = parseOpenChatUrl(uri);
@@ -500,6 +553,17 @@ struct Index {
 
       if (this.newSheetOpen) {
         this.newSheet()
+      }
+
+      if (this.notesOpen) {
+        ReleaseNotesSheet({
+          app: this.app,
+          version: this.notesVersion,
+          lang: this.app.lang,
+          onClose: () => {
+            this.notesOpen = false;
+          }
+        })
       }
       }
       .width('100%')
