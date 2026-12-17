@@ -80,7 +80,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 
 > 证据强度：`真机` > `单测` > `走查` > `编译`。只写「编译」的行，不能当作端到端完成。
 
-**当前统计（v4.4，随实现更新）**：✅ 97 · 🟡 17 · ⬜ 18 · 🔵 2 · ⚪ 6，**合计 140 个功能点**（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
+**当前统计（v4.5，随实现更新）**：✅ 99 · 🟡 19 · ⬜ 14 · 🔵 2 · ⚪ 6，**合计 140 个功能点**（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
 
 ---
 
@@ -105,9 +105,9 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | A-13 | 直连主机（非 Relay，含回退） | `link/src/direct-host.ts` | — | ⚪ | **不移植**：desktop 专用（仅 `link/src/node.ts` 引用），RN mobile 不含此模块（D-045）；手机永远走 Relay | 0.4.8 | — |
 | A-14 | 关闭码归一化 / 半开检测 | `link/src/socket-close.ts` | `link/RelayTransport.ets` | ✅ | 手机侧半开检测由 RelayTransport watchdog/probe/`endCurrent` 承担（v0.4.12 唤醒宽限节奏已对齐）；`closeSocketWithHardDeadline` 本体是 desktop host 工具，不移植（D-045） | 0.4.8 | v0.4.12 批 |
 | A-15 | 协议升级拒绝可读错误 | `link/src/upgrade-reject.ts` | — | ⚪ | **不移植**：服务端（gateway/server/direct-host）拒 upgrade 的工具，RN mobile 无对应逻辑，手机侧归入 `SERVER_UNREACHABLE` 可读错误、无静默重试（D-045） | 0.4.8 | — |
-| A-16 | 握手期 close 时 settle + 配对 onDisconnected | `link/src/host.ts`、`connection.ts` | `data/Connection.ets` | ⬜ | 修握手期半开不触发配对断连回调 | 0.4.8 | — |
+| A-16 | 握手期 close 时 settle + 配对 onDisconnected | `link/src/host.ts`、`connection.ts` | `data/Connection.ets` | 🟡 | 语义已并入 RelayTransport onclose 内联清理 + Connection 传播 `error.details`；无同名 `onDisconnected` 回调，配对页改由 `store.error` 呈现 | 0.4.8 | v4.4 |
 | A-17 | 终端性配对拒绝停止全部重连 / authError 横幅收敛 | `screens/Pair.tsx`、`team/link.ts` | `pages/PairPage.ets`、`data/TeamStore.ets` | ✅ | arkts_check 0 错 + build SUCCESS（T043）：connect catch 撞 NOT_PAIRED/PAIRING_REJECTED 清 retry 定时器 + team=undefined + 不再 schedule（link.ts:542-548）；账号错误 30s 节流（AUTH_RETRY_MS）；配对页云登录卡整段 + ACCOUNT_AUTH_* zh 文案（D-068）；可读状态走既有 common/Errors.ets | 0.4.10 | v0.4.12 批 |
-| A-18 | 唤醒后有界拨号（单拨号在途） | `connection.ts`、`host.ts` | `data/Connection.ets` | ⬜ | 唤醒后拨号有界不卡 10s；重试期间只有一个拨号在途 | 0.4.10 | — |
+| A-18 | 唤醒后有界拨号（单拨号在途） | `connection.ts`、`host.ts` | `data/Connection.ets` | ✅ | `RelayTransport.connectGen` + `abortPreConnect` 保证单拨号在途；`handshakeTimeoutMs` 默认 10s 有界（T011） | 0.4.10 | v4.4 |
 
 ### B. 会话、消息与输入
 
@@ -126,7 +126,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | B-11 | 回车发送三态 | `chat/enter-key.ts` | `common/EnterKey.ets` + `Prefs` | ✅ | 编译；三态已落盘，真机交互待补 | 0.4.7 | v2.8 |
 | B-12 | 草稿跨页持久化 | `chat/draft-state.ts`（0.4.10 拆出） | `data/DraftState.ets` | ✅ | arkts_check 0 错（T017/T019）：keepDrafts/keepChatDrafts 接线；对拍 T020。**补漏（D-083）**：Deep View 卡片 `view:${sessionId}:${identity}`（+`/picked` `/custom` `/form`）读写穿 drafts、提交/关闭 clearDrafts；FollowupParity 对拍 key 规则 + clear/keep 场景 | 0.4.10 | v4.3 |
 | B-13 | `@` 成员提及与选择 | `chat/composer.tsx` | `view/Composer.ets` | ⬜ | **未实现**（L3-22） | 0.4.7 | — |
-| B-14 | 长按复制 / 振动反馈 | `chat/items.tsx` | `view/ChatItems.ets` | ⬜ | **剪贴板/振动未接**（L4-15） | 0.4.7 | — |
+| B-14 | 长按复制 / 振动反馈 | `chat/items.tsx` | `view/ChatItems.ets` | 🟡 | 长按选择/复制已实现（ab7bc69，`pasteboard`）；振动反馈不移植，改由系统默认触感承担 | 0.4.7 | v4.4 |
 | B-15 | 「需要你」待办列表 | `screens/NeedsYou.tsx` | `pages/NeedsYouPage.ets` | ✅ | 编译 + 对拍（T053）；两部分段/来源筛选/分组卡/离开宽限/时钟/空态 1:1，卡体复用 PendingCards，resume 两端点接入（D-075）。**D-083**：页内 ShownViewCard 接入 drafts（离开再回来输入不丢） | 0.4.7 | v4.3 |
 | B-16 | 侧栏对话 Side | `screens/side.tsx` | `pages/SidePage.ets` | ✅ | 真机；`side-*` 4 端点 | 0.4.7 | v2.8 |
 | B-17 | 通知抑制当前会话 | `team/context.tsx`、`ShellB.tsx` | `common/AppState.ets`、`NoticeCenter` | ✅ | 真机；`activeChatId` 精确匹配 | 0.4.7 | v2.8 |
@@ -214,7 +214,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | F-12 | 添加 DSH Agent | `nav/ShellB.tsx` | `pages/Index.ets:addAgent` | ✅ | 编译/走查；失败红字 + 进行中态 | 0.4.7 | v2.8 |
 | F-13 | 成员在线/未读/等待/工作状态与头像角标 | `TeamList.tsx`、`manage.tsx`、`ui/marks.tsx`、`ui/badge.ts` | `SidebarList`、`BotDetails`、`view/Avatar.ets` | ✅ | **D-080**：`botMarkState`/`badgeOf` 移植；Avatar 三种角标（alert 蓝 `?`/working 绿点/main 星）+ `badge/ring/live` 参数；侧栏 Main 磁贴/Bot 行、Chat 胶囊、BotDetails、ActionRow 按 RN 传参接线；侧栏群行 `roomHasPending` 等待点 + `work.rooms` 绿点；未读改走 `Seen.isUnread`；FollowupParity badge 真值表。逐链路真机待验（构建通过） | 0.4.7 | v4.3 |
 | F-14 | 团队空态与排序 | `nav/team-list-empty.ts`、`TeamList.tsx` | `view/SidebarList.ets` | ✅ | 真机走查 | 0.4.7 | v2.8 |
-| F-15 | 侧栏拖拽重排（置顶会话与分区） | `screens/TeamList.tsx`（intent-based pin-order） | `view/SidebarList.ets` | ⬜ | 长按+拖动手势；intent-based 移动；事务性保存；重启保留 | 0.4.10 | — |
+| F-15 | 侧栏拖拽重排（置顶会话与分区） | `screens/TeamList.tsx`（intent-based pin-order） | `view/SidebarList.ets`、`data/SidebarOrder.ets` | ✅ | T046：长按拖动 + intent-based `pin-order` + host 事务落盘 + 回包收敛；`SidebarOrderParity` 4 例 | 0.4.10 | v4.4 |
 
 ### G. 管理功能
 
