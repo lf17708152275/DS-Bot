@@ -790,3 +790,892 @@ RN 原版 `Chat.tsx:421` 订阅 `message`：`data.sessionId` 匹配当前会话�
   （`notice` 由 NoticeCenter 的轮询通道消费，与会话页无关）；
 - RN 还处理 `room` 事件（`Chat.tsx:420`）刷新群聊，但桌面端**从不发布** `room` 事件
   （`grep publish('room'` 全空），属 RN 遗留，鸿蒙版未实现，记为已知差异。
+
+> **注（2026-12-17 修复）**：本文件在 v0.4.12 同步期间被以错误编码写入，D-045 及之后的条目出现字符级损坏。
+> 现以 git HEAD 版本的 D-001~D-044 原文为基底重建，并重新接回 D-045~D-077 条目；
+> 损坏处（丢失的个别汉字/标点）已剥离占位符，语义可读但偶有缺字，如需精确原文请对照 `spec/dsbot-sync-0.4.12/tasks.md` 的实现纪要与当归档的子代理报告。
+
+## 2026-12-15 · v0.4.12 同步 · US5 link 协议层（D-045 / D-046
+
+> 背景：`spec/dsbot-sync-0.4.12` 工程（RN v0.4.7 v0.4.12 1:1 同步），本节处理 US5（T005–T013
+> 中与 tasks.md 原描述不符、经上游源码考证后调整的两项决策。考证基线：原HEAD
+> `f45bf59c9`（tag v0.4.12），工作区干净
+
+### D-045：`direct-host.ts` / `upgrade-reject.ts` / `socket-close.ts` 不移
+
+tasks.md T007（UpgradeReject.ets）、T010（DirectHost.ets）、T006 socket-close 半开部分
+依据的是「文件在 `link/src` 下」这一事实，但**引用图考证结论是三者均不属 RN mobile 客户*
+
+| 模块 | 全仓引用（排`link/test`| 归属 |
+|---|---|---|
+| `direct-host.ts` | `link/src/node.ts:4`（Node 入口 re-export| desktop 直连主机 |
+| `upgrade-reject.ts` | `link/server/gateway.ts:27`、`link/server/server.ts:9`、`link/src/direct-host.ts:44` | 服务/ desktop |
+| `socket-close.ts` | `link/server/gateway.ts:26`、`link/src/direct-host.ts:43`、`link/src/host.ts:35` | 服务/ desktop host |
+
+`mobile/src` link 库的**唯一入口**`link/src/index.ts`（`connection.ts`/`store.ts`/
+`team/{background-task,cloud-auth-core,link,pair-input}.ts` 8 import，全部指向该入口），
+入口不导出这三个模块；`mobile/src` 全文`DirectHost`/`direct-host` 仅命
+`connection.ts:294` 的一条注释*RN 手机端从不含直连主机、升级拒绝器Node 关闭码归一化*
+
+鸿蒙侧对应能力落点：
+
+1. **半开检*（T006 的实质诉求）：手机侧`RelayTransport` 承担 —watchdog 静默探测
+   （v0.4.12 的唤醒宽`suspendGraceUsed`/`wakeGapMs`/`suspendJumpMs` 节奏已在 T009 对齐），
+   `endCurrent` 不等 socket close 事件立即收口，这正是「半开链路socket 自身 close 事件可能
+   数分钟才到」的手机侧对策；`closeSocketWithHardDeadline` **desktop host 主动socket**
+   的服务端工具，手机不主动关对端
+2. **协议升级被拒**（T007 的实质诉求）：服务端WebSocket upgrade 时手机只看到连接失败
+   RN mobile 无任何解析逻辑，鸿蒙同样归`SERVER_UNREACHABLE` 可读错误，无静默重试
+3. **直连主机**（T010）：desktop 侧功能（电脑暴露 LAN 直连口），手机侧永远
+   `RelayTransport SecureTransport RpcClient`，无需移植
+
+**处理**：T007/T010 按「不移植」关闭（tasks.md 勾选并注明 D-045）；T006 仅并
+`RemoteTransport.supportsBinary?()`（transport.ts v0.4.12 唯一实改），socket-close 部分归本条
+`05-feature-parity.md` A-13/A-15 ⚪、A-14 改注 RelayTransport 承担
+
+### D-046：`noise.ts` Node 原生加速层不移
+
+v0.4.12 noise.ts diff52 行）全部`node:crypto` 加速层（OpenSSL 后端 + 回落JS），
+**wire 100% 一*。鸿`Noise.ets` `cryptoFramework`（系统原生），不存在「纯 JS 慢路径
+问题。T005 的实质对齐点只有一个：readHandshake 的对端静态钥防御校验错误码从
+`NOISE_KEY_MISMATCH` 改为 v0.4.12 `PEER_IDENTITY_MISMATCH`（消
+`'The peer key does not match the paired key.'`）。prologue 不变式保持不变
+
+---
+
+## 2026-12-16 · v0.4.12 同步 · US1 聊天发送可靠性（D-047 ~ D-053
+
+> 背景：`spec/dsbot-sync-0.4.12` 工程 US1 批次（T014–T020）落地期间的 ArkTS/平台适配
+> 上游考证。基线：原仓 HEAD `f45bf59c9`（tag v0.4.12）。涉及文件：`data/StreamingStore.ets`（T015）
+> `view/ActionRow.ets`（T018）、`data/{Outbox,Activity,WorkMarks}.ets` `pages/ChatPage.ets`（T019）
+
+### D-047：`streamingFrameOf` RN `as` 断言解析流式事件载荷
+
+RN `Chat.tsx:554` feed 载荷直接断言 `data as { sessionId?; attemptId?; phase?; text? }`
+喂给 `feedStreamingStores`。ArkTS as-断言裸对象，`data/StreamingStore.ets` 新增
+`streamingFrameOf(raw)`：按字段逐个 `at()` 读取，产`StreamingFrame` 类。字段缺=
+undefined，语1:1，仅类型入口不同
+
+### D-048：ActionRow shimmer 循环动画`animateTo` 近似
+
+RN `action-row.tsx` shimmer `Animated.loop(Animated.sequence([timing(up), timing(down)]))`
+（easing 缺省 = ease-in-out）。ArkUI 无等价循API，`view/ActionRow.ets` 
+`getUIContext().animateTo({ duration: SHIMMER_PHASE_MS, iterations: -1, playMode: PlayMode.Alternate,
+curve: Curve.Linear })` 近似：`Alternate` up/down sequence，`Linear` RN 缺省 easing
+（视觉差：相位起停无缓动）。常量原值保留导出（MIN 0.35 / MAX 1 / STATIC 1 / PHASE_MS 900）
+
+### D-049：读会话`steps: true` 参数T023 启用（当前暂缺）
+
+RN `Chat.tsx:105` readChat 固定`steps: true`（host 返回里的 step 行供 0.4.10 rows
+行分组渲染消费）。`ChatApi.loadChat` 当前不带该参—step 行没有任何消费方时先不引入，
+T023（`ChatItems` 接入 `chat/rows.ts` 行分组）落地时一并启用
+
+### D-050：`chatKey` 不含 hostDeviceId
+
+RN `Chat.tsx:166`：`` chatKey = `${computer?.hostDeviceId ?? ''}:${kind}:${id}` ``（多电脑
+前缀隔离 outbox）。本工程单电脑连接（无电脑列表），`ChatPage.chatKey()` =
+`` `${kind}:${chatId}` ``。outbox key 仅进程内存使用、不落盘不跨端，缺前缀不影响行为
+
+### D-051：cursor 的三union 落地`Object`（null 折叠 undefined
+
+RN cursor `string | { part: string; beforeSeq?: number } | null`。ArkTS union
+`ChatPage.cursor` / `ChatApi.loadChat` `Object | undefined` 承载：Bot/Agent string
+原样、群聊对象字面量原样、null 在解析层折叠undefined（`loadOlder` 
+`cursor === undefined` 哨兵RN `== null` 同判）
+
+### D-052：乐观行的附件与 `local` 状态模型适配
+
+RN `Chat.tsx:692-710` 的乐观行：图片走扁平 `localImages: string[]`（previewUri），文件
+`fileRefs: {name, bytes}[]` chip，`local: 'sending' | 'failed'` 是字符串字面量。鸿蒙侧
+`ChatItem` 复用既有字段：图片进 `photos: ChatImageRef[]`（`ChatImageRef.local` = 本机 uri
+`ChatBubble` 现成的本机图渲染直接吃），文件进 `files: ChatFileRef[]` chip；`local` 拆成
+`local: boolean` + `failed: boolean` 双布尔（**sending = `local && !failed`**），翻转
+`failed` 时经 `cloneChatItem` 克隆行保持数组内其余引用不变
+
+### D-053：team 变化消费机制feed 考证（含两项「不立偏差」结论）
+
+1. **`revision`/`live` 不触发会话页 refresh 1:1 对齐，不是偏*（考证关闭候选）
+   RN `Chat.tsx:558-582` feed 订阅只处`room`/`message`；`revision`/`live` 到达
+   会话页不重读（内容更新走 15s 轮询 + `message` 事件 + online 翻转）。鸿
+   `onFeedEvent` 同口径直return（TeamStore 收到这两类事件自poll 更新 @Trace team）
+2. **team 变化的消费机*：RN react 重渲染消`team`（useMemo 链）；ArkUI 
+   `@Computed computedActivityTarget` / `chatCardsSig` `@Trace store.team` + `@Monitor`
+   驱动 `ActivityStabilizer`（`useStableActivity` 类形态）`keepChatDrafts`。机制不同
+   时机等价。稳定器入口有签名门控（`activitySig` 没变不打断定时器链，对应 RN memo 身份跳过）
+3. **online 翻转立即补读**（RN `Chat.tsx:544-548`）以 `@Computed isOnline` + `@Monitor` +
+   `wasOnline` 边沿检测实现（本轮补齐）
+4. **RN `Chat.tsx:574-576` 焦点时对入站消息 `markSeen`（通知已读水位）不接线**（考证关闭）：
+   鸿蒙 `NoticeCenter.collectBots/collectRooms` 无条件推`botAt/roomAt` 水位，加
+   `handle()` 的「前台且正在看该会话」抑制，共同覆盖同效—正在A A 的新消息不弹
+   水位已记账、离开后同一条不补弹。无需 ChatPage 侧再写水位
+
+### D-054：T022 尾卡的文件落点、call 抽象替代与帧参数收窄
+
+RN 尾卡分三个模块：`ui/DeepViewCard.tsx`（帧）、`screens/chat/pending-cards.tsx`3 
+body + `PendingTailCard` 组合）、`ds-bot/src/shared/learning-card-model.js`（学习行 diff
+纯函数）。plan.md 原把帧并`view/ShownView.ets`、diff 留在 `view/DockCards.ets`；落地按
+RN 的模块边界各立文件：`view/DeepViewCard.ets`、`view/PendingCards.ets`
+`data/LearningModel.ets`（T024 `Dock.ets`/`DockCards.ets` 时学习卡逻辑PendingCards
+收编）。`LearningModel` 本轮先落 T022 有消费方的部分（`fileLines`/`editLines`/
+`agentEditRows`/`lineDiff`/`answerKeepsCard`）；`proposalPlacement`/`answerFailure`/
+`proposalCards` US3 transcript 卡片任务（T026+）补
+
+1. **call 抽象**：RN `type Call = (endpoint, payload) => Promise` ArkTS 无对应，body
+   直接 `@Param store: TeamStore` `store.updates.*` / `store.chat.btwDelete`
+   （UpdateApi `computerAppAnswer`/`computerHoldAnswer`）
+2. **浏览allowlist**：RN `canCallEndpoint` 在原生恒真，body `canAnswer` 收成
+   `true` 常量（「浏览器不支持此操作」分支保留文案但不可达）；`connectorCanConnectOnMobile`
+   保留（mail 连接器不在手机上连）
+3. **帧参数收*：RN ReactNode `detail`/`badge` 收成 `detailText`（`''` = 无）+
+   `detailSub`（true ink3，btw「旁注」；默认 ink2，approval 任务名，均单行截断）
+   `badgeText`（`''` = 无）；`title`/`error` 同以 `''` 为「不带」。`onDismiss`/`onLongPress`
+   ArkUI 是恒@Event，以 `dismissible`/`longPressable` 开关渲染分支（RN 
+   `undefined` 判断）
+4. **调色映射**：RN `ink3` 鸿蒙 `palette.sub`；`line2`（badge 虚线边）`palette.line`
+   `accentInk`（主按钮文字）按 RN `theme-palette.js:accentInk` 公式本地计算
+   （`contrast('#ffffff', accent) >= 4.2` 白，否则亮主色落 `#141414`）
+5. **像素级差*：RN 关闭钮负 margin4×44 触达区外扩）ArkUI 不支持，BtwTailCard 
+   关闭钮按 44×44 占位（仅该卡头部略高，字形沿用工程先`Text('×')`）；按钮行不
+   `flexBasis`（flexGrow + minWidth 104 已等效均分）；RN `expo-haptics` 触感反馈无鸿
+   接线，先不接（后续接 vibrator 再登记）；a11y hint（`accessibilityHint`）暂不落
+6. **哨兵**：邮件附`size: 0` 与「没带」在我们模型里同0，RN 只在「没带」时不显
+   体积后缀，我们统一 0 不显示（host 实际不发 0）；`Question.question`/`botName` 
+   空串哨兵在标题拼接里回退占位文案（RN `??` 只兜 nullish，空串原样渲—我们
+   模型无法表达 undefined 字符串字段，回退文案是可用的近似）
+
+### D-055：`SecretRequest` `purpose` 字段
+
+RN `connection.ts` `SecretRequest` `purpose?: string`（`SecretBody` 在密钥名下显
+用途说明，host `secrets.js` 随请求下发）。T016 建模时漏了：本轮`Models.ets` 
+`purpose?: string` + `Parse.ets` `parseSecretRequest` 的解析（不带 = undefined，与
+`roomId` 同款 `typeof === 'string'` 判断）
+
+### D-056：T023 尾部待办接线的行为近似与暂缓
+
+RN `Chat.tsx:741-962`（消息行 / 视图拆分 / tailSpecs / 滚动决策 / renderRow）移植到
+正向 `List` + `@Computed`/`@Monitor` 体系时的取舍
+
+1. **settled 视图行不渲染内联*：RN `items.tsx:180-187` 对已定案view 行渲
+   `item.view` 的紧凑卡（`viewHasControls` 决定 readOnly/unframed）或标题回退卡。我
+   `ChatItem` 不解`item.view`/`item.title`（蓝图嵌在消息行 JSON 里，体量大），本
+   settled view 行维持富文本气泡。pending 视图的内联卡（RN L165-177）已实现。transcript
+   视图卡随 US3 T026+ 任务再评估
+2. **近底判定近似**：RN `isNearEnd`（`offset 80`，倒置列表 contentOffset）在正向
+   `List` 无对应读数，`onScrollIndex((first, last) => last listChildCount() - 2)`
+   （倒数第二行内 = 贴底）。粒度比像素粗，但「用户在读新消息」的语义等价
+3. **跳转无落点保重试*：RN `jumpToRowKey` `scrollRetryRowKeyRef`00ms 保持
+   `scrollToIndex` 失败重试）与 `viewPosition: 0.5`；ArkUI `scrollToIndex` 一次调
+   （`ScrollAlign.CENTER`），行在懒加载窗口外时静默失败，等下team 刷新再触发。跳
+   提醒卡仍可用
+4. **`SetConnectors` 不带 `focusId`**：RN 连接器卡「去连接」带
+   `{ focusId: connectorId }` 进设置；我们 push `'SetConnectors'`（`new Object()`），
+   连接器页聚焦随该页自身任务再补
+5. **focus / focusToken 路由参数不接**：「需要你」点进会话的 `resolveFocusTarget` /
+   `focusSettled` 跳转链（RN L905-924）依赖路由参数传递，本工程的 NeedsYou Chat
+   入口暂不focus，整链暂缓（`TailModel.ets` `resolveFocusTarget`/`focusSettled`
+   纯函数已就位，接线随时可补）
+6. **`hasChatPending` feed 补读不接**：RN `message`/`room` feed 事件里对
+   `hasChatPending` 的会话额`refreshTeam()`（缩卡片延迟）；我们 TeamStore 
+   revision/live 事件自轮询已覆盖主要路径5s 轮询兜底
+ 7. **行内缩进**：RN `indent={inRoom && !flat}` 作用于消息行内的卡；`ChatBubble` 全系
+    无缩进概念（既有版式），内联视图卡同样不缩进；尾`PendingTailCard` 
+    `indent = kind === 'room'`（flat 布局偏好本工程未消费）
+
+### D-057：T031 图片查看器与 attachmentOpenMode 的平台差
+
+RN `chat/photo-actions.tsx`（ChatPhotoViewer `Chat.tsx:500-518`（`openFile` 
+`attachmentOpenMode` 分派 `composer.tsx:174-180`（文21+ 整批拒绝）落
+`view/ChatItems.ets` / `view/Composer.ets` 的取舍：
+
+1. **保存按钮是安全控*：RN 的「保存到相册」是普通按钮（expo-media-library 后台授权）；
+   鸿蒙保存系统相册必须`SaveButton`（点击即授权0 秒窗口内须完
+   `MediaAssetChangeRequest`）。文案由 `SaveDescription` 枚举提供（用
+   `SAVE_TO_GALLERY`，since 12），**换不了字** —RN busy 文案「正在保存…
+   放到按钮上方的说明行；分享按钮不受限（普通胶囊，busy 时换字「正在分享…」）
+   `canSaveToGallery()` false（无 PhotoAccessHelper 能力）时只出分享，不出按钮
+2. **查看器挂载方*：RN RN `Modal`（`animationType="fade"`）；鸿蒙
+   `bindContentCover`（`ModalTransition.ALPHA`）挂在附件条根节点上，`viewerIndex >= 0`
+   即开。每条消息的 strip 各挂各的（消息列表里多条并存不冲突）
+3. **原图缓存复用**：RN 查看器逐张 `usePhotoQuery`；鸿`loadOriginal` 
+   `fetchChatImageEntry(preview=false)`（`originalImageCache` 命中即回显），完成后校验
+   `cells[current].attachmentId` 未变才上原图（滑重建防串页）。缩略图同款
+   preview 档（`previewImageCache`）
+4. **超大判定前置**：RN android too-large `readFilePreview` 内部（拉回来才发现）
+   鸿蒙`openCell` `ChatFileRef.bytes` **前置**判断（正2MB/docx>4MB 直接
+   「文件太大，无法预览」，不浪费一`file-text` 往返）。`bytes` 缺失时照常进阅读器，
+   由服务端错误兜底
+5. **不可预览格式的分*：RN iOS docx/attachmentId save、其余走 text
+   鸿蒙android 语义（最接近）：`previewFormatOf` 不认（pdf/zip/…）下载+分享
+   认且有定位（`attachmentId` 或老附`seq`）→ `file-text` 阅读器
+6. **行内展开 UI 删除**：旧实现「点格子气泡内展开大图 + 分享/打开/收起」整段移
+   （RN 从无此交互）；格子点按一律进全屏查看器（本地乐观图与拉取失败格不响应
+   失败格回退固定文案「在电脑上查看」）
+ 7. **顺手修正**：`openExternally` 的失败提示此`setActionError(path, ` 用文件路
+    key，永远匹配不到格子（错误不可见）；改`cell.key`
+
+### D-058：T032 staged-send 发送路径的平台差异与决
+
+RN `chat/staged-send.ts` + `composer.tsx`（原生路径）+ `Chat.tsx:592-734`（deliver/retry/
+cleanupSettled）落`data/StagedSend.ets` / `common/FilePick.ets` / `view/Composer.ets` /
+`pages/ChatPage.ets` / `view/ChatItems.ets` / `data/TeamStore.ets` 的取舍：
+
+ 1. **附件入口恢复 RN 形态（D-026 修订*：D-026 曾以」直开 DocumentViewPicker 混
+    为准；T032 `attach()` RN `composer.tsx:139-160` —双能力（照片+文件）弹
+    选择、单能力直开对应 picker；`pickImages`（PhotoViewPicker`pickFiles`
+    （DocumentViewPicker）分立。D-026 的「文件管理器可选文件」诉求由 pickFiles 入口
+    保留；混UX 不再存在。`AttachDraft`/`pickAttachments` 兼容层整删
+ 2. **三按Alert ActionSheet**：RN android `Alert.alert` 三按钮（取消/照片/文件
+    ArkUI 无对应形—`AlertDialog.show` 只接`AlertDialogParamWithConfirm`/
+    `WithButtons`（至primary+secondary 两钮）。改 `ActionSheet.show`（title +
+    必填 `message`（RN 无正文，给空串）+ confirm「取消 sheets 照片/文件两项），
+    交互语义RN 原生 ActionSheet 一致（RN iOS 本就ActionSheet）
+ 3. **transfer-hold 不移植（T026 决策重申*：其唯一作用是推RN 后台 60s 断链
+    我方 TeamStore 无后台断链逻辑，`queueStagedSend`（StagedSend.ets）不hold
+ 4. **DraftAttachment 落位 `common/FilePick.ets`**：RN DraftAttachment/Handle 定义
+    `composer.tsx`（view 层）；本`Outgoing.attachments`（data/Outbox.ets）要引用
+    该类型，composer 会造成 data→view 反向依赖，故上移FilePick（composer 
+    outbox 共同依赖common 层）
+ 5. **imageLimits 新解析链**：`hello.imageLimits`（RN `connection.ts:214`）此前未建模
+    本轮 `ImageLimits` + `TeamState.imageLimits?` + `parseImageLimits`/`mergeBlock`
+    整块替换。Composer 上限`team.imageLimits` 缺省回退 `DEFAULT_MAX_IMAGE_BYTES`
+    6MB`DEFAULT_MAX_FILE_BYTES`4MB）（RN `composer.tsx:19-20` 同款默认值）
+ 6. **probe 无平台门**：RN `link.ts:444-451` `probeDocumentStaging` 调用
+    `Platform.OS === 'android'` 门；鸿蒙恒为手机端，直接`TeamStore.connect()` 
+    `hello` 赋值后探（capabilities `stage-file` 时，supported 且连接未换才写回
+    patched Hello）
+  7. **失败行加删除*：RN `items.tsx:277-285` 失败行是「发送失败，点按重试 独立
+     「删除」双段式；旧实现只有整行点按重试。`onRetry` 签名
+     `(item: ChatItem, discard: boolean)`，主文字点按 discard=false（重试）、「删除
+     点按 discard=true（abort→abortStagedAttachment→cleanup→移outbox 行）
+
+### D-059：T034 云端登录核心（cloud-auth-core）的平台差异与决
+
+RN `mobile/src/team/cloud-auth-core.ts`95 行）+ `cloud-auth.ts`1 行）落到
+`data/CloudAuth.ets` 全量重写（~1650 行）的取舍：
+
+  1. **会话存储的可及性映*：RN expo-secure-store 
+     `WHEN_UNLOCKED_THIS_DEVICE_ONLY`；鸿Asset Kit 无逐条 Accessibility 传参
+     setSecret（本工程 SecureStore 封装固定 `DEVICE_FIRST_UNLOCKED`），
+     `SecureStoreKeyValueStore` 的主路径Asset（首解锁后可读，语义最接近
+     THIS_DEVICE_ONLY 的防备份/防同步），写失败回退 preferences（键名前缀隔离）
+     读路径同Asset 优先、失败回退 —RN「主存储可用性」对齐而非API 对齐
+  2. **isWeb 恒为 false**：RN web 变体（sessionStorage pending
+     `takeWebAuthCallbackParams` window.location、`HistoryLike` 路由替换）不移植
+     —鸿蒙无浏览器宿主。但参数与签名全部保留（`isWeb` 字段、dedupKey `w|n`
+     前缀、`takeWebAuthCallbackParams`/`LocationLike`/`HistoryLike` 导出），
+     T039 对拍RN web 分支语义可对照，后续若出 web 变体无需改接口
+  3. **fetch 抽象差异**：RN `fetchJsonWithTimeout` 依赖标准 `fetch`（res.json()）与
+     `AbortController`；鸿蒙用 `CloudFetchFn = (url, CloudFetchRequest) =>
+     Promise<CloudFetchReply>` 抽象 —bodyText 由调用方解析（parseJsonBody 统一
+     `!json` 语义），abort 信号`LinkAbortSignal` 桥接`@ohos.net.http` 
+     request.destroy()。超时不Promise.race（本仓无先例）：executor settled
+     标志 + setTimeout 到点abort reject，settle 单出口
+  4. **user 对象归一**：RN token 回包 user 字段直接透传（TS 结构类型容忍多余
+     字段）；ArkTS 名义类型要求 `cloudUserFromRaw` 逐字typeof 收窄
+     （id/name/email string、providers 过滤 string），缺字段按 RN 可选语义置
+     undefined —轮换回包 user 缺失时保留旧 session.user（RN `rotated.user ??
+     session.user` 同义）
+  5. **非空断言的替*：RN `let release!: () => void`（sessionLock Promise executor
+     捕获）在 ArkTS `!` —`VoidDeferred`（resolveFn 可选成+ settled 检查）
+     替代；`withSessionLock<T>` 泛型方法化，语义不变（同代际互斥、跨代际放行）
+  6. **任务描述中的 JWKS 实查不存*：tasks.md T034 描述含「JWKS」，RN v0.4.12
+     `mobile/src` 全目grep `jwks/JWKS/.well-known` 零命—描述为推测性表述，
+     按「以 RN 源码为准」不实现，此处存照
+  7. **Error 传播的类型收*：inflightCompletions 的失败重抛在 ArkTS 
+     `arkts-limited-throw` 约束 —回调签名 `(failure: Error)`（本仓既有先例：
+     Composer.ets/ImageCache.ets），保证 `throw` 只抛 Error 族
+
+### D-060：T035 CloudSignInPending 视图的映射与补词
+
+RN `mobile/src/screens/CloudSignInPending.tsx`56 行）落到
+`view/CloudSignInPending.ets` 的取舍：
+
+  1. **色板就近映射**：tokens-core 新色板（H-17 未落地）按旧 Palette 映射 —
+     `ink3→sub`、`main→card`、`accentInk→card`（PairPage 强调按钮同款）
+     `hairline.5px line`；RN pressed 态（`p.active` 背景）省略——本工程按钮
+     无按压变色做法，保留 submitting 0.5/0.7 透明度
+  2. **RN zh 缺词补齐**：`ui/i18n.ts` 5 UI 文案Open again'/'Copy link'/
+     'Copied to clipboard'/'Paste'/'Finish sign-in'——RN zh 模式会回落英文）
+     2 个错误文案（'Sign-in was cancelled.'/'Sign-in failed. Please try again.'
+     cloud-auth-core.ts:635/668 会真实抛出），本工程硬编zh 按语义补
+     （重新打开/复制链接/已复制到剪贴粘贴/完成登录/已取消登录登录失败，请重试。）
+     其余 7 个错误文案用 i18n.ts:366-373 zh 原词（`signInErrorText` 导出
+     AccountPage/Index 复用）
+  3. **状态与回调形*：RN `submittingRef`（setState 异步的防重入镜像）并
+     `@Local submitting`（ArkTS 赋值同步生效）；`onError?.(null)` 清错用空串哨兵；
+     `onCompleted({pendingOffer})` 直传 `pendingOffer`；RN useEffect
+     `[authUrl,createdAt,provider]` 重置 `@Monitor('pending')`（父层轮询必换引用）
+   4. **平台能力映射**：`Linking.openURL` `want + startAbility`（openExternal
+      既有做法，失败展示「无法自动打开浏览器…」）；`expo-clipboard` `pasteboard`
+      （getData/getPrimaryText/setData PairPage/ConnectorsPage 先例）
+
+### D-061：T036 AccountPage 与设置入口的映射取舍
+
+RN `mobile/src/screens/Account.tsx`05 行）落到
+`pages/settings/AccountPage.ets` + `SettingsHomePage.ets` DS Bot 行的取舍
+
+   1. **authError/linkError 的单字段*：RN `useTeam().{authError, error:
+      linkError}` 在本工程`TeamStore.error` 单字段（code，@Trace）
+      横幅`error ?? (authError && linkError)` 落为 `bannerText()`：页
+      error 非空优先；否`store.error` 命中三条 `ACCOUNT_AUTH_*` code 时给
+      对应 zh 文案（i18n.ts:358-360 原词），非账号类链路错误不显示（RN
+      条件——RN 也只authError 置位时展linkError）。设置页「DS Bot」行
+      `!cloudSession && authError ? p.danger` 同理落为 `isAccountAuthError()`
+      判定
+   2. **CloudProviderIcon 缺资*：RN `CloudProviderIcon`（icons.tsx 
+      SVG 组件）无鸿蒙对应资源，provider 按钮退化为纯文字（label 保留
+      `PROVIDER_LABELS[id] ?? entry.label` 语义）
+   3. **reload/discover 的时序形*：RN `Promise.all` 两个读端点（均不
+      reject）改顺序 await，staleness `reloadSeq`（同 RN `reloadSeqRef`）；
+      RN discover 依赖 `computer?.server` 变化重跑——本页生命周期内电脑不会
+      切换，挂载时跑一次（TeamStore 新增 `computerServer()` 访问器）
+   4. **Settings 行扩*：`MgmtRow` 增可`@Param valueColor`（RN
+      `SettingsRow.valueColor` 既有参数，默认空= ink2 不变），供「DS Bot
+      danger 着色；RN Settings navigation focus 重载账号省略—
+      `onCloudAuthChange` 已覆盖全部会话变更（notifySession 级联，T034）
+    5. **UI 词条**：全部用 RN zh 原词（i18n.ts:349-357：账登录/需要登
+      已登退出登加载中当前服务器尚未配置可用的登录方式无法自动
+      打开浏览器…）；错误文案复T035 `signInErrorText`（含
+      'Auth server address must use https://' zh 词条）
+
+### D-062：T037 登录回调深链的冷/热分发形
+
+RN `App.tsx:159-193` `applyDeepLink` 登录回调分支落到鸿蒙的取舍：
+
+   1. **分发管道零新*：冷/热启动的深链分发（`EntryAbility.takeLink` 
+      `AppState.deliverLink` `Index.bindLinkHandler`）在配对/通知故事
+      就按链接种类无关实现 —`dsbot://auth/callback?…` `onCreate` /
+      `onNewWant` 原样投递，无需新代码；本任务落地为
+      `DeepLink.ets` `LINK_AUTH_CALLBACK` 常量 + `isAuthCallbackLink`
+      前缀粗判（供 Index 分流，真校验`parseMobileAuthCallbackUrl`
+      state 缺失code/error 双缺解析null 按未识别处理），以及
+      EntryAbility / module.json5 skills 注释更新
+   2. **takeWebAuthCallbackParams 不移*：该函数（cloud-auth-core.ts:217
+      RN web 专属 —从页URL 查询串剥 `code/state/error` 
+      `history.replaceState` 清址；鸿蒙端没有 web 面（isWeb false），
+      浏览器重定向直接`dsbot://auth/callback` 深链拉回，走移动路径
+      `parseMobileAuthCallbackUrl`
+   3. **completeCloudSignIn 的编排位*：RN App.tsx（Ability 层组件）
+      里调；本工程按既有架构放 `Index.applyDeepLink`（T038）——深
+      处理器统一Index 注册，Ability 不做异步编排
+
+### D-063：T038 Index 登录回调编排
+
+RN `App.tsx:165-193` `applyDeepLink` 登录回调分支落到
+`pages/Index.ets` 的取舍：
+
+   1. **分支形*：`parseMobileAuthCallbackUrl(uri)` 命中 
+      `completeCloudSignIn(authCb, {isWeb:false})`；失败吞掉（RN
+      `.catch(() => null)` try/catch null，AccountPage 
+      onCloudAuthUiChange 自刷新）；成功且 `pendingOffer` 非空
+      （登录前在配对的场景）→ `pairOffer` 预填 + `pairing = true`
+      （RN `setOffer` + `setAdding(true)`，强制回配对页续接）
+   2. **pendingOffer 真值口*：RN `finished.pendingOffer` JS
+      truthy' 不触发）；本工程`!== null && length > 0`
+    3. **签名变化**：`applyDeepLink` void async（completeCloudSignIn
+       是网络往返）；唯一调用`bindLinkHandler` 回调 fire-and-forget
+       （同 RN `void applyDeepLink(event.url)`），函数内部全捕获不外抛
+
+### D-064：T039 cloud-auth 对拍落地
+
+RN `cloud-auth.test.ts`12 行）`ohosTest/ets/test/CloudAuthParity.test.ets`
+1 用例：纯函数边行 2 + 客户端流 9）的取舍
+
+    1. **期望值生成方*：`gen-t039-cloud-auth-parity.mjs`（tmp 生成
+       家族）直RN v0.4.12 `cloud-auth-core.ts`，把 10 个用例的**全部**
+       输入Node 24 里复刻一遍得到权威期望值（t039-cloud-auth-parity-
+       expected.json）；T013（D-017）的差异：本轮调 `createCloudAuthClient`
+       客户端流，唯一 import（`randomToken`）用 Node 等价 stub 替换而非
+       剥除（randomToken=base64url(randomBytes)，keys.ts:26-28）。纯函数
+       真值表已在 LinkParity（D-017），本表只补边行（prefix 路径 auth-info
+       `javascript:` issuer fail-closed、`DSBOT://` 大写、userinfo 拒绝
+       https 伪装）
+    2. **客户端流注入*：`CloudAuthClientDeps` 全依赖注入（内存
+       KeyValueStore + 脚本 CloudFetchFn + 可注now 时钟），RN 侧同
+       （node:test + fetch）；`held` 延迟应答模式（RN heldSessionClient
+       原样移植`HeldCall` + 5ms 轮询 `waitHeld`
+    3. **适配出表**：RN L569-601（取消在exchange revoke）、L660-695
+       （存储写失败 revoke）、L697-712（取消后迟到拒绝不污染错误位）三
+       延迟应答交错revoke 路径，与 L324-355（node:http 停滞 body 超时
+       不移植——同一authGen/sessionGen/withSessionLock 守卫机制已被
+       登出后迟到回答（L216-225）与新登录后旧刷新（L227-244）两用例等价
+       覆盖；web 变体（isWeb=true / takeWebAuthCallbackParams）不移植（D-062）
+     4. **实现细节**：RN `Promise.all` 并发单飞 两次顺序 invoke 后分
+        await（等价触refreshInFlight 合并，generator 侧仍Promise.all
+        对拍，t1===t2、tokenHits=1 一致）04 缓存用例需独立客户
+        （共享客户端会被先前 official-404 场景的缓存条目污染，generator
+        首版踩过：hits=0）；预置会话用手JSON 串（ArkTS 禁裸对象字面量）
+
+### D-065：T030 相册保存的平台映射（服务层）
+
+RN `save-image.ts` + `save-image-core.ts` + `photo-bytes.ts` 落到
+`services/ImageSave.ets` 的服务层映射（查看器 UI 层的差异已在 D-057
+此处补齐 04 此前缺登记的服务层部分）
+
+    1. **免权限保存路*：RN Android 10+ expo-media-library
+       （MediaStore + 运行时授权）；鸿`WRITE_IMAGEVIDEO` 是受限开
+       权限，三方应用拿不到，改走安全组件路径——`SaveButton` 点击即授
+       0 秒窗口），窗口内 `photoAccessHelper.MediaAssetChangeRequest.
+       createImageAssetRequest(context, fileUri.getUriFromPath(临时文件))`
+       + `applyChanges` 落系统相册，**全程免权限弹*
+    2. **能力探测口径**：RN `Platform.OS === 'android' && Version >= 29`
+       对应鸿蒙 `canIUse('SystemCapability.FileManagement.
+       PhotoAccessHelper')`（`canSaveToGallery()`，D-057 1 条消费）
+    3. **分享的临时落*：RN 分享前把字节写成 cache 文件再交
+       `Share.share`；鸿蒙同构——`cacheDir/shared-photos/{时间戳}-{随机}/`
+       + `systemShare.ShareController`（UTD `general.image`、DETAIL 预览
+       SINGLE）；成功不删（面板在读）0 分钟 TTL `pruneSharedPhotos`
+       惰性清扫，失败 `discardDir` 删半成品
+    4. **错误模型 1:1**：`PhotoError`（Error & {code}）
+       `photoUnavailable`' 哨兵undefined）、`saveFailure` 三分
+       （unsupported-format/unsupported/兜底）、`galleryName`（剥路径
+       分隔/控制字符、按 MIME 补扩展名、空回退 'DS Bot'）逐行对齐
+       save-image-core.ts；zh 文案内联（RN i18n.ts:144-155）带原文注释
+    5. **photo-bytes 归一**：photo-bytes.ts 纯函数层零差异移植（trim
+       空抛 empty-photo→Base64Helper.decodeSync→空字节empty-photo），
+       对拍T033（US3Parity，D-017 生成器家族）
+
+### D-066：web 平台变体整批不移植（本轮收口确认
+
+RN mobile Expo Web 保留整批 `.web.ts` 平台变体（`git ls-tree` 实查
+v0.4.12 14 个）：`confirm-danger.web.ts`、`PairCamera.web.tsx`
+`composer.enter.web.ts`、`document-view.web.tsx`、`storage-key.web.ts`
+`storage.web.ts`、`BrowserSession.web.tsx`、`app-update-native.web.ts`
+`attachment-picker.web.ts`（`prepareWebFiles`/剪贴拖放）
+`file-download.web.ts`、`gate.web.ts`、`notifications-native.web.ts`
+`save-image.web.ts`、`share-file.web.ts`；另有文件内 `Platform.OS === 'web'`
+分支（`Account.tsx`、`Chat.tsx`、`NeedsYou.tsx`、`Pair.tsx`
+`context.tsx`、`ui/avatar/host.ts`）*鸿蒙端无 web 面，全部不移*—
+只取各文件的原生（`.ts`/`.tsx`）路径；已单独登记过cloud-auth web 变体
+D-062，documents.ts 3MB web 单发限制（无分块上传回退）随 D-058
+不移植。本条为整批收口确认，防后续误当缺口补
+
+### D-067：扫码配ScanKit 接入（决策先行，实现T044/T045
+
+RN `PairCamera.tsx`5 行瘦封装 `PairCamera.web.tsx`（web 返回
+null，D-066）落到鸿`common/Scanner.ets` + `pages/PairPage.ets`
+
+    1. **扫码引擎**：RN expo-camera `CameraView`（barcodeTypes:['qr']
+       `onBarcodeScanned` 回调）；鸿蒙对位 `@kit.ScanKit`——相机帧解析
+       URI 回调、相机不可用降级均由框架承担，不再自CameraView 等价物
+       `busy` RN `onBarcodeScanned` undefined 防重复触发；鸿蒙
+       在回调侧同款门控
+    2. **权限语义**：RN `useCameraPermissions()` 未授权时整块降级
+       「Use the camera」强调按钮（点按请求授权）；鸿蒙对位——未授权/
+       拒绝时不出相机画面，给等价的请求入口，拒绝后回退手输/粘贴
+       （PairPage 既有输入框不因扫码缺失而失效，RN 同语义）
+    3. **识别结果复用**：扫码拿URI 字符串后`data/Pairing.ets` 既有
+       解析（`dsbot://pair` 深链同源），扫码层不做二次校验（RN
+       `onScan(data)` 同样只透传字符串）
+    4. **形状差异**：RN 预览260×260 圆角卡片内嵌配对页；鸿蒙保留
+       尺寸/圆角形态，ScanKit 的取景器样式以框架默认为准（对齐 RN 
+       自绘扫描框的瘦封装风格）
+
+T041 台账收口时点：`direct-host` 验证边界一项经核对已由 **D-045**
+（US5，direct-host.ts/upgrade-reject.ts/socket-close.ts 不移+ 引用
+证据）完整覆盖，A-13/A-14/A-15 三行已按 D-045 翻写，本批不重复开条
+
+### D-068：US11 终端拒绝 + 配对页云登录卡（T043，Pair.tsx/link.ts ±200
+
+对齐 RN v0.4.12 `screens/Pair.tsx`（云卡片整段）与 `team/link.ts`
+（终端拒重连节流）的收口登记
+
+1. **终端拒绝停一切重*（`TeamStore.ets`）：`connect` catch 撞上
+   `NOT_PAIRED`/`PAIRING_REJECTED`（RN `rejected()`，link.ts:71）时—
+   清挂起的 retry 定时+ `team = undefined`*不再 scheduleRetry**
+   （RN link.ts:542-548 "stop every form of automatic reconnect"）
+   revision 刻意不重置：RN `setTeam(null)` 同样只清 team，revision 
+   单一 useTeamLink 闭包持有；电脑端状revision 单调，同机重配对
+   回退，行为一致
+2. **账号错误 30s 节流**：`scheduleRetry(authFailed)` RN
+   `reconnectDelayMs`（link.ts:79-82）——authFailed 
+   `AUTH_RETRY_MS=30_000`（新增常量，link.ts:22），否则
+   `hadLink && failStreak===0 ? 0 : RETRY_MS`；catch 侧以
+   `isAccountAuthError(failure)` 判定（CloudAuth.ets 模块级，TeamStore
+   CloudAuth 无环）。`handleClose`/hello-null 两处维持无参调用
+   （RN `scheduleReconnect()` 同形）
+3. **配对页云登录*（`PairPage.ets`）：needsSignIn/authIssuer/
+   providers（官方三件套初值）/cloudSession/pendingSignIn/startingSignIn
+   六状+ lastOffer(referenced by `lastOfferRef`)；`pair(uri)` 重构
+   RN try 形态（Pair.tsx:43-67），catch `isAccountAuthError` 
+   lastOffer、空输入框回填、亮卡、`fetchRelayAuthInfo(parsedServer)`
+   issuer（Pair.tsx:51-60）；`reload`（挂+ `onCloudAuthUiChange`
+   订阅，会待定流顺await，时seq 守卫）登录落定自动续接原
+   配对（Pair.tsx:95-101）；`discover`（needsSignIn||pending 
+   `fetchCloudAuthProviders`）；`startSignIn`（beginCloudSignIn
+   startAbility 拉浏览器，resolvedOffer link||lastOffer||pending
+   深链 offer 已在 aboutToAppear editUri/lastOffer，链尾覆盖）
+   `handlePendingCompleted` 续接配对；卡片形hover radius.card/
+   padding 12/间距 10，已登录行「displayName||email||已登录 退出登
+   pill，未登录 Flex wrap provider pills + compact
+   `CloudSignInPending`（Pair.tsx:174-215 + styles.cloudCard 一行行对齐）
+4. **错误文案收敛**：`pairingErrorText` = RN `errorText`（link.ts:715-722
+   ——`ACCOUNT_AUTH_*` 三码zh（i18n.ts:358-360 原词，与 AccountPage
+   同源）；`pairingErrorResource` `NOT_PAIRED`/`PAIRING_REJECTED` 
+   host_offline 组移rejected 组（error_rejected 诚实文案，R16-B1 
+   释保真）。主页面横幅走既`common/Errors.ets`（NOT_PAIRED 已映
+   error_rejected），终端拒绝后可读状态由 ChatPage 横幅承载
+ 5. **已知偏差**：①卡片 provider pills 无品牌图标（RN
+    `CloudProviderIcon`，鸿蒙无品牌 SVG 资源，文pill 先行，同
+    AccountPage 处理）；②`reload` `t(authErr)` 落为
+    `signInErrorText(authErr)`（带兜底文案，AccountPage reload 同形）；
+    ③退出登fire-and-forget `.catch` 兜底（RN `void
+    signOutCloudAuth()` 裸调，鸿蒙侧重未处理 rejection 防崩）；④RN
+    link.ts `subscribeCloudAuth`（云登录态变化触发立即重拨）不在
+    T043 范围（spec US11 仅要求终端拒绝停重连 + authError 横幅），如后
+    续需要另开任务
+
+### D-069：US12 扫码配对实现映射（T044/T045，按 D-067 决策落地
+
+`common/Scanner.ets`（新建，T044 `pages/PairPage.ets` 扫码入口改接
+（T045）的实现登记，决策框架见 D-067
+
+1. **门面而非组件**：RN `PairCamera.tsx` 是页260×260 预览+
+   `useCameraPermissions` 降级按钮；鸿`scanBarcode.startScanForResult`
+   是全屏模态系统扫码页（相机帧解析/取景识别回调全由框架承担），
+   页内无预览帧可嵌——落*模块级门* `scanQrCode()`，形状与
+   A-02 已真机验证的既有扫码路径一致（`startScanForResult` 调用点从
+   PairPage 内联迁入 Scanner.ets，行为等+ 权限流程补全）
+2. **权限流程**：`requestPermissionsFromUser`（RN
+   `requestPermission()` 对位；已授权幂等放行，未授权弹系统框
+   module.json5 user_grant + camera_reason 既有声明承载 reason/
+   usedScene）；拒绝（含「不再询问」）`denied` 哨兵。RN 的独
+   「使用相机」降级按钮不单独复刻——权限请求入口就是「扫描二维码
+   按钮本身；拒绝后`pair_camera_unavailable`（「相机不可用或权
+   被拒，请改用粘贴链接。」）提示并回退手输/粘贴（RN 拒绝时仅保留
+   按钮、无文案，此处多给一句提示，属增强不属缺失）
+3. **ScanOutcome 哨兵**（判别联合摊平）：`uri`（识别成功，非空即唯一
+   「继续配对」信号）/`denied`（权限拒`failed`（上下文未就绪
+   相机不可用、拉起失败、用户关闭扫码页）；三者全= 用户取消/
+   结果，静默回退。`scanQrCode()` 永不 reject。用户取消静默是
+   实现的收敛（旧实现把取消也当「相机不可用」提示，RN 页内预览
+   「取消」概念，无对拍源，按不误报收口）
+4. **识别结果复用**：扫码只透传 URI 字符串（RN `onScan(data)` 
+   形），解析归 `data/Pairing.ets` 既有路径，扫码层零校验（D-067
+   3 点兑现）
+5. **busy 门控**：RN `busy` 时把 `onBarcodeScanned` undefined；鸿
+   `PairPage.scan()` 入口自查 `busy`（系统扫码页模态、一
+   resolve，无连发回调可挡）
+
+### D-070：US6 侧栏拖拽重排（T046，TeamList 排序 + 桌面 sidebar 拖拽的移动端落地）
+
+RN 移动端 `TeamList.tsx` v0.4.12 只按 `orderConversations` 展示（拖拽是桌面端
+`client/sidebar.js:885-949` 的能力），spec US6 要求把拖拽带到移动抽屉。落地取舍：
+
+1. **纯函数层**：`data/SidebarOrder.ets` 1:1 移植 `ds-bot/src/shared/conversation-order.js`
+   （`activityTime`/`comparePinOrder`/`orderConversations`/`reorderIdList`）。`unknown`
+   入参按调用点收窄为 `number | undefined`；`reorderIdList` 的 `null` 摊平为 `undefined`；
+   排序对象用 `OrderEntry`/`OrderItem` 接口承载，`SidebarList.SidebarEntry` 以
+   `implements OrderEntry` 挂接。排序 comparator 首键 `pinned` 恒排前 → 输出天然分区
+   （置顶块在前），`SidebarList` 据此切出置顶/未置顶两段。
+2. **手势**：走平台原生 `List` + `ForEach(...).onMove`（API 12+）——系统提供长按浮起、
+   快照跟手、让位回流、边缘滚动、落位动画；只有**置顶组**的 ForEach 挂 `onMove`，
+   未置顶组 / Agent / Main Bot 磁贴不挂 → 不可拖、不可作落点（桌面只有 pinned 行
+   `draggable` 同款约束）。**不**自造 LongPressGesture + PanGesture + translate 的组合
+   （原生 onMove 语义更稳、与桌面「半行落点」由框架接管）。
+3. **落手映射**：`onMove(from, to)` → `target = 拖前置顶组[to]`、`position = to > from
+   ? 'after' : 'before'`（splice 展开即桌面 `onDropRow` 的 `dropHalf` 序号化等价物）。
+   `reorderIdList` 预校验无效（原地/非法）不发请求（桌面 `if (!next) return`）。
+4. **intent-based pin-order 移动**：只发 `MgmtApi.pinOrder(moveId, targetId, position,
+   sectionId, baseOrder)`（`pin-order` 端点，桌面 `sidebar.js:929` 的
+   `{moveId,targetId,position,sectionId,baseOrder}`），**不写序号**——host 在
+   `withSidebarLock` 里按 live 状态重算 `pinOrder` 并事务性 stage/commit 落盘（失败回滚
+   由 host 负责），回包 state 经 `callWrite → TeamStore.applyState` 落地。
+5. **本地预览与收敛**：`onMove` 动画契约要求数据源同步变更 → 置顶组维护 `@Local
+   pinnedRows`（`@Monitor` 盯 `store.revision`/`query` 重建）。落手时本地 splice 只作
+   落位预览；host 回包（revision 变化）后重建为权威序自然收敛。发送失败仅 hilog，不弹层
+   ——下一轮回包按 live 序自愈回真实序（桌面「无乐观更新」的 onMove 最小等价物）。
+6. **跨分区**：拖到别分区行上自动归入目标行所在分区（`sectionId = targetSec`，桌面同款）；
+   **重启保留**：顺序持久化在电脑端 roster，手机端无本地顺序。
+7. **形状差异**：抽屉是平铺列表（RN 移动端不渲染分区头，分区只影响置顶排序桶），
+   因此**分区拖拽（`section-order`）无 UI 载体**——`MgmtApi` 侧保留声明不接 UI。
+
+### D-071：US7 Deep View 0.4.0（T047，ShownView / DeepViewCard / inline-views）
+
+RN v0.4.12 `screens/chat/view.tsx`（±355）+ `ui/DeepViewCard.tsx`（195 新增）+
+`screens/chat/inline-views.ts`（±127）落到鸿蒙的取舍：
+
+1. **DeepViewCard 帧**：`view/DeepViewCard.ets`（377 行，T022 已落、本轮核对 1:1）——
+   `active`（92%/≤560/阴影+描边/radius12）、`settled`（整列宽/radius16）、`unframed`
+   （整列无框）三变体 + 标题行（标题/第二行/徽标/关闭）× 按钮行 × 错误行；
+   `accentInkOf` 用同款对比度公式本地算主按钮文字色。与 RN `DeepViewCard.tsx` 逐行对齐。
+2. **ShownView 节点补全**（`view/ShownView.ets`，本轮从 ~1796 行扩到 ~2500 行）：
+   补齐 RN `Node` switch 里此前缺失的节点 —— `badge`（色随 tone 胶囊）、`image`
+   （https 直显/否则 alt 或「在电脑上查看」+caption）、`steps`（状态点 + 标签·时间 + 明细）、
+   `tabs`（横滚标签条 + 当前标签内容，新 `BlueprintTabs` 组件）、`input`（单/多行文本域入
+   inputs）、`flow`/`math`/`map`（摘要 callout，不在此画图）。`choice` 升级为
+   `BlueprintChoice` 组件：支持 `multi` 多选与 `allowCustom` 自定义草稿；`options` 补
+   `allowCustom`（提交门 + 自定义文本）。
+3. **inline-views helper**：`data/InlineViews.ets` 追加 RN `inline-views.ts:123-190` 五个
+   纯函数 —— `toggleOptionSelection`/`applyCustomOptionText`/`effectiveOptionSelection`/
+   `applyChoiceCustomDraft`/`initialChoiceCustomDraft`（ArkTS 用 `Set<string>`/`string[]`，
+   `null`→`undefined` 哨兵；多选值用 `ViewInputs.setList` 作数组随 `view-reply` 带出）。
+4. **已知未完成（诚实登记）**：
+   - **markdown deep-view fence 渲染**（`markdown.tsx` 新增 `registerDeepViewFenceRenderer`
+     + `compileDeepUiLang`/`checkShownView`）：依赖桌面 deep-view DSL 编译器，本轮**不移植**
+     —— ```show_view 围栏在正文里暂按原代码块渲染，ChatItems 的专用 view 行/尾卡不受影响；
+   - **markdown 图片 PhotoActions**（`markdown.tsx` 的 fetchMarkdownImage/PhotoActions）：
+     跨 image-cache/photo-actions，另属附件故事，本轮不动；
+   - **图表 `scatter`/点按固定/「…」菜单**：现有 `BlueprintChart` 用 ArkUI Canvas 自绘
+     （柱/横条/折线/面积/环形 + 图例隐藏 + 看表切换），RN 的 scatter 分支与 pinned 菜单
+     未加（散点走「带 id 也算控件」的判定保留，见 `viewHasControls`）；
+   - **草稿持久化**（RN `usePersistentState`/`useDrafts`）：`ShownViewCard` 的 `ViewInputs`
+     仅内存态，重新挂载即丢草稿；RN 按 draftKey 落盘。转写自定义值仍随提交带出。
+   以上四项为 T047 之后的补齐项，已在此存照防遗漏。
+
+### D-072：US8 多主题（T048/T049，tokens-core + settings 外观）
+
+RN v0.4.12 把色板引擎拆到 `ui/tokens-core.ts`（87 新增）+ `mobile/App.tsx` 的
+`ThemeProvider`，`palette(dark, {theme, accent, themes})` 从**电脑端 team prefs**解析
+主题（内置 5 套 + `my-…` 自带），手机只跟随、Settings 外观仍是 system/light/dark 三档：
+
+1. **引擎移植**：`common/ThemePalette.ets`（~360 行）1:1 移植
+   `ds-bot/src/shared/theme-palette.js` —— `BUILT_IN_THEMES`（deepseek/mono/paper/
+   moonlight/fei × light/dark × 8 色逐字）、`resolveThemes`（内置 + `USER_THEME`
+   `/^my-[a-z0-9-]{1,28}$/` 且过 `cleanTheme`）、`cleanTheme`（label 非空 ≤40 + 8 色须
+   `#rrggbb`，非法剔除）、`derivePaletteTokens`（ink/ink2/ink3/line/hover/accentInk…）、
+   `accentIn`/`darkAccent`（7 个预设主色暗档）/`accentInk`/`rgba`/`luminance`/`contrast`。
+2. **旧 Palette 桥接（关键决策，向后兼容）**：RN 新 `Palette` 是 24 字段；本工程既有
+   `common/Theme.ets` 的 `Palette` 是全 UI 在用的 30+ 字段旧形状。`themedPalette()` 把新
+   token 映射回旧字段（bg←main/ink/ink2/sub←ink3/card/home←sidebar/hover/line/hair←line2/
+   bubbleThem←bubble/bubbleMe←user/accent/danger/green/star… 见 `applyTokens`），**不改任何
+   既有调用点**，避免全量 `colors().xxx` 重构。
+3. **生效口径（灰度）**：`AppState.setTeamTheme(theme,accent,themes)` 仅在电脑端**显式**
+   指定了主题名（非空且非 `system`）/ accent / 非空自带主题时置 `teamThemeReady=true`，
+   `colors()` 才走 `themedPalette`；否则沿用既有明暗板。理由：RN 默认即 deepseek，
+   但本工程既有 UI 建立在旧明暗板上、配色调用点多且无法在本轮逐屏视觉核对，默认切色板
+   风险过大 → 采用「电脑端设了才跟随」的灰度，设了即 1:1 跟随（含 my-* 自定义）。
+4. **数据接线**：`Models.TeamPrefs` 增 `themes: Record<string,Object>`；`Parse.parseTeamPrefs`
+   解析 `themes`（isRecord 才收）；`Merge` 既有 prefs 整块合并已覆盖；`TeamStore.applyState`
+   把 `team.prefs` 下发给 `AppState`，断开/换电脑时 `clearTeamTheme()` 复位。
+5. **T049 外观区无新增选择器**：RN `Settings.tsx:83-84` 外观仍是三档 `Choice`（system/
+   light/dark = 本地明暗偏好）。主题名/accent/自带主题是电脑端团队设置，手机端不设选择器、
+   随 `team.prefs` 自动跟随。`SettingsHomePage` 外观区保持三档并加注释说明；
+   `persist()` 仍写本地 `Prefs.theme`（明暗）。此项「主题列表/accent 选择」在 RN v0.4.12
+   移动端并不存在，按「RN 源码为准」不实现（任务描述为推测）。
+
+### D-073：US9 手机应用更新通道（T050/T051，app-update + app-update-store）
+
+RN `mobile/src/team/app-update.ts`（纯逻辑）+ `app-update-store.ts`（状态机）是 Android
+自更新的完整链路（GitHub Release 找 APK → 下载 → sha256 → 系统安装器）。鸿蒙不能自装 HAP
+（D-001），落地取舍：
+
+1. **引擎移植**：`services/AppUpdate.ets`（~1200 行）逐段对齐 RN —— semver 解析/比较
+   （RN 用 BigInt，这里用「数字串长度 + 字典序」做任意精度比较，结果等价且不引入 bigint）、
+   `isEligibleVersion`（stable 拒 prerelease；alpha 收更新 prerelease 与同核 stable 转正）、
+   `normalizeUpdateChannel`/`defaultUpdateChannel`、`isSafeUpdateUrl`/`normalizeMirrorBase`、
+   `parseSha256Sums`/`parseGitHubDigest`/`parseReleaseMirrorUrl`/`stripDownloadTable`/
+   `formatMegabytes`、快照 `parseSnapshot`/`serializeSnapshot`、检查流程
+   （镜像清单 → releases API（304=unchanged）→ 非 alpha 的 403/429/5xx 退 latest）。
+   `isPrereleaseVersion` 保留 RN 的 `?.pre !== null` 口径（解析失败按 prerelease → 未知版本
+   默认 alpha）。
+2. **`services/UpdateService.ets` 保持原职责**：它仍是「电脑端 `update-check` 端点 + 跳应用
+   市场」的薄封装（页面既有的 DS Bot / DSH 段在用）。手机自身更新引擎另立 `AppUpdate.ets`，
+   是因为两者语义完全不同（同 RN 也是两个文件）；`AppUpdatePage` 同时用二者。
+3. **安装 → 应用市场**：`AppUpdateStore.install()` 保留 RN 的 `installing` 过渡，但只
+   `ports.openStore(release)`（AppGallery/发行页），随即回到 `available`；`downloading`/
+   `ready` 在本端不可达（常量保留以对齐 RN 词表）。RN 的 `cached`/`bytesWritten`/
+   `progress` 字段同样保留但不推进。
+4. **资产名与镜像清单换名**：RN `androidApkName()`/`*-android.json` → 鸿蒙
+   `harmonyHapName()`（`DS-Bot-<version>-harmony.hap`）/`latest-harmony.json`、
+   `alpha-harmony.json`。GitHub Release 若没有同名 HAP 资产，检查结果为 up-to-date
+   （与 RN 找不到 APK 资产时的行为一致）。
+5. **网络层**：RN `fetch` → `@kit.NetworkKit` `http.createHttp()`（15s 连接/读取超时、
+   `expectDataType: STRING`、读 `etag` 头、`request.destroy()` 收尾）。RN `fetchSafe` 还会
+   校验「重定向后的最终 URL」；鸿蒙 http 不回报 final URL → 只校验请求地址（`isSafeUpdateUrl`）
+   与清单/notes 里的外链。`fallbackLatestRedirect` 因此用请求地址解析 tag（RN 用 response.url）。
+6. **`dismissed` 与 `updatePromptedVersion`（鸿蒙新增）**：RN 没有「不再提示」；任务书要求
+   「已提示版本不再弹」。实现为 `AppUpdateStore.dismiss()`：记下当前 release 版本到 prefs
+   `updatePromptedVersion`，同版本再检查仍保持 `dismissed`；更新的版本出现则恢复 `available`。
+   prefs 里同名前六个键（`updateMirror/updateChannel/autoUpdate/updateCacheVersion/
+   updateCheckAt/updateSnapshot`）与 RN 一致，落在 `Prefs` + `Store.ets`。
+7. **可注入端口**：`AppUpdatePorts`（readPrefs/writePrefs/checkUpdate/openStore/
+   currentVersion/now）让 T052 对拍能在无网络/无真 prefs 下跑状态机（等价 RN 测试的
+   `globalThis.__updMocks`）。
+8. **页面接线**：`AppUpdatePage.ets` 顶部「手机应用」段改为 RN `AppUpdate.tsx` 的内容
+   （当前版本 / 状态 / 主按钮 / 更新内容 / 错误）+「更新偏好」段（自动检查开关、Stable/Alpha
+   分段、下载镜像行内编辑、立即检查、打开发行页）；既有的 DS Bot / DSH 段保留（电脑端
+   `update-check`，与本页原有的「应用市场」入口）。启动检查在页面 `aboutToAppear`（RN 是
+   App 启动的 `startAppUpdateMonitor`；鸿蒙无全局 monitor，页面级触发 + 4h 快照节流等价）。
+
+### D-074：US9 Release Notes（T051，release-notes + ReleaseNotesModal）
+
+1. **语义移植**：`data/ReleaseNotes.ets` —— `RELEASE_NOTES_SEEN_KEY`
+   （`dsbot.release-notes.last-seen-version`，落 `SecureStore`/preferences）、`parseSemver`/
+   `cleanSemver`/`compareSemver`/`isNewerRelease`、`getReleaseEntry`（精确优先、prerelease
+   回退 base）、`pendingReleaseVersions`（同周期 prerelease 回退同一 base 不重复弹）、
+   `selectReleaseNotes`（zh-TW→zh→en / zh→en / 其他→精确→base→en→首个）、`safeHttpsUrl`、
+   `seedFreshInstallReleaseNotes`、`checkMobileReleaseNotes`（首启静默记版本、升级只弹当前、
+   落盘失败保持未见）。
+2. **数据生成**：`data/ReleaseNotesData.ets`（36 个版本、zh/en 逐字）由
+   `tmp/gen-release-notes-ets.mjs` 从 `ds-bot/src/shared/release-notes-generated.js` 机械
+   生成 —— 手抄 49KB 必漂移；重新生成即可跟上 RN 发布说明。
+3. **弹层**：`view/ReleaseNotesSheet.ets` 结构 1:1（半透明遮罩 + 居中卡片 maxWidth440/
+   maxHeight82%/radius16/0.5px 边 + 标题/日期/× + 滚动正文（intro/圆点列表/outro）+ 赞助块
+   （标题 +「赞助」标签 + 正文 + 外链）+ 底栏「完整更新日志 / 知道了」）。RN `<Modal
+   transparent animationType="fade">` → 页面 `bindContentCover`（`ModalTransition.ALPHA`）。
+4. **任务书与 RN 源码不符之处（按 RN 为准）**：
+   - 「按钮（更新/稍后/不再显示）」——RN v0.4.12 弹层只有「完整更新日志」「知道了」；
+     没有「稍后/不再显示」按钮，也没有「更新」按钮。「不再显示」的实际机制是
+     `checkMobileReleaseNotes` 打开即把 `last-seen-version` 写盘（同一版本不再自动弹）。
+   - 「正文 markdown」——RN 弹层渲染的是纯文本列表（`block.items` 直接 `<Text>`），不做
+     markdown；保持一致。
+   - 「Alpha 预发布标记」——RN 弹层没有单独的预发布徽标；prerelease 与 stable 共用条目
+     （`getReleaseEntry` 回退 base）。保持一致。
+5. **入口与自动 host**：RN v0.4.12 只在设置「关于」里保留手动入口
+   （`settings-pages.tsx:787` `openMobileReleaseNotes`），`checkMobileReleaseNotes` 在移动端
+   没有任何调用点（自动 host 未接线）。鸿蒙按任务书「首启/升版弹一次」补接线：`Index`
+   启动调 `checkMobileReleaseNotes(selfVersionName(), identity.existed)`，命中则显示弹层；
+   手动入口同时保留在「关于」与「应用更新」页。
+6. **文案**：RN zh 词典缺 `What's new in v…`/`Sponsored`/`Got it`/`Full changelog`/
+   `No release notes…` 五条（实际会回退英文）。按本工程既有做法（T035 同类）补语义中文；
+   正文与赞助文案来自生成数据，与 RN 逐字一致。
+
+### D-075：US10 「需要你」页全量对齐（T053，NeedsYou.tsx）
+
+1. **结构 1:1**：「等你处理 / 新回复」分段（带计数）→ 来源药丸（16 头像 + 名字）→ 分组卡流
+   （decide/fix/suggest 头：6px 分组点 + 标题 + 剩余计数）→ 卡片（20 头像、名字、中点、
+   分组色标签、中点、相对时间；右侧「在聊天中查看」/「已处理」）→ 卡体。
+2. **卡体复用**：不重写卡片控件 —— kind 分派到 `view/PendingCards.ets` 的同一批 body
+   （Approval/ComputerAsk/Question/ShownView/Secret/Connector/Mail/Handoff/Learning）；
+   `room-paused`/`blocked` 用新 `CompactAction`（文本 + 胶囊按钮 + 错误行 + busy 门控），
+   走新增的 `UpdateApi.resumeRoomPause(roomId)` / `resume(botId, sessionId, roomId)`。
+3. **离开宽限（`useLeaving`）**：被处理掉的条目先以 0.52 透明度原位保留 900ms（右侧显示
+   「已处理」+ 摘要单行），随后移除；回来的条目从 gone 撤销。定时器在
+   `aboutToDisappear` 清理。
+4. **相对时间（`useClock`）**：任一条目 60s 内有更新 → 1s 刷一次，否则 15s；进入/离开
+   由 `restartClock()` 统一管理，卸载清 interval。
+5. **筛选**：来源 `inboxSourcesOf`；当前来源消失时回落「全部」（RN `activeWho` + effect）。
+6. **已读**：新建 `data/Seen.ets` 1:1 移植 `team/seen.ts`（`dsbot.seenAt`、合并写盘、
+   dirty 循环 + 单飞 flushing、`version()` 订阅）。`ChatPage.rebuildItems()` 调到
+   `markSeen(hostId, chatId, latest)`（latest = max(bot/room lastAt, 条目 time)），
+   对应 RN `Chat.tsx:532-541`。「新回复」= `inboxUnreadRepliesOf(team, hostId, isUnread)`。
+7. **`inboxTag`/`cleanPreview`/`roomTitle`/`hasOwnAction`**：移植进 `data/Pending.ets`
+   （标签中英：RN zh 只有 Approval→审批 / Question→提问，其余回退英文键；`cleanPreview`
+   剥 `[Browser handoff]` / `[Answer to question card]` / `[Question card]` /
+   `[A long message: …]` 前缀；`roomTitle` 只改写默认名 `You…`）。
+8. **平台映射**：`SectionList` → Scroll + Column 分组（条目量小，不追虚拟化）；
+   `useSafeAreaInsets` → `AppState.safeBottom`；`KeyboardAvoidingView` 不需要；
+   `Haptics.selectionAsync` 不移植（无统一轻反馈封装）；`onOpenConnector` → 覆盖层内
+   `pushPathByName('SetConnectors')`（RN 带 `focusId`，鸿蒙 ConnectorsPage 无该参数）。
+9. **草稿/擦除**：`drafts Map` + `SensitiveWipeRegistry`，四路擦除：卸载 / 掉线（
+   `@Monitor('store.online')`）/ feed `hello` / 退后台（`@Monitor('app.appForeground')`）；
+   `keepDrafts` 按 `question:`/`view:` 前缀清理（同 RN effect）。
+10. **已知近似**：浏览器 hold 的「有交接」判定用 `callId.length > 0`（RN `callId !==
+    undefined`；鸿蒙 `callId` 是 `''` 哨兵，空串按无交处理，避免误报）。
+
+### D-076：T054 文案核对（按 RN i18n 的**实际渲染值**回扫本轮新增串）
+
+1. **核对方法**：不读 `i18n.ts` 的 `MOBILE_ZH` 字面量，而是用 Node 24
+   `--experimental-strip-types` 直接 `import` RN `mobile/src/ui/i18n.ts` 并
+   `setLang('zh')` 后逐键取值 —— RN 的查找顺序是「`MOBILE_SENSE` 命中 → `MOBILE_ZH`，
+   否则 desktop `ZH`，再否则 `MOBILE_ZH`」，**desktop 词典通常覆盖同名移动端条目**
+   （例：`Phone app` 渲染成「手机 App」而非 i18n.ts 里写的「手机应用」；`Question`
+   渲染成「追问」而非「提问」）。只读源码字面量会把「被覆盖的移动端条目」当成真值。
+2. **修正清单（11 处页面文案）**：
+   - `pages/settings/AccountPage.ets`：`账号` → `账户`（t('Account')）。
+   - `pages/AppUpdatePage.ets`：`手机应用`→`手机 App`；`状态`→`运行状态`（t('Status')）；
+     `已是最新`→`已是最新版本`；`{v} 可用（size）`→`有新版本 {v}`；`更新检查失败`→
+     `更新失败`；小节 `更新内容`→`新内容`（t('What is new')）；`更新偏好`→`偏好设置`；
+     `重置`→`恢复默认`；`立即检查`→`重新检查`；`打开发行页`→`打开发布页`；
+     `本版本的发行说明`→`发布说明`（t('Release notes')）。
+   - `pages/settings/AboutPage.ets`：`手机应用`→`手机 App`；`发行说明`→`发布说明`；
+     小节 `许可与项目`→`许可`（t('Licenses')）；`项目主页`→`仓库`（t('Repository')）。
+   - `view/ReleaseNotesSheet.ets`：标题 `v{v} 的新变化`→`v{v} 更新内容`
+     （t("What's new in v{version}")）；空态 `这个版本还没有发行说明。`→
+     `当前版本暂无更新说明。`；回退标题 `发行说明`→`发布说明`。
+   - `pages/NeedsYouPage.ets`：页头 `需要你`→`收件箱`（RN NeedsSheet `t('Inbox')`）；
+     空态去掉「还没拿到电脑端的状态」分支，统一 `没有等你处理的事`（RN 不区分在线态）。
+   - `data/Pending.ets`：分段 `建议`→`Bot 的建议`（t('Suggestions')）；`inboxTagText`
+     由「只译 Approval/Question」改为完整真值表（Approval→审批、Question→追问、
+     Form→表单、Secret→密钥、Connector→连接器、Email→邮件、Computer→电脑、
+     Hand-off→交接、Goal→目标、Stopped→已终止、No model→未选模型、Paused→已暂停、
+     Proposal→提议、Alert→提醒）—— 纠正 D-075 第 7 点「其余回退英文键」的错误结论。
+   - `resources/base/element/string.json`：Pair 错误横幅 7 条按 RN zh 重写
+     （error_rejected / error_host_offline / error_server_unreachable / error_offline /
+     status_update_required / error_invalid_format / error_generic）。
+3. **不改的项（RN 原文就不是 zh 词条）**：`FileApi.uploadLegacy` 的超限错误是 RN
+   `upload.ts:215` 的裸英文 `Update DS Bot on the computer to send files larger than
+   2.8 MB`（不经 `t()`），鸿蒙保持英文 1:1；FilePick 的「20 个文件」与 ChatItems 的
+   「文件太大，无法预览」「在电脑上查看」等均与 RN zh 一致。
+4. **对既有差异条的更正**：D-074 第 6 点称 Release Notes 五条 zh 词条缺失、回退英文 ——
+   实为 desktop 词典已收录（`What's new in v{version}`→「v{version} 更新内容」等），
+   按真值改成中文，本条目取代该结论；D-075 第 7 点的标签译文更正见上。
+
+### D-077：T055 图标与标记跟随（icons.tsx v0.4.12 增量）
+
+1. **marks.tsx 本版无图形变更**：v0.4.7→v0.4.12 的 diff 只是 `client/*` → `shared/*`
+   的 import 路径（`characters/inks/mark-states`），`Mark/Avatar/RoomAvatar` 的绘制代码
+   逐字未变 → 鸿蒙侧无需跟随。（既有的「头像角标（?/工作点/主 Bot 星）」在鸿蒙
+   `view/Avatar.ets` 里尚未实现，属更早批次的存量缺口，不在本轮 delta 内，另记风险。）
+2. **新建 `view/Icons.ets`**：ArkUI `Shape + Path` 照搬 RN path 数据（`viewPort` 缩放，
+   描边宽按 `strokeWidth × size / viewBox` 折算）—— `IconInbox`（托盘）、`IconFile`、
+   `IconClose`、`IconPin`（置顶图钉，45°）、`IconGoogle`（四色）、`IconGitHub`、
+   `IconZhihu`、`CloudProviderIcon`（provider 分派，暗色知乎蓝 `#5b9cff`）。
+3. **落点**：
+   - `view/DrawerContent.ets`：头部按 v0.4.12 增加「收件箱」圆钮（`IconInbox` + 计数徽标
+     `formatInboxBadge`，`accessibilityText` 用「收件箱，N 件等你处理」），删除旧的
+     「需要你」文字行（RN v0.4.12 已收进圆钮）。
+   - `pages/NeedsYouPage.ets`：空态图标由系统 `doc_text` 换成 `IconInbox`（RN `InboxIcon` 22）。
+   - `pages/settings/AccountPage.ets` / `pages/PairPage.ets`：provider 药丸加
+     `CloudProviderIcon`（16 / 15）+ 8 / 6 间距 —— 取代 D-061 第 2 点与 D-068 第 5 点①
+     「无品牌图标、纯文字」的临时取舍。
+   - `view/Composer.ets`：文件条图标换 `IconFile`；图片/文件移除钮的 `Text('×')` 换
+     `IconClose`（RN `CloseIcon` 10）。
+   - `view/ReleaseNotesSheet.ets`、`view/DeepViewCard.ets`：关闭钮 `Text('×')` 换
+     `IconClose`（18 / 16，RN `CloseIcon`）。
+   - `view/SidebarList.ets`：置顶标记 `Text('📌')`（emoji）换 `IconPin`（RN `PinMarkIcon` 12）。
+4. **不建 `ImageIcon`**：RN 只在 **iOS** 的 composer 内联附件菜单用它；android 走
+   `Alert.alert`、鸿蒙走 ActionSheet，均不带图标 → 无调用点，不引入死组件。
+5. **未新增的图标**：RN 没有「更新通道」专用图标（AppUpdate 页只有文字/状态色）；
+   扫码入口在 RN 是相机实时预览（无图标），鸿蒙系统扫码页由框架绘制 → 不臆造图标。
+
+### D-078：ArkTS `url.URL` 的两处语义坑（T058~T060 验证期对拍暴露）
+
+对拍用例在设备上暴露了与 WHATWG URL 的语义分叉，均导致 Cloud 登录 / Relay JWT 关键链路
+fail-closed 误判，已按平台实际行为修正实现（`data/CloudAuth.ets`）：
+
+1. **`URL.origin` 只读且在解析期定型**：改 `protocol` setter 后再读 `origin` 拿不到新值
+   （仍是解析时的 origin）。RN 侧依赖 `new URL(u); u.protocol='https:'; u.origin` 得到
+   `https://host`（wss→https 归一），ArkTS 下该结果丢失 → 自托管 relay 的同源判定与
+   `trustedRelays` 校验全部失败，`resolveRelayTokenIssuer` 跨域自托管永远解析不出 issuer。
+   **修法**：不使用 `parsed.origin`，按 `scheme + '//' + parsed.host` 手工拼装。
+2. **`URLParams.get()` 缺键不返回 `null`**：类型声明是 `string | null`，实测缺键返回空串
+   或 `undefined`，直接 `!== null` 判断会把「没有 code/error 参数」的回调误判为合法授权回调。
+   **修法**：统一 `nonEmptyParam()` 把缺键 / 空串收口为 `null`，对齐 RN 的 `!value` 语义。
+
+> 验证结果：修正后 ohosTest 单测 **118/118 全绿**（此前 6 条失败：4 条属上述实现缺陷，
+> 2 条属用例自身写法缺陷——串行 await 冒充并发、fire-and-forget 落盘后过早断言）。
+> 横向提示：后续任何 `@kit.*` URL 处理代码都应按「不信任 origin 派生值、参数取值先归一」
+> 两条不变式写。
+
+### D-079：多主题默认色板取消灰度，全面对齐 RN deepseek（D-072 第 5 点关闭）
+
+**背景**：D-072 当初为规避「默认切 deepseek 的全 UI 视觉回归」，在 `AppState.colors()` 留了灰度：
+只有电脑端显式设了主题名 / accent / 自带主题才走新引擎，否则沿用旧明暗板。这与 RN 不符 ——
+RN `palette(dark, prefs?)` 里 `themes[prefs?.theme ?? ''] ?? themes.deepseek`，**无 prefs 时默认就是
+deepseek**。按「1:1 复刻」方针本轮取消灰度。
+
+**改动**（`common/AppState.ets`）：
+
+1. `colors()` 无条件走 `themedPalette(dark, teamTheme, teamAccent, teamThemes)`；空主题名在
+   `themedPalette` 内部回退 `deepseek`，与 RN 的 `?? themes.deepseek` 同义。
+2. 删除 `@Trace teamThemeReady` 灰度开关；`setTeamTheme` 仍写 `teamTheme/teamAccent/teamThemes`
+   并 bump `teamThemesRev`（`@Trace`，驱动 UI 重渲染）。
+3. **新增 palette 缓存**：`colors()` 在 `build()` 里调用极频繁，而 `themedPalette()` 每次要
+   `resolveThemes()` 重建主题表。按 `明暗|主题名|accent|rev` 组 key 缓存同一 `Palette` 实例，
+   key 不变直接返回（已确认全工程无 `colors().字段 =` 式改写，缓存安全）。
+
+**验证**：
+
+- 数值对拍：Node 直跑 RN `shared/theme-palette.js` 的 `derivePaletteTokens(BUILT_IN_THEMES.deepseek
+  .light/.dark)`，与鸿蒙 `ThemePalette.ets` 的 deepseek 常量逐项一致 —— light `main #fcfcfc` /
+  `bubble #eeeeee` / `user #070707` / `accent #4d6bfe` / `card #ffffff` / `sidebar #f7f7f7`，
+  dark `main #141414` / `card #1f1f1f` / `sidebar #1b1b1b` / `bubble #262626` / `ink #f2f2f2`，
+  `line/line2/tagBg` 的 rgba 也同值。
+- 真机：clean 构建 BUILD SUCCESSFUL → 部署 Smoke PASS → 截图分析（浅色底、我方气泡深色
+  `#070707`、发送钮 `#4d6bfe`、无白屏/无低对比度区域）。
+- ohosTest 118/118 全绿（`colors()` 改动不影响对拍用例——用例都直接断言纯函数）。
+
+**残留风险**：主题影响面广（每个屏的色值都来自 `colors()`），本轮只做了首页/会话页截图走查；
+若后续发现某页用旧明暗板硬编码色，按「改用 `app.colors().xxx`」逐个收敛（这类硬编码不属 delta）。

@@ -5,7 +5,7 @@
 > **`05-feature-parity.md`** 是功能视角的复刻清单（已完成 / 部分 / 未开始 / 平台降级 / 不做），后续安卓迭代先补该表。
 > 历史批次报告已删除 —— 结论都收敛进了这两份。
 
-**更新时间**：2026-12-06 23:52（GMT+8） · **方向**：Android（React Native）→ HarmonyOS NEXT（ArkTS/ArkUI）
+**更新时间**：2026-12-17（GMT+8，v0.4.12 同步批次验证收口） · **方向**：Android（React Native）→ HarmonyOS NEXT（ArkTS/ArkUI）
 **当前方针**：**一比一复刻 RN**，不再自造 UI。
 
 > ⚠️ **签名材料不入库**：`build-profile.json5` 的 `signingConfigs` 段已摘掉（它与本机
@@ -21,12 +21,12 @@
 | 项 | 值 |
 |---|---|
 | 安卓仓库 | `E:/ai/ds-bot/DS-Bot`（不是 `E:/ai/ds-bot`） |
-| 基线 commit | `75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104`（tag `v0.4.7`） |
-| 鸿蒙版本号 | **`0.4.7` / `400799`**（2026-12-06 对齐安卓） |
-| 鸿蒙 `entry` | **89** 个 `.ets`（主模块；D-041 清理后） |
-| 路由（`router_map.json`） | **27 条** |
-| 单测（`ohosTest`） | **40 个用例全绿**（D-041 清理后；含 D-017 对拍 25 个 + docx 管线 4 个） |
-| 形态 | 可编译、可装模拟器；主链路（配对 → 加密链路 → 团队/会话 → 通知 → 管理台）已通 |
+| 基线 commit | `f45bf59c9820616ed0d774d96eb2dc28f51a9288`（tag `v0.4.12`，2026-12-16 起同步批次基线；旧基线 `75ad7f7bd` / `v0.4.7`） |
+| 鸿蒙版本号 | **`0.4.12` / `401299`**（2026-12-16 对齐安卓，T040；`pack.info` 实查落包） |
+| 鸿蒙 `entry` | **117** 个 `.ets` / 49234 行（主模块；2026-12-17 验证批次后实测，较 T042 收口时 +9 文件：`view/Icons.ets`/`data/SidebarOrder.ets`/`data/InlineViews.ets`/`data/Seen.ets`/`data/ReleaseNotes.ets`/`data/ReleaseNotesData.ets`/`services/AppUpdate.ets`/`view/ReleaseNotesSheet.ets`/`common/ThemePalette.ets`） |
+| 路由（`router_map.json`） | **28 条**（+Account，T036） |
+| 单测（`ohosTest`） | **118 个用例**（13 个文件，全静态声明；设备 `aa test` 实测 **118 run / 0 Failure / 0 Error**，2026-12-17 验证批次。分布：Parity 28 / LinkParity 20 / US1Parity 15 / US3Parity 12 / US9Parity 12 / CloudAuthParity 11 / CryptoKAT 7 / LinkCrypto 4 / US2Parity 4 / SidebarOrderParity 4 / AlgorithmProbe 1） |
+| 形态 | 可编译、可装模拟器；主链路（配对 → 加密链路 → 团队/会话 → 通知 → 管理台 → 云端登录）已通 |
 | 签名 | **已配** `signingConfig: default`（debug profile 来自本机 `.sign/`，产 `entry-default-signed.hap`）；仓库**不含**签名材料 |
 
 
@@ -156,12 +156,13 @@ hdc shell "bm install -r -d -p /data/local/tmp/entry-default-signed.hap"
 "$HDC" shell "aa test -b io.github.fei2411.dsbot -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 180000"
 ```
 
-期望末行：`Tests run: 40, Failure: 0, Error: 0, Pass: 40`（D-041 清理后；此前为 51）。
+期望末行：`Tests run: 118, Failure: 0, Error: 0, Pass: 118`（2026-12-17 验证批次实测口径；历史值：T042 收口 102、D-041 清理后 40、再早 51）。
 
 ---
 
 ## 6. 踩坑记录（ArkUI）
 
+- **弃用 API 一律用 UIContext 版本**（2026-12-17 全量清理，构建弃用告警归零）：全局 `px2vp()` → `this.getUIContext().px2vp()`；模块级/Ability 内无 `this` 时用 `display.getDefaultDisplaySync()` 的 `width / densityPixels` 等价换算（Ability 内封装 `toVp()`）；全局 `animateTo()` → `this.getUIContext().animateTo()`；`getContext(this)` → `this.getUIContext().getHostContext()`（可能 undefined，必须判空）；`AlertDialog.show()` → `this.getUIContext().showAlertDialog()`；`ActionSheet.show()` → `this.getUIContext().showActionSheet()`；`resourceManager.getStringSync(Resource)` → `getStringSync(r.id)`。
 - `Stack` 不支持 `.justifyContent()`。
 - V2 组件的 `@Param width` 与内置 `width` 属性冲突 → 改名（如 `panelWidth`）。
 - `LengthMetrics` 必须从 `@kit.ArkUI` 显式导入。

@@ -84,14 +84,14 @@
 |---|---|---|---|---|---|---|---|---|
 | L1-01 | L1 | `connection.ts`（interface 区，20 个 interface） | `data/Models.ets` | 扩写 | 已完成（真机，1210 行；32 字段齐，`Prefs` 7 项齐） | — | 0 | 编译 + 真机-链路 |
 | L1-02 | L1 | `nav/pending.ts:pendingItemsOf/pendingCountOf` | `data/Pending.ets` | 新建 | 已完成（真机，411 行；含 inbox 分组 / dockFocus / chatTarget） | — | 1 | 真机-页面 |
-| L1-03 | L1 | `team/mark-state.ts` | `data/MarkState.ets` | 新建 | 未开始（语义散落在各页面本地状态） | — | 1 | 单测对拍 |
-| L1-04 | L1 | `team/optimistic.ts` | `data/Optimistic.ets` | 新建 | 进行中（真机，乐观插入已在 `ChatPage.send` 内联：`ChatItem.local = true` 先上屏；**缺** `requestId` 对账与去重） | `send` | 1 | 单测对拍 |
-| L1-05 | L1 | `team/settled.ts` | `data/Settled.ets` | 新建 | 未开始 | — | 1 | 单测对拍 |
+| L1-03 | L1 | `team/mark-state.ts` | `data/WorkMarks.ets` | 新建 | 已完成（v0.4.12 批次 T019：ownWorkOf/workPhrase/workMarkState/runningActivityOf 逐行对齐；`ui/phrases.ts` 的工作短语一并并入；arkts_check 0 错） | — | v4.1 | 单测对拍（T020） |
+| L1-04 | L1 | `team/optimistic.ts` | `data/Outbox.ets`（outbox 模块） | 新建 | 已完成（v0.4.12 批次 T019：乐观行经模块级 outbox 上屏，requestId = localId 幂等，`ChatPage.send/deliver/retry` 接线；`team/optimistic.ts` 在 v0.4.12 已并入 rows.ts 语义） | `send` | v4.1 | 单测对拍（T020） |
+| L1-05 | L1 | ~~`team/settled.ts`~~（v0.4.12 已不存在；settled 语义并入 `screens/chat/rows.ts` 的 reconcileOutbox/outbox 对账） | `data/Outbox.ets`（reconcileOutbox/OutboxHistory） | 新建 | 已完成（v0.4.12 批次 T019：sendBaseline/漏页扫描 checkOutboxHistory/confirmedAfter 读戳防晚到页退休；行合并 keysOf/keepSame 同文件） | `chat` 等读端点 | v4.1 | 单测对拍（T020） |
 | L1-06 | L1 | `screens/chat/markdown-model.ts` | `view/MarkdownModel.ets` | 新建 | 进行中（真机，解析仍内联于 `view/Markdown.ets` **709 行**，块类型已齐 `para/heading/code/quote/item/table/hr/image`；未独立成文件） | — | 1 | 单测对拍 |
 | L1-07 | L1 | `screens/chat/inline-views.ts` | `data/InlineViews.ets` | 新建 | 未开始 | — | 1 | 单测对拍 |
 | L1-08 | L1 | `screens/chat/learning.ts` | 并入 `data/Pending.ets` | 新建 | 已完成（真机，learning 提案并入 inbox 列表 `Pending.ets:318`） | — | 1 | 编译 |
 | L1-09 | L1 | `chat/enter-key.ts`、`chat/draft-text.ts` | `common/EnterKey.ets`（39 行）+ `Prefs` | 新建 | 已完成（编译；`enterToSend` 三态已落 `Prefs`） | — | 2 | 真机-页面 |
-| L1-10 | L1 | `chat/shimmer.ts` | `view/Shimmer.ets` | 新建 | 未开始 | — | 1 | 人工对图 |
+| L1-10 | L1 | `chat/shimmer.ts` | `view/Shimmer.ets` | 新建 | 进行中（v0.4.12 批次 T018：常量（MIN 0.35/MAX 1/STATIC 1/PHASE_MS 900）与 `initialShimmerOpacity` 已内嵌 `view/ActionRow.ets` 并原值导出，未独立 Shimmer.ets） | — | 1 | 人工对图 |
 | L1-11 | L1 | `team/notifications.ts`（分类/文案/深链） | `data/NoticeRules.ets` | 新建 | 进行中（真机，分类/文案**内联于** `services/NoticeCenter.ets:245-260`；未独立成文件） | — | 4 | 真机-系统通知 |
 | L1-12 | L1 | `team/app-update.ts`（semver/校验/白名单/节流） | `data/UpdateRules.ets` | 新建 | 未开始（`UpdateService` 只做 check + openStore，无 semver 比较 / 节流 / 白名单） | — | 5 | 单测对拍 |
 | L1-13 | L1 | `team/app-version.ts` | `services/UpdateService.ets:selfVersion` | 扩写 | 已完成（编译；`bundleManager.getBundleInfoForSelfSync` 取 `versionName (versionCode)`；v3.1 起与安卓同步为 `0.4.7 / 400799`，RN 侧也只用于设置页显示，不上报电脑端） | — | 5 | 编译 |
@@ -100,7 +100,7 @@
 | L1-16 | L1 | `team/memory.ts` | `data/Memory.ets` | 新建 | 进行中（真机走查，**内联于** `pages/mgmt/MemoryPage.ets` 553 行） | `memory-view` | 2 | 真机-页面 |
 | L1-17 | L1 | `team/usage.ts` + `ds-bot/src/client/usage-data.js:summarize` | `data/Usage.ets` | 新建 | 进行中（真机走查，**内联于** `pages/TeamUsagePage.ets` 936 行；`KIND_LABELS` 已对齐三级 fallback） | `usage` | 2 | 真机-页面 |
 | L1-18 | L1 | `team/seen.ts`、`team/notice-cursor-store.ts` | 并入 `services/NoticeCenter.ets` | 新建 | 已完成（真机；两套水位：状态轮询用 `SEEN_KEY`（inbox/botAt/roomAt），回补用 `CURSOR_KEY`（按 `hostDeviceId` 存 `{boot, seq}`，3s 节流 + `stop()` 强写）。v3.0 起回补链路真正跑起来 → D-015 关闭） | — | 4 | 真机-系统通知 |
-| L1-19 | L1 | `team/chat-cache.ts`（LRU 16 页） | `data/ChatCache.ets` | 新建 | 未开始（`ChatPage` 每次 `loadChat` 只取一页，无 LRU） | — | 1 | 真机-页面 |
+| L1-19 | L1 | `team/chat-cache.ts`（LRU 16 页） | `data/ChatCache.ets` | 新建 | 进行中（v0.4.12 批次 T019 已并入 roomHeadPart 语义到 `data/Outbox.ets`（群 head part 的读戳/基线口径）；**LRU 页缓存仍缺**，来回切会话重复拉取） | — | 1 | 真机-页面 |
 | L1-20 | L1 | `team/photos.ts`、`avatar-photo.ts` | `view/Avatar.ets` | 扩写 | 进行中（真机，66 行；首字母/色块已用，**图片头像回退链仍未接** —— `avatars:'ref'` 只到 `state`，未走 `image` 端点取图） | `avatar` | 2 | 真机-页面 |
 | L1-21 | L1 | `team/pair-input.ts`、`pair-fragment.ts` | `data/Pairing.ets` | 扩写 | 已完成（真机，85 行；配对串解析 + 手动输入） | — | 0 | 真机-页面 |
 | L1-22 | L1 | `ui/badge.ts`、`phrases.ts` | `common/I18n.ets`（**待新建**） | 新建 | 未开始（D-041 删掉了 3 行恒等函数占位文件，词条仍未抽） | — | 2 | 真机-页面 |
@@ -108,6 +108,15 @@
 | L1-24 | L1 | `ui/avatar/paint.ts`（假 canvas→SVG） | `common/Characters.ets` + `view/CharacterMark.ets` | 替换 | 已完成（真机；**在真 Canvas 2D 上重画**，不再拼 SVG。20 个剪影 path 全部移植，`Path2D` 手写 tokenizer，`destination-out` 做抠洞，`createLinearGradient` 做渐变；`fnv1a` 取色与 RN 对拍一致） | — | 2 | 人工对图 + 单测对拍 |
 | L1-25 | L1 | `ui/i18n.ts`、`ui/tokens.ts` | `common/I18n.ets`（**待新建**）、`common/Theme.ets` | 扩写 | 进行中（真机，`Theme.ets` 117 行已就位；`I18n` 占位文件已随 D-041 删除，词条仍硬编码） | — | 2 | 人工对图 |
 | L1-26 | L1 | `team/demo*.ts` | — | 作废 | 不做 | — | — | — |
+| L1-27 | L1 | `screens/chat/streaming-store.ts`（0.4.10 新） | `data/StreamingStore.ets` | 新建 | 已完成（v0.4.12 批次 T015：双通道 store/`streamingFrameOf` 载荷解析（D-047）；ChatPage `ensureStreamStore` 换绑接线 T019） | — | v4.1 | 单测对拍（T020） |
+| L1-28 | L1 | `screens/chat/tail-model.ts`（0.4.10 新，201 行） | `data/TailModel.ets` | 新建 | 已完成（v0.4.12 批次 T016：TailInput 13 分支 → TailCard 类 + kind 判别；模型已移植，渲染接线随 T022/T023） | — | v4.1 | 单测对拍（T020） |
+| L1-29 | L1 | `screens/chat/draft-state.ts`（0.4.10 拆出） | `data/DraftState.ets` | 新建 | 已完成（v0.4.12 批次 T017：纯函数逐行对齐；ChatPage `keepChatDrafts` 接线 T019） | — | v4.1 | 单测对拍（T020） |
+| L1-30 | L1 | `screens/chat/sensitive-wipe.ts`（0.4.10 新） | `data/SensitiveWipe.ets` | 新建 | 本轮 | — | v4.0 | 单测对拍 |
+| L1-31 | L1 | `team/cloud-auth-core.ts`（0.4.8 新，895 行）+ `cloud-auth.ts` | `data/CloudAuth.ets` | 新建 | 本轮 | relay `/v1/auth-info`（HTTP） | v4.0 | 单测对拍 |
+| L1-32 | L1 | `nav/pending.ts` v0.4.12（+255：待发队列/settled 对账） | `data/Pending.ets` | 替换 | 已完成（v0.4.12 批次 T014：Inbox PendingItem 扩展 + inboxSummary 1:1 + questionsForChat/viewsForChat 等；**注意**：+255 的「待发队列/outbox」语义规划期误标，实际落在 `data/Outbox.ets`（T019）） | — | v4.1 | 单测对拍（T020） |
+| L1-33 | L1 | `team/app-update-store.ts` v0.4.12（semver 状态机/通道/节流） | `services/UpdateService.ets`（扩写） | 替换 | 本轮 | — | v4.0 | 单测对拍 |
+| L1-34 | L1 | `ui/tokens-core.ts`（0.4.10 新，87 行）+ `tokens.ts`（palette 新签名） | `common/Theme.ets` | 替换 | 本轮 | — | v4.0 | 单测对拍 |
+| L1-35 | L1 | `team/release-notes.ts` v0.4.12（赞助块/Alpha 预发布） | `services/UpdateService.ets` 及弹层 | 扩写 | 本轮 | — | v4.0 | 单测对拍 |
 
 ### A.2 L2 · 能力调用
 
@@ -128,6 +137,11 @@
 | L2-13 | L2 | `team/app-update-native.ts` | — | 作废 | 不做（见 D-001） | — | — | — |
 | L2-14 | L2 | `ui/avatar/host.ts`（帧回调） | `view/CharacterMark.ets` | 替换 | 已完成（真机；ArkUI `Canvas` 的 `onReady` + 自绘帧，无外部 host 回调层） | — | 2 | 人工对图 |
 | L2-15 | L2 | `polyfills.ts`（expo-crypto） | `common/Globals.ets` | 扩写 | 已完成（真机，9 行；加密链路依赖它跑通） | — | 0 | 编译 |
+| L2-16 | L2 | `link/src/relay-transport.ts` v0.4.12（+191：JWT 白名单 `canSendCloudTokenToRelay`/`isOfficialRelayUrl`、探活重试、`/v1/link`） | `link/RelayTransport.ets` | 扩写 | 本轮（v0.4.12 批次） | — | v4.0 | 单测对拍 |
+| L2-17 | L2 | `link/src/direct-host.ts`（0.4.8 新，1025 行直连握手 + Relay 回退） | `link/DirectHost.ets` | 新建 | 本轮 | — | v4.0 | 编译 |
+| L2-18 | L2 | `link/src/upgrade-reject.ts`（0.4.8 新，109 行）+ `socket-close.ts`（关闭码归一化） | `link/UpgradeReject.ets` + 并入 `link/Transport.ets` | 新建 | 本轮 | — | v4.0 | 单测对拍 |
+| L2-19 | L2 | `team/upload.ts` v0.4.12（238 行：`stage-upload-*` 分块、`bot/conflict`+`expectedOffset` 续传、旧主机回退）+ `photo-bytes.ts`（39 行） | `data/api/FileApi.ets` | 替换 | 本轮 | `stage-upload-start/chunk/finish/abort`、`stage-image`/`stage-file`（回退） | v4.0 | 单测对拍 |
+| L2-20 | L2 | `team/save-image.ts` + `save-image-core.ts`（0.4.10：存系统相册） | `services/ImageSave.ets` | 新建 | 本轮（平台映射 photoAccessHelper，优先安全组件） | — | v4.0 | 真机-页面 |
 
 ### A.3 L3 · UI / 导航 / 动效
 
@@ -142,7 +156,7 @@
 | L3-07 | L3 | `screens/settings-pages.tsx`（812 行，7 屏） | `pages/settings/*.ets`（7 文件，3376 行） | 新建 | 进行中（真机走查；7 页全建） | B 组 | 2 | 真机-页面 |
 | L3-08 | L3 | `screens/Settings.tsx`（设置主页 11 项树） | `pages/settings/SettingsHomePage.ets` | 新建 | 已完成（真机，294 行；v2.7 起只剩「手机 / 通知与更新 / 应用」三组 9 项，团队级 6 项移到团队设置 → D-025） | — | 2 | 真机-页面 |
 | L3-09 | L3 | （Demo 原有诊断页，无 RN 对应） | — | 作废 | 不做（`pages/DiagnosticsPage.ets` 已随 demo 结构一起删除，调试开关并入「设置 → 应用 → 更新与诊断」。RN 无此页，不复刻 → D-24） | — | — | — |
-| L3-10 | L3 | `screens/TeamList.tsx`（206 行） | `view/SidebarList.ets` | 替换 | 进行中（真机，372 行；已按 RN 改为**单团队扁平列表**：Main Bot 磁贴 + 其余 Bot/群合并排序 + 未读数口径对齐 `TeamList.tsx:122`。旧 demo 的「多团队卡片 → 团队详情」两级列表 `view/TeamList.ets` 已删 → D-24） | — | 1–2 | 真机-页面 |
+| L3-10 | L3 | `screens/TeamList.tsx`（206 行） | `view/SidebarList.ets` | 替换 | 已完成（真机基数，555 行；**单团队扁平列表**：Main Bot 磁贴 + 其余 Bot/群合并排序 + 未读数口径对齐 `TeamList.tsx:122`。US6 置顶组拖拽重排走原生 `onMove` + `pin-order` intent，排序纯函数落 `data/SidebarOrder.ets`，见 D-070；旧 demo 两级列表 `view/TeamList.ets` 已删 → D-24） | `pin-order` | 1–2 | 真机-页面 |
 | L3-11 | L3 | `screens/NeedsYou.tsx`（72 行） | `pages/NeedsYouPage.ets` | 新建 | 已完成（真机，268 行） | — | 1 | 真机-页面 |
 | L3-12 | L3 | `screens/usage.tsx`（325 行，柱/折线/热力） | `pages/TeamUsagePage.ets` | 新建 | 进行中（真机，936 行；文案映射已修，图表形态待人工对图） | `usage`/`usage-summary`/`run-stats` | 2 | 人工对图 |
 | L3-13 | L3 | `screens/model-menu.tsx`（249 行） | 并入 `pages/mgmt/BotDetailsPage.ets` | 新建 | 已完成（真机走查；模型/档位抽屉在 Bot 详情页内） | `efforts`/`update-bot` | 2 | 真机-页面 |
@@ -152,13 +166,20 @@
 | L3-17 | L3 | `screens/Pair.tsx`、`PairCamera.tsx`、`settings-primitives.tsx` | `pages/PairPage.ets` | 扩写 | 进行中（真机，403 行；**相机扫码未接 ScanKit**，只支持手输） | — | 0 | 真机-页面 |
 | L3-18 | L3 | `screens/chat/items.tsx`（592 行，9 类 kind） | `view/ChatItems.ets` | 扩写 | 进行中（编译，**939** 行；9 类 kind 齐，附件条 / 图片格 / 「读取全文」链接（`onReadLong`）已建，`ChatFileTarget` 带 `seq/index` 兼容老 host 定位；**端到端仍未验** → D-4 已关闭，剩电脑端发文件） | `image` | 1 | 真机-页面 |
 | L3-19 | L3 | `screens/chat/markdown.tsx`（542 行） | `view/Markdown.ets` | 扩写 | 已完成（真机，**709** 行；表格（GFM 管道，单元格内的竖线已转义）/ 图片（`markdown-image` 端点，含 loading 与失败回退）/ 内联样式已补齐，列表按缩进分档 + 有序列表重排 | `markdown-image` | 1 | 人工对图 + 单测对拍 |
-| L3-20 | L3 | `screens/chat/dock.tsx`（520 行，9 种卡片） | `view/Dock.ets` + `view/DockCards.ets` | 新建 | 已完成（真机，559 + 1116 行；9 类卡片齐） | D 组 | 1 | 真机-页面 |
+| L3-20 | L3 | `screens/chat/dock.tsx`（520 行，9 种卡片；v0.4.12 已删 dock） | `view/PendingCards.ets` + `view/DeepViewCard.ets`（T022/T023；旧 `view/Dock.ets`/`DockCards.ets` 已于 T024 删除） | 重构 | 已完成（编译；13 类 body + `PendingTailCard` 组合层，聊天尾卡 / 「需要你」页共用 → D-054/D-075） | D 组 | 1 | 真机-页面 |
 | L3-21 | L3 | `screens/chat/view.tsx`（483 行，蓝图解释器） | `view/ShownView.ets` | 新建 | 已完成（真机，1795 行；**公式已真移植**，见 D-008） | `view-reply`/`dismiss-view` | 1 | 真机-页面 |
 | L3-22 | L3 | `screens/chat/composer.tsx`（124 行） | `view/Composer.ets` | 扩写 | 进行中（真机，**262** 行；v2.9 起「＋」接 `common/FilePick.ets:pickAttachments`（`DocumentViewPicker`，任意文件），图片压 2048 后走 `stage-image`、其余走 `stage-file`；草稿 `@` 与跨页持久化仍无） | `stage-image` / `stage-file` | 1 | 真机-页面 |
 | L3-23 | L3 | `screens/chat/document-view.tsx` | `view/DocumentView.ets`（ArkWeb） | 新建 | 未开始 | — | 3 | 真机-页面 |
-| L3-24 | L3 | `ui/marks.tsx`、`icons.tsx`、`LiveMark.tsx`、`ReleaseNotesModal.tsx`、`error-boundary.tsx` | 资源 + `view/ReleaseNotesModal.ets` | 新建 | 未开始（图标走系统符号；**无** ReleaseNotes 弹窗） | — | 2 | 人工对图 |
+| L3-24 | L3 | `ui/marks.tsx`、`icons.tsx`、`LiveMark.tsx`、`ReleaseNotesModal.tsx`、`error-boundary.tsx` | `view/Icons.ets`（自绘 Path）+ `view/ReleaseNotesSheet.ets` + 系统符号 | 新建 | 已完成（T051/T055；icons.tsx v0.4.12 增量的 Inbox/File/Close/Pin/Google/GitHub/Zhihu/CloudProvider 全部落位；marks.tsx 本版无图形变更。既存缺口：头像角标 ?/工作点/主 Bot 星未实现 → D-077） | — | 2 | 人工对图 |
 | L3-25 | L3 | `team/context.tsx` | `data/TeamStore.ets` + `common/AppState.ets` | 扩写 | 已完成（真机；`@ObservedV2` 单例 + `activeChatId` 抑制） | — | 0 | 真机-页面 |
 | L3-26 | L3 | `team/BrowserSession.tsx`（原生空壳） | — | 作废 | 不做 | — | — | — |
+| L3-27 | L3 | `screens/chat/pending-cards.tsx`（0.4.10 新，613 行；**dock.tsx 已删除**） | `view/PendingCards.ets` | 新建 | 本轮（v0.4.12 批次）；`view/Dock.ets`/`view/DockCards.ets` 删除 | D 组 | v4.0 | 真机-页面 |
+| L3-28 | L3 | `screens/chat/action-row.tsx`（0.4.10 新，51 行；空闲卸载） | `view/ActionRow.ets` | 新建 | 已完成（v0.4.12 批次 T018：常量原值 + shimmer `animateTo` 近似（D-048）；ChatPage `ActivityStabilizer` 挂载接线 T019） | — | v4.1 | 真机-页面 |
+| L3-29 | L3 | `screens/CloudSignInPending.tsx`（0.4.10，256 行待定态） | `view/CloudSignInPending.ets` | 新建 | 本轮 | — | v4.0 | 真机-页面 |
+| L3-30 | L3 | `screens/Account.tsx`（0.4.8，205 行：provider 列表/已登录态/退出） | `pages/settings/AccountPage.ets`（路由 `Account`） | 新建 | 本轮 | — | v4.0 | 真机-页面 |
+| L3-31 | L3 | `screens/chat/rows.ts`（0.4.8，184 行）+ `activity.ts`（0.4.10） | `data/Outbox.ets`（rows 纯逻辑）+ `data/Activity.ets`（activity 稳定化）| 新建 | 纯逻辑已完成（v0.4.12 批次 T019：keysOf/pageWindowOf/reconcileOutbox + resolveActivityTransition/ActivityStabilizer）；`ChatItems` 行分组渲染接线随 T023 | — | v4.1 | 单测对拍（T020）+ 真机-页面 |
+| L3-32 | L3 | `screens/chat/photo-actions.tsx`（0.4.10：保存/分享/打开）+ 文档上限/超大提示 | 并入 `view/ChatItems.ets` | 扩写 | 本轮 | — | v4.0 | 真机-页面 |
+| L3-33 | L3 | `screens/chat/view.tsx` v0.4.12（±355）+ `ui/DeepViewCard.tsx`（195 行）+ `chat/staged-send.ts` | `view/ShownView.ets`、`view/Markdown.ets`、`pages/ChatPage.ets` | 扩写 | 本轮（Deep View 0.4.0） | — | v4.0 | 真机-页面 |
 
 **Demo 独有、无 RN 对应的组件**（D-041 后只剩两个）：
 
@@ -249,6 +270,20 @@
 | `file-text` | `ChatPage.ets:readLong`（`store.files.fileText`） | ✅ | txt/md 走本端点；`.docx` 不走端点，改 `services/DocxPreview.ets` 本地解压（见 L2-06） |
 | `image` | `view/ChatItems.ets`、`view/Avatar.ets` | ✅ | 缩略图/原图两级 |
 | `markdown-image` | `view/Markdown.ets:MdImage` | ✅ | 带 `sessionId/path/botId/knownRev` 四参；失败只回退成链接文案，不中断整段渲染 |
+| `stage-upload-start` | `data/api/FileApi.ets`（本轮 L2-19） | 本轮 | **v0.4.10 新增**，二进制分块 RPC（首块随调用），返回 `{uploadId, offset, chunkBytes?}`；权威源 `team/upload.ts` |
+| `stage-upload-chunk` | 同上 | 本轮 | 二进制，返回 `{id?, offset, done, size?}`；`bot/conflict`+`details.expectedOffset` 驱动续传重试（有上限） |
+| `stage-upload-finish` | 同上 | 本轮 | 返回 `{id, size?}` |
+| `stage-upload-abort` | 同上 | 本轮 | 取消上传信号 |
+
+> **二进制 RPC 帧**（v0.4.10）：`stage-upload-start/chunk` 为二进制分块端点 —— RPC 帧载荷携带原始字节而非 base64 文本（`frames.ts` 帧上限/计数器对齐 v0.4.12；`data/api/Rpc.ets` 增加 `callBinary` 语义）。旧主机无这些端点时回退整段 `stage-image` / `stage-file`。
+
+### B.7 Relay / 云端 HTTP 与深链（本轮 v0.4.12 新增）
+
+| 契约 | 方向 | 说明 |
+|---|---|---|
+| `GET <relay-origin>/v1/auth-info` | HTTP | 登录方式（provider 列表）与 JWT 要求；权威源 `team/cloud-auth-core.ts` |
+| `dsbot://auth/callback` | 深链（新） | 授权回调：冷启动 `EntryAbility.onCreate`、热启动 `onNewWant` → `DeepLink` → `Index` 编排（对应 RN `App.tsx` 的 `parseMobileAuthCallbackUrl`/`takeWebAuthCallbackParams`）；粘贴回退路径同 RN |
+| JWT 白名单 | 链路层 | `canSendCloudTokenToRelay` / `isOfficialRelayUrl` 语义随 `link/RelayTransport.ets`（`/v1/link` 路径、探活重试） |
 
 ### B.6 `data/api/UpdateApi.ets`（D 组 17）
 
@@ -262,6 +297,27 @@
 | 连接器/邮件 | `connector-request-cancel` · `mail-send-answer` | 全 ✅ |
 | 浏览器 | `browser-frame` · `browser-takeover` · `browser-stop` · `browser-give-back` | 全 ✅（`BotBrowserPage` 376 行） |
 | 电脑端更新 | `update-check` · `update-install` · `dsh-update-install` | 全 ✅ |
+| 恢复（T053） | `resume` · `resume-room-pause` | 全 ✅（`UpdateApi.resume(botId, sessionId?, roomId?)` / `resumeRoomPause(roomId)`；调用点 `pages/NeedsYouPage.ets` 的 blocked / room-paused 卡，对应 RN `NeedsYou.tsx` ItemBody） |
+
+### B.7a 手机应用更新通道的外部契约（T050，D-073）
+
+| 契约 | 方向 | 说明 |
+|---|---|---|
+| `GET api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100` | HTTP | RN `RELEASES_API_URL` 同名；ETag 条件请求（`if-none-match` → 304 = unchanged） |
+| `GET github.com/Fei-Craft/DS-Bot/releases/latest` | HTTP | 非 alpha 时 releases API 网络失败 / 403 / 429 / 5xx 的回退（解析 tag） |
+| `GET <mirror>/latest-harmony.json` · `<mirror>/alpha-harmony.json` | HTTP | 自定义镜像清单（RN 用 `*-android.json`；鸿蒙按 D-073 换名，字段 version/sha256/hapName/hapUrl/size/releasePageUrl/notes/publishedAt） |
+| `GET <download>/SHA256SUMS.txt` | HTTP | 校验摘要（`<64hex>  DS-Bot-<version>-harmony.hap`） |
+| HAP 资产名 | 命名 | `DS-Bot-<version>-harmony.hap`（RN `androidApkName` 的鸿蒙对位） |
+| prefs 键（本地） | 存储 | `updateMirror` / `updateChannel` / `autoUpdate` / `updateCacheVersion` / `updateCheckAt` / `updateSnapshot`（与 RN 同名）+ `updatePromptedVersion`（鸿蒙新增，D-073） |
+| `dsbot.release-notes.last-seen-version` | 存储 | Release Notes 已见版本（RN `RELEASE_NOTES_SEEN_KEY`，SecureStore/preferences） |
+| `dsbot.seenAt` | 存储 | 已读时间表（RN `team/seen.ts`，T053） |
+
+### B.7 `data/api/MgmtApi.ets` 侧栏排序（US6，D-070）
+
+| 域 | 端点 | 状态 |
+|---|---|---|
+| 侧栏 | `pin-order` | ✅ 移动端拖拽重排 intent（`{moveId,targetId,position,sectionId,baseOrder}`，`view/SidebarList.ets:onMove`；host `withSidebarLock` 重算 pinOrder 事务落盘，桌面 `sidebar.js:929` 同款） |
+| 侧栏 | `section-order` | ⚠️ 无 UI 调用点（抽屉平铺无分区头，D-070 第 7 点；方法保留） |
 
 ---
 
@@ -308,3 +364,13 @@
 | **D-24** | **外壳已按 RN 一比一重构，§A/§D-12~D-23 有一批行描述的是已删除的 demo 结构**。实测现状：`router_map.json` **27** 条路由；`pages/` 9 文件 + `pages/mgmt/` 12 + `pages/settings/` 7；`entry/src/main/ets` **91** 文件 / **34894** 行。`Index.ets` 的根内容**就是会话页**，团队列表在抽屉里，**没有底部 tab** | ① 读旧行会以为「底部 4 档 tab」「团队两级列表」「链路流光卡」「团队设置页」「连接诊断页」还在 —— 它们**都不在了**；② §D-12/D-14/D-16/D-19/D-20/D-23 的「处置」写于重构之前，结论已不适用于当前代码，但**作为决策历史仍有效**；③ 路由 30→27 | 已就地更新 L3-02 / L3-03 / L3-09 / L3-10 与本节的 demo 组件清单，其余按新事实重盘留给下一轮。**下一轮同步时不要拿 v2.5–v2.7 的行去和 RN 对差**，先以代码为准 |
 
 | **D-28** | 鸿蒙版本号原为 `1.0.0 / 1000000`，与安卓 `0.4.7` 不一致；且缺一份按功能点追踪完成度的清单 | 后续安卓迭代时无法快速判断「哪些已对齐、哪些还没做」 | **已关闭（v3.1）**：版本号对齐 `0.4.7 / 400799`（算法同 `mobile/app.config.js`）；新建 `05-feature-parity.md`，按 9 个域登记 100+ 功能点与 P0/P1/P2 Backlog。见 `04-divergence-log.md D-028` |
+
+| **D-29** | **v0.4.8~v0.4.12 同步批次的新契约登记**（基线 `75ad7f7bd` → `f45bf59c9`，mobile/link +16234/−1630） | 新增 4 个 RPC 端点（`stage-upload-*`）、relay HTTP `/v1/auth-info`、深链 `dsbot://auth/callback`、3 个新 link 模块（`direct-host`/`upgrade-reject`/`socket-close`）、二进制 RPC 帧；~28 个新迁移单元（见 §A 各表新增行） | 本轮（v4.0）按 §6 流程先登记后实现；期望值对拍沿 D-017 机制 |
+
+## 修订记录（续）
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v4.0 | 2026-12-15 | **v0.4.12 同步批次契约登记**（T003）：§A.1 新增 L1-27~L1-35（streaming-store/tail-model/draft-state/sensitive-wipe/cloud-auth-core/upload/document-staging/image-cache 等）；§A.2 新增 L2-16~L2-20（RelayTransport JWT/DirectHost/UpgradeReject/SocketClose/ImageSave）；§A.3 新增 L3-27~L3-33（pending-cards/ActionRow/CloudSignInPending/Account/rows-activity/photo-actions/DeepViewCard）；§B.5 新增 `stage-upload-start/chunk/finish/abort` 四端点与二进制 RPC 帧说明；§B.7 新增 relay `/v1/auth-info` 与深链 `dsbot://auth/callback`；L2-12/L1-12（更新状态机）、L3-20（dock→pending-cards）、L3-10（TeamList 拖拽）状态重置为本轮待办。基线：`f45bf59c9`（tag `v0.4.12`）。 |
+| v4.1 | 2026-12-16 | **US1 批次落地回写**（T014–T019）：L1-27/L1-28/L1-29（streaming-store/tail-model/draft-state）已完成；L1-03 落点修正为 `data/WorkMarks.ets`（已完成）；L1-04/L1-05 合并落点 `data/Outbox.ets`（乐观发送 + settled 对账，`team/settled.ts` 在 v0.4.12 已不存在、语义并入 rows.ts）；L1-19 进行中（roomHeadPart 已并入 Outbox.ets，LRU 仍缺）；L1-32 已完成（T014，outbox 语义修正见 tasks.md T014 注）；L1-10 进行中（shimmer 内嵌 ActionRow）；L3-28 已完成；L3-31 落点修正为 `data/Outbox.ets` + `data/Activity.ets`（纯逻辑完成，渲染接线随 T023）。适配与考证见 `04-divergence-log.md` D-047~D-053。 |
+| v4.2 | 2026-12-17 | **US9/US10 批次契约回写**（T050–T053）：§B.6 新增 `resume` / `resume-room-pause`（`UpdateApi`，调用点 `NeedsYouPage`）；新增 §B.7a「手机应用更新通道的外部契约」——GitHub releases / latest 回退 / `*-harmony.json` 镜像清单 / `SHA256SUMS.txt` / HAP 资产名 / 六+一个 prefs 键 / `dsbot.release-notes.last-seen-version` / `dsbot.seenAt`。落点：`services/AppUpdate.ets`（更新引擎）、`data/ReleaseNotes.ets` + `data/ReleaseNotesData.ets`（生成）、`view/ReleaseNotesSheet.ets`、`data/Seen.ets`、`pages/NeedsYouPage.ets`。差异 D-073~D-075。 |
