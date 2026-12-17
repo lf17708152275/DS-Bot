@@ -80,7 +80,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 
 > 证据强度：`真机` > `单测` > `走查` > `编译`。只写「编译」的行，不能当作端到端完成。
 
-**当前统计（v4.0，随实现更新）**：✅ 93 · 🟡 19 · ⬜ 18 · 🔵 2 · ⚪ 6，**合计 138 个功能点**（T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
+**当前统计（v4.4，随实现更新）**：✅ 97 · 🟡 17 · ⬜ 18 · 🔵 2 · ⚪ 6，**合计 140 个功能点**（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
 
 ---
 
@@ -124,10 +124,10 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | B-09 | 删除临时消息 | `Chat.tsx` | `pages/ChatPage.ets` | ✅ | 端点 `btw-delete` 有调用点 | 0.4.7 | v2.8 |
 | B-10 | 消息状态标记 | `team/mark-state.ts` | `data/WorkMarks.ets` | ✅ | arkts_check 0 错（T019）：ownWorkOf/workPhrase/workMarkState/runningActivityOf 逐行对齐；对拍 T020 | 0.4.7 | v4.1 |
 | B-11 | 回车发送三态 | `chat/enter-key.ts` | `common/EnterKey.ets` + `Prefs` | ✅ | 编译；三态已落盘，真机交互待补 | 0.4.7 | v2.8 |
-| B-12 | 草稿跨页持久化 | `chat/draft-state.ts`（0.4.10 拆出） | `data/DraftState.ets` | ✅ | arkts_check 0 错（T017/T019）：keepDrafts/keepChatDrafts 接线；对拍 T020 | 0.4.10 | v4.1 |
+| B-12 | 草稿跨页持久化 | `chat/draft-state.ts`（0.4.10 拆出） | `data/DraftState.ets` | ✅ | arkts_check 0 错（T017/T019）：keepDrafts/keepChatDrafts 接线；对拍 T020。**补漏（D-083）**：Deep View 卡片 `view:${sessionId}:${identity}`（+`/picked` `/custom` `/form`）读写穿 drafts、提交/关闭 clearDrafts；FollowupParity 对拍 key 规则 + clear/keep 场景 | 0.4.10 | v4.3 |
 | B-13 | `@` 成员提及与选择 | `chat/composer.tsx` | `view/Composer.ets` | ⬜ | **未实现**（L3-22） | 0.4.7 | — |
 | B-14 | 长按复制 / 振动反馈 | `chat/items.tsx` | `view/ChatItems.ets` | ⬜ | **剪贴板/振动未接**（L4-15） | 0.4.7 | — |
-| B-15 | 「需要你」待办列表 | `screens/NeedsYou.tsx` | `pages/NeedsYouPage.ets` | ✅ | 编译 + 对拍（T053）；两部分段/来源筛选/分组卡/离开宽限/时钟/空态 1:1，卡体复用 PendingCards，resume 两端点接入（D-075） | 0.4.7 | v4.2 |
+| B-15 | 「需要你」待办列表 | `screens/NeedsYou.tsx` | `pages/NeedsYouPage.ets` | ✅ | 编译 + 对拍（T053）；两部分段/来源筛选/分组卡/离开宽限/时钟/空态 1:1，卡体复用 PendingCards，resume 两端点接入（D-075）。**D-083**：页内 ShownViewCard 接入 drafts（离开再回来输入不丢） | 0.4.7 | v4.3 |
 | B-16 | 侧栏对话 Side | `screens/side.tsx` | `pages/SidePage.ets` | ✅ | 真机；`side-*` 4 端点 | 0.4.7 | v2.8 |
 | B-17 | 通知抑制当前会话 | `team/context.tsx`、`ShellB.tsx` | `common/AppState.ets`、`NoticeCenter` | ✅ | 真机；`activeChatId` 精确匹配 | 0.4.7 | v2.8 |
 | B-18 | 待发队列（排队可见 / 恢复按序补发 / 失败重试） | `nav/pending.ts`（+255） | `data/Pending.ets` | ✅ | arkts_check 0 错（T014/T019）：Inbox 待办扩展 + outbox 队列（`data/Outbox.ets`）；断线排队可见 | 0.4.8 | v4.1 |
@@ -143,7 +143,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 |---|---|---|---|---|---|---|---|
 | C-01 | Markdown 标题/段落/代码/引用/列表 | `screens/chat/markdown.tsx` | `view/Markdown.ets` | ✅ | 真机 + 单测；709 行 | 0.4.7 | v2.8 |
 | C-02 | GFM 表格与转义竖线 | `chat/markdown.tsx` | `view/Markdown.ets` | ✅ | 单测对拍；docx 管道表可渲染 | 0.4.7 | v2.8 |
-| C-03 | Markdown 图片与失败回退 | `chat/markdown.tsx` | `view/Markdown.ets:MdImage` | ✅ | `markdown-image` 四参；失败回退链接 | 0.4.7 | v2.8 |
+| C-03 | Markdown 图片、失败回退与点按操作 | `chat/markdown.tsx` | `view/Markdown.ets:MdImage` | ✅ | `markdown-image` 四参；失败回退链接。**补漏（D-081）**：点图全屏查看 + PhotoActions（保存到相册/分享；远端图 `external` 说明；复用 ImageSave 服务与 SaveButton 授权窗口） | 0.4.7 | v4.3 |
 | C-04 | 行内粗斜/删除线/任务列表 | `chat/inline-views.ts`、`markdown.tsx` | `view/Markdown.ets` | ✅ | 真机 + 单测 | 0.4.7 | v2.8 |
 | C-05 | 数学公式 | `chat/markdown.tsx` | `common/Formula.ets` | ✅ | 真移植；D-008 | 0.4.7 | v2.8 |
 | C-06 | 文件系统选择任意附件 | `chat/composer.tsx` | `common/FilePick.ets` | ✅ | 真机；`DocumentViewPicker` 最多 9 个 | 0.4.7 | v2.9 |
@@ -176,7 +176,9 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | D-07 | 问题 dismiss | `chat/dock.tsx` | `DockCards` | 🟡 | `dismiss-question` 已声明但无调用点；与 RN 一致 | 0.4.7 | — |
 | D-08 | 敏感内容擦除（sensitive-wipe） | `chat/sensitive-wipe.ts` | `data/SensitiveWipe.ets` | ✅ | 注册表已移植（T021）+ 五路 wipeAll 接线完成（T023：换会话 startChat/aboutToDisappear/掉线 isOnline 掉沿/feed hello/退后台 appForeground@Trace 由 EntryAbility 维护）；ChatPage 持实例经 PendingTailCard 下发；T025 对拍通过（D-017：7 规则场景——注册计数/按序擦除/wipeAll 不清表+幂等/同回调 Set 去重/反注册+幂等/单卡抛错不阻塞/擦除中反注册走快照+再注册下轮生效） | 0.4.10 | — |
 | D-09 | 活动行（activity） | `chat/activity.ts` | `data/Activity.ets`、`view/ActionRow.ets` | ✅ | 稳定化已落（T019）+ 行分组渲染确认（T023 复核：活动行在 List 与 Composer 之间独立渲染，不混入消息行；尾卡挂 List 末尾）；T025 对拍通过（D-017：14 转移向量 + sameDisplay/重连/横幅 helpers + 常量；对拍暴露并修正保持期 bot 引用不换新——同 id 新 Bot 对象到达时名字/头像保持新鲜、短语照旧） | 0.4.10 | v4.1 |
-| D-10 | Deep View 0.4.0 引擎 + DeepViewCard | `chat/view.tsx`（±355）、`ui/DeepViewCard.tsx`（195） | `view/ShownView.ets`、`view/Markdown.ets`、`view/ChatItems.ets`、`view/DeepViewCard.ets` | 🟡 | 帧组件层已落（T022）+ 内联 pending 视图卡接入 ChatBubble（T023：pendingView 分支 DeepViewCard active + ShownViewCard bare，pending 无卡不渲染）；settled 内联卡、ChoiceNode 草稿、AbortController 防护随 transcript 视图任务（T026+，D-056） | 0.4.10 | — |
+| D-10 | Deep View 0.4.0 引擎 + DeepViewCard | `chat/view.tsx`（±355）、`ui/DeepViewCard.tsx`（195） | `view/ShownView.ets`、`view/Markdown.ets`、`view/ChatItems.ets`、`view/DeepViewCard.ets` | ✅ | 帧组件层已落（T022）+ 内联 pending 视图卡接入 ChatBubble（T023）；**D-071 四项已全部关闭（D-081/082/083/084）**：markdown 图片 PhotoActions、图表 scatter/pinned/「…」菜单与 CSV、卡片草稿持久化；**D-084**：deep-view fence 由移植后的 DSL 编译器（`entry/src/main/ets/deepview/`，36 DSL + 9 fence 对拍用例全绿）编译为 DeepViewCard，`deepui-html` 按 RN 显示「在电脑上查看」；settled 内联卡/AbortController 仍随 transcript 任务（D-056） | 0.4.10 | v4.4 |
+| D-11 | Deep View 图表交互（pinned / scatter / 「…」菜单） | `chat/view.tsx:231-248,569-647` | `view/ShownView.ets:BlueprintChart` | ✅ | D-082：scatter 前 20 行元组表；点列 pinned 淡化其余 + 读数行；图例隐藏；`IconMore` inline 菜单 `View as table` / `复制为 CSV`（pasteboard）；表格 `View as chart`；sparkline/histogram/waterfall kind 映射；`arkts_check` 0 error | 0.4.10 | v4.3 |
+| D-12 | Deep View 卡片草稿持久化 | `chat/view.tsx:62-65,477-535` | `data/DraftState.ets`、`view/ShownView.ets` | ✅ | D-083：`view:${sessionId}:${identity}` + `/picked` `/custom` `/form`；inputs 写穿/读回，提交/关闭 clearDrafts；PendingTailCard/NeedsYou/ChatBubble 共用一个 drafts Map；FollowupParity 对拍 | 0.4.10 | v4.3 |
 
 ### E. 通知
 
@@ -210,7 +212,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | F-10 | 群详情 | `manage.tsx:GroupDetails` | `pages/mgmt/GroupDetailsPage.ets` | ✅ | 走查；空公告居中、成员行无箭头 | 0.4.7 | v2.8 |
 | F-11 | 群设置 | `manage.tsx:GroupSettings` | `pages/mgmt/GroupSettingsPage.ets` | ✅ | 走查；工作目录文案对齐 | 0.4.7 | v2.8 |
 | F-12 | 添加 DSH Agent | `nav/ShellB.tsx` | `pages/Index.ets:addAgent` | ✅ | 编译/走查；失败红字 + 进行中态 | 0.4.7 | v2.8 |
-| F-13 | 成员在线/未读/等待手OFF 状态 | `TeamList.tsx`、`manage.tsx` | `SidebarList`、`BotDetails` | 🟡 | 主状态已展示；逐链路真机未全验 | 0.4.7 | v2.8 |
+| F-13 | 成员在线/未读/等待/工作状态与头像角标 | `TeamList.tsx`、`manage.tsx`、`ui/marks.tsx`、`ui/badge.ts` | `SidebarList`、`BotDetails`、`view/Avatar.ets` | ✅ | **D-080**：`botMarkState`/`badgeOf` 移植；Avatar 三种角标（alert 蓝 `?`/working 绿点/main 星）+ `badge/ring/live` 参数；侧栏 Main 磁贴/Bot 行、Chat 胶囊、BotDetails、ActionRow 按 RN 传参接线；侧栏群行 `roomHasPending` 等待点 + `work.rooms` 绿点；未读改走 `Seen.isUnread`；FollowupParity badge 真值表。逐链路真机待验（构建通过） | 0.4.7 | v4.3 |
 | F-14 | 团队空态与排序 | `nav/team-list-empty.ts`、`TeamList.tsx` | `view/SidebarList.ets` | ✅ | 真机走查 | 0.4.7 | v2.8 |
 | F-15 | 侧栏拖拽重排（置顶会话与分区） | `screens/TeamList.tsx`（intent-based pin-order） | `view/SidebarList.ets` | ⬜ | 长按+拖动手势；intent-based 移动；事务性保存；重启保留 | 0.4.10 | — |
 

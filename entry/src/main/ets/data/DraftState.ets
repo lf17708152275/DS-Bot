@@ -15,6 +15,18 @@ export function draftUnder(key: string, prefix: string): boolean {
 }
 
 /**
+ * 一张交互卡的草稿键（RN `view.tsx:62-63`：`view:${sessionId}:${identity}`）。
+ * `identity` 为空（既没有 view id 也没有 transcript 的 draftId）→ `''`，
+ * 表示这张卡不共享草稿（RN `key === undefined`）。
+ */
+export function draftKeyOf(kind: string, sessionId: string, identity: string): string {
+  if (identity.length === 0) {
+    return '';
+  }
+  return kind + ':' + sessionId + ':' + identity;
+}
+
+/**
  * 清掉 `prefix` 之下（含 `prefix` 本身与 `prefix/…` 子键）的全部草稿。
  * `drafts` 传 `undefined`（还没建）或 `prefix` 传 `undefined`（卡片没有身份）
  * 时不动任何东西 —— 与 RN `clearDrafts` 的空保护一致。

@@ -5,6 +5,9 @@ import { AppState } from '../common/AppState';
 import { TeamStore } from '../data/TeamStore';
 import { Agent, Bot, Room, TeamState } from '../data/Models';
 import { orderConversations, reorderIdList, OrderEntry, OrderItem } from '../data/SidebarOrder';
+import { hasUnreadBotReply, roomHasPending } from '../data/Pending';
+import { botMarkState } from '../data/WorkMarks';
+import { isUnread } from '../data/Seen';
 import { Space, Radius } from '../common/Theme';
 import { AvatarView, storedShape, storedColor } from './Avatar';
 import { RoomAvatarView, RoomMember, membersOfRoom } from './RoomAvatar';
@@ -360,12 +363,40 @@ export struct SidebarList {
     return '';
   }
 
-  /** 未读：Bot 最近一次发言不早于最近一条消息（`TeamList.tsx:122` 的简化口径）。 */
+  /** 未读：`team/seen.ts` 的已读时间戳（`TeamList.tsx:122` 的 `isUnread`）。 */
   private unreadOf(bot: Bot): boolean {
-    if (bot.lastBotAt === undefined) {
+    return isUnread(this.store.hostDeviceId(), bot.id, bot.lastAt, this.current === bot.id);
+  }
+
+  /** 头像标记态（RN `TeamList.tsx:143`：`botMarkState(team, bot, { replied })`）。 */
+  private markStateOf(bot: Bot): string {
+    const replied = hasUnreadBotReply(bot,
+      isUnread(this.store.hostDeviceId(), bot.id, bot.lastBotAt, this.current === bot.id));
+    return botMarkState(this.store.team, bot, replied);
+  }
+
+  /** 群行等待点（RN `TeamList.tsx:126` 的 `roomHasPending`）。 */
+  private roomWaiting(room: Room): boolean {
+    return roomHasPending(this.store.team, room);
+  }
+
+  /** 这个 Bot 是否 Main（RN `mains.has(bot.id)`）。 */
+  private isMain(botId: string): boolean {
+    const team = this.store.team;
+    if (team === undefined) {
       return false;
     }
-    return bot.lastAt === undefined || bot.lastBotAt >= bot.lastAt;
+    return this.mainIds(team).has(botId);
+  }
+
+  /** 群行「成员在干活」绿点（RN `working={(workRooms[room.id] ?? []).length > 0}`）。 */
+  private roomWorking(room: Room): boolean {
+    const team = this.store.team;
+    if (team === undefined || team.work === undefined) {
+      return false;
+    }
+    const list = team.work.rooms.get(room.id);
+    return list !== undefined && list.length > 0;
   }
 
   private open(kind: string, id: string, name: string): void {
@@ -379,7 +410,8 @@ export struct SidebarList {
         palette: this.app.colors(), name: bot.name, image: this.avatarImage(bot), avatarSize: 52,
         shape: lookShape(bot.id, storedShape(bot.avatar)),
         color: lookColor(bot.id, storedColor(bot.color)),
-        dark: this.app.isDark()
+        dark: this.app.isDark(),
+        state: this.markStateOf(bot), main: true, ring: this.app.colors().home, live: true
       })
       Text(bot.name)
         .fontSize(13)
@@ -446,24 +478,77 @@ export struct SidebarList {
     })
   }
 
+  /**
+   * 群头像 + 等待点/工作点（RN `TeamList.tsx:177-182`）：
+   * 18×18 圆、右下 -2、3px 卡片色描边；等待 = 12px accent 底 + 白「?」，
+   * 否则成员在干活 = 8px 绿点。
+   */
+  @Builder
+  roomAvatarCell(entry: SidebarEntry) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      RoomAvatarView({
+        members: entry.room !== undefined ? this.roomMembers(entry.room) : [],
+        image: entry.room !== undefined ? this.roomImage(entry.room) : '',
+        avatarSize: 36,
+        dark: this.app.isDark(),
+        ring: this.app.colors().home
+      })
+      if (entry.room !== undefined && this.roomWaiting(entry.room)) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column() {
+            Text('?')
+              .fontSize(9)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .lineHeight(11)
+              .textAlign(TextAlign.Center)
+          }
+          .width(12)
+          .height(12)
+          .borderRadius(6)
+          .backgroundColor(this.app.colors().accent)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        }
+        .width(18)
+        .height(18)
+        .borderRadius(9)
+        .border({ width: 3, color: this.app.colors().card })
+        .position({ x: 20, y: 20 })
+      } else if (entry.room !== undefined && this.roomWorking(entry.room)) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width(8)
+            .height(8)
+            .borderRadius(4)
+            .backgroundColor('#00c972')
+        }
+        .width(18)
+        .height(18)
+        .borderRadius(9)
+        .border({ width: 3, color: this.app.colors().card })
+        .position({ x: 20, y: 20 })
+      }
+    }
+    .width(36)
+    .height(36)
+  }
+
   @Builder
   entryRow(entry: SidebarEntry) {
     Row({ space: Space.sm }) {
       if (entry.kind === 'room') {
-        RoomAvatarView({
-          members: entry.room !== undefined ? this.roomMembers(entry.room) : [],
-          image: entry.room !== undefined ? this.roomImage(entry.room) : '',
-          avatarSize: 36,
-          dark: this.app.isDark(),
-          ring: this.app.colors().home
-        })
+        this.roomAvatarCell(entry)
       } else {
         AvatarView({
           palette: this.app.colors(), name: entry.name,
           image: entry.bot !== undefined ? this.avatarImage(entry.bot) : '', avatarSize: 36,
           shape: entry.bot !== undefined ? lookShape(entry.bot.id, storedShape(entry.bot.avatar)) : '',
           color: entry.bot !== undefined ? lookColor(entry.bot.id, storedColor(entry.bot.color)) : '',
-          dark: this.app.isDark()
+          dark: this.app.isDark(),
+          state: entry.bot !== undefined ? this.markStateOf(entry.bot) : '',
+          main: entry.kind === 'bot' && this.isMain(entry.id),
+          ring: this.app.colors().home, live: true
         })
       }
       Column({ space: 1 }) {

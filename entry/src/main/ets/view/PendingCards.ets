@@ -1662,6 +1662,7 @@ export struct PendingTailCard {
           root: this.spec.view.view,
           palette: this.palette,
           bare: true,
+          drafts: this.drafts,
           onSettled: () => {
             this.onViewSettled();
           },

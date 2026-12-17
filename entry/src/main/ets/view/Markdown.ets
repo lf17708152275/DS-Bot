@@ -2,7 +2,30 @@ import { common, Want } from '@kit.AbilityKit';
 import { Palette, FontSize, Space } from '../common/Theme';
 import { Globals } from '../common/Globals';
 import { TeamStore } from '../data/TeamStore';
-import { ImageBlob } from '../data/Models';
+import { BlueprintNode, ImageBlob, Photo } from '../data/Models';
+import { parseBlueprintNode } from '../data/Parse';
+import {
+  compileDeepViewFence,
+  isDeepViewFenceLanguage,
+  isDeepViewHtmlFenceLanguage,
+  FenceResult
+} from '../deepview/index';
+import { DeepViewCard } from './DeepViewCard';
+import { ShownViewCard } from './ShownView';
+import {
+  PHOTO_UNAVAILABLE_EXTERNAL,
+  PHOTO_UNAVAILABLE_NOT_AN_IMAGE,
+  PHOTO_UNAVAILABLE_TOO_LARGE,
+  PhotoRead,
+  photoFromDataUri
+} from '../data/api/FileApi';
+import {
+  canSaveToGallery,
+  photoUnavailable,
+  saveFailure,
+  saveImageToGallery,
+  shareImage
+} from '../services/ImageSave';
 
 /**
  * 会话里的 Markdown —— 对齐 RN `screens/chat/markdown.tsx` + `marked@18` 的产出。
@@ -39,6 +62,13 @@ export class MdBlock {
   /** 图片：`href` 为会话内相对路径或 http(s)。 */
   href: string = '';
   alt: string = '';
+  /**
+   * deep-view fence 的预编译结果（RN `markdown.tsx` 的 fence 分支）：
+   * `''` = 普通代码块；`'card'` = 渲染 DeepViewCard；`'html'` = 「在电脑上查看」。
+   */
+  dvKind: string = '';
+  dvTitle: string = '';
+  dvRoot: BlueprintNode | undefined = undefined;
 }
 
 export class InlineSeg {
@@ -450,6 +480,10 @@ struct MdImage {
   @Param mdMax: number = 300;
   @Local uri: string = '';
   @Local failed: boolean = false;
+  // ---- 点图后的全屏查看 + PhotoActions（RN markdown.tsx:492-508）----
+  @Local open: boolean = false;
+  @Local busy: string = '';
+  @Local status: string = '';
 
   aboutToAppear(): void {
     this.load();
@@ -457,6 +491,9 @@ struct MdImage {
 
   @Monitor('href')
   onHrefChanged(): void {
+    this.open = false;
+    this.busy = '';
+    this.status = '';
     this.load();
   }
 
@@ -494,6 +531,177 @@ struct MdImage {
     }
   }
 
+  /** 当前显示图能不能保存/分享（RN `photo` + `unavailable` 的两分支）。 */
+  private photoRead(): PhotoRead {
+    if (this.uri.length === 0) {
+      return new PhotoRead();
+    }
+    // http(s) 远端图：RN 明说「来自链接的图片不能保存或分享」（不落内存字节）。
+    if (!this.uri.startsWith('data:')) {
+      const read = new PhotoRead();
+      read.unavailable = PHOTO_UNAVAILABLE_EXTERNAL;
+      return read;
+    }
+    return photoFromDataUri(this.uri);
+  }
+
+  private photo(): Photo | undefined {
+    return this.photoRead().photo;
+  }
+
+  /** RN `unavailableText`：只有保存/分享不了时才出说明。 */
+  private unavailableText(reason: string): string {
+    if (reason === PHOTO_UNAVAILABLE_TOO_LARGE) {
+      return '这张图片太大，无法保存或分享';
+    }
+    if (reason === PHOTO_UNAVAILABLE_NOT_AN_IMAGE) {
+      return '这个链接不是图片';
+    }
+    if (reason === PHOTO_UNAVAILABLE_EXTERNAL) {
+      return '来自链接的图片不能保存或分享';
+    }
+    return 'This image cannot be saved or shared';
+  }
+
+  /** RN `problem`：图片本身保存/分享不了时的说明（'' = 出按钮）。 */
+  private problem(): string {
+    const photo = this.photo();
+    if (photo === undefined) {
+      return '';
+    }
+    return photoUnavailable(photo);
+  }
+
+  private note(): string {
+    const read = this.photoRead();
+    if (read.unavailable.length === 0) {
+      return '';
+    }
+    return this.unavailableText(read.unavailable);
+  }
+
+  /** 说明行：问题 > 保存中 > 结果，与 `photo-actions.tsx:47` 同序。 */
+  private bottomNote(): string {
+    if (this.problem().length > 0) {
+      return this.problem();
+    }
+    if (this.busy === 'save') {
+      return '正在保存…';
+    }
+    return this.status;
+  }
+
+  private async sharePhoto(): Promise<void> {
+    const photo = this.photo();
+    if (photo === undefined || this.busy.length > 0) {
+      return;
+    }
+    this.busy = 'share';
+    this.status = '';
+    try {
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.status = '分享这张图片失败';
+        return;
+      }
+      await shareImage(host as common.UIAbilityContext, photo);
+    } catch (error) {
+      this.status = '分享这张图片失败';
+    }
+    this.busy = '';
+  }
+
+  private async savePhoto(): Promise<void> {
+    const photo = this.photo();
+    if (photo === undefined || this.busy.length > 0) {
+      return;
+    }
+    this.busy = 'save';
+    this.status = '';
+    try {
+      const host = this.getUIContext().getHostContext();
+      if (host === undefined) {
+        this.status = '保存这张图片失败';
+        return;
+      }
+      await saveImageToGallery(host as common.UIAbilityContext, photo);
+      this.status = '已保存到相册';
+    } catch (error) {
+      this.status = saveFailure(error as Object);
+    }
+    this.busy = '';
+  }
+
+  /** 全屏查看 + 底部动作条（保存到相册 / 分享）。复用 `services/ImageSave` 与
+   *  `ChatPhotoViewer` 的同一套文案/安全控件口径（D-080）。 */
+  @Builder
+  viewerBuilder() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Image(this.uri)
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Contain)
+        .onClick(() => {
+          this.open = false;
+        })
+      Column() {
+        Row() {
+          Blank()
+          Text('完成')
+            .fontSize(FontSize.body)
+            .fontColor(Color.White)
+            .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
+            .onClick(() => {
+              this.open = false;
+            })
+        }
+        .width('100%')
+        .padding({ top: Space.sm })
+
+        Blank()
+
+        Column({ space: Space.xs }) {
+          Text(this.bottomNote())
+            .fontSize(FontSize.caption)
+            .fontColor(Color.White)
+            .maxLines(2)
+            .textAlign(TextAlign.Center)
+          if (this.problem().length === 0 && this.note().length === 0) {
+            Row({ space: Space.sm }) {
+              Text(this.busy === 'share' ? '正在分享…' : '分享')
+                .fontSize(FontSize.body)
+                .fontColor(Color.White)
+                .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
+                .borderRadius(22)
+                .backgroundColor('rgba(255,255,255,0.16)')
+                .opacity(this.photo() === undefined ? 0.5 : 1)
+                .onClick(() => {
+                  this.sharePhoto();
+                })
+              if (canSaveToGallery()) {
+                SaveButton({ text: SaveDescription.SAVE_TO_GALLERY, buttonType: ButtonType.Capsule })
+                  .onClick((event: ClickEvent, result: SaveButtonOnClickResult) => {
+                    if (result === SaveButtonOnClickResult.SUCCESS) {
+                      this.savePhoto();
+                    }
+                  })
+              }
+            }
+            .justifyContent(FlexAlign.Center)
+          }
+        }
+        .width('100%')
+        .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.lg })
+      }
+      .width('100%')
+      .height('100%')
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Black)
+  }
+
   build() {
     Column() {
       if (this.uri.length > 0) {
@@ -507,6 +715,9 @@ struct MdImage {
             this.failed = true;
             this.uri = '';
           })
+          .onClick(() => {
+            this.open = true;
+          })
       } else {
         Text(this.alt.length > 0 ? this.alt : (this.failed ? '图片无法显示' : '图片'))
           .fontSize(FontSize.caption)
@@ -519,6 +730,12 @@ struct MdImage {
       }
     }
     .constraintSize({ maxWidth: this.mdMax })
+    .bindContentCover(this.open, this.viewerBuilder(), {
+      modalTransition: ModalTransition.ALPHA,
+      onDisappear: () => {
+        this.open = false;
+      }
+    })
   }
 }
 
@@ -554,9 +771,35 @@ export struct MarkdownView {
       } else {
         inlineLists.push(tokenizeInline(block.text));
       }
+      if (block.type === 'code') {
+        this.attachFence(block);
+      }
     }
     this.blocks = parsed;
     this.inlines = inlineLists;
+  }
+
+  /**
+   * RN `markdown.tsx` 的 fence 分支：
+   * - `deepui-html` → 一句「在电脑上查看」；
+   * - `deep-view` 系列 → `compileMobileDeepViewFence`，只有成功（strict complete /
+   *   合法 JSON 载荷）才渲染卡片，否则退回普通代码块（RN 没有单独的 partial/错误块）。
+   */
+  private attachFence(block: MdBlock): void {
+    if (isDeepViewHtmlFenceLanguage(block.lang)) {
+      block.dvKind = 'html';
+      return;
+    }
+    if (!isDeepViewFenceLanguage(block.lang)) {
+      return;
+    }
+    const result: FenceResult = compileDeepViewFence(block.text);
+    if (!result.ok || result.view === undefined) {
+      return;
+    }
+    block.dvKind = 'card';
+    block.dvTitle = result.title;
+    block.dvRoot = parseBlueprintNode(result.view);
   }
 
   private cellsOf(row: string): string[] {
@@ -591,6 +834,20 @@ export struct MarkdownView {
         openExternal(first.link);
       }
     })
+  }
+
+  /** deep-view fence 的卡片（RN `ViewCard ... displayOnly unframed`）。 */
+  @Builder
+  fenceCard(block: MdBlock) {
+    DeepViewCard({ variant: 'unframed', title: block.dvTitle, palette: this.palette }) {
+      ShownViewCard({
+        root: block.dvRoot,
+        palette: this.palette,
+        sessionId: this.sessionId,
+        bare: true,
+        readOnly: true
+      })
+    }
   }
 
   @Builder
@@ -637,24 +894,33 @@ export struct MarkdownView {
     Column({ space: Space.sm }) {
       ForEach(this.blocks, (block: MdBlock, index: number) => {
         if (block.type === 'code') {
-          Scroll() {
-            Text(block.text)
-              .fontSize(13)
-              .lineHeight(19)
-              .fontFamily('monospace')
-              .fontColor(this.palette.ink2)
-              // 代码块同样支持长按选择复制。
-              .copyOption(CopyOptions.LocalDevice)
-              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+          if (block.dvKind === 'html') {
+            Text('在电脑上查看')
+              .fontSize(FontSize.caption)
+              .fontColor(this.palette.sub)
+              .margin({ top: 6, bottom: 6 })
+          } else if (block.dvKind === 'card') {
+            this.fenceCard(block)
+          } else {
+            Scroll() {
+              Text(block.text)
+                .fontSize(13)
+                .lineHeight(19)
+                .fontFamily('monospace')
+                .fontColor(this.palette.ink2)
+                // 代码块同样支持长按选择复制。
+                .copyOption(CopyOptions.LocalDevice)
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+            }
+            .scrollable(ScrollDirection.Horizontal)
+            .constraintSize({ maxWidth: this.mdMax })
+            .width('100%')
+            // Scroll 默认把内容按 Center 放，代码要顶到左上角。
+            .align(Alignment.TopStart)
+            .backgroundColor(this.palette.home)
+            .border({ width: 1, color: this.palette.line })
+            .borderRadius(10)
           }
-          .scrollable(ScrollDirection.Horizontal)
-          .constraintSize({ maxWidth: this.mdMax })
-          .width('100%')
-          // Scroll 默认把内容按 Center 放，代码要顶到左上角。
-          .align(Alignment.TopStart)
-          .backgroundColor(this.palette.home)
-          .border({ width: 1, color: this.palette.line })
-          .borderRadius(10)
         } else if (block.type === 'heading') {
           this.inlineBuilder(this.inlines[index],
             block.level <= 1 ? FontSize.title : (block.level === 2 ? 19 : 16), true, this.mdMax)

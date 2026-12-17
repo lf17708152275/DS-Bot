@@ -99,8 +99,7 @@ export struct ActionRow {
   build() {
     Row() {
       // RN：<Avatar bot size={28} ring={p.main} badge={false} state live pokeable />。
-      // ring / badge / live-mark 均属 L3-24 未移植层级；环色在 RN 里就是融进
-      // 页面背景的 p.main，本端头像无环，视觉等价。
+      // badge=false 已接（三种角标都不画，D-077/D-080）；live-mark 动画引擎仍未移植。
       AvatarView({
         palette: this.palette,
         name: this.bot.name,
@@ -108,7 +107,8 @@ export struct ActionRow {
         shape: lookShape(this.bot.id, storedShape(this.bot.avatar)),
         color: lookColor(this.bot.id, storedColor(this.bot.color)),
         avatarSize: 28,
-        dark: this.dark
+        dark: this.dark,
+        state: this.state, badge: false, ring: this.palette.card, live: true
       })
       // type.rowPreview：fontSize 14 / lineHeight 20 / weight 400。
       Text(this.doing + '…')

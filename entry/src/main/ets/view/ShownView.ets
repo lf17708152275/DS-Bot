@@ -30,7 +30,9 @@ import {
   show
 } from '../common/Formula';
 import { MarkdownView } from './Markdown';
+import { IconMore } from './Icons';
 import { TeamStore } from '../data/TeamStore';
+import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { display } from '@kit.ArkUI';
 import {
   applyChoiceCustomDraft,
@@ -42,6 +44,7 @@ import {
   OptionMultiOptions,
   OptionPatch
 } from '../data/InlineViews';
+import { clearDrafts, draftKeyOf } from '../data/DraftState';
 
 // ---------------------------------------------------------------- 原始字段读取
 //
@@ -96,6 +99,8 @@ export class ViewInputs {
   private values: Map<string, FormulaValue> = new Map<string, FormulaValue>();
   /** 多选控件（choice multi）的选中列表；`view-reply` 里作数组原样带出。 */
   private lists: Map<string, string[]> = new Map<string, string[]>();
+  /** 每次值变化后回调（卡片据此把 `inputs` 写穿到 drafts）。 */
+  onChange: (() => void) | undefined = undefined;
 
   /** 读 `rev` 是刻意的：让调用方在 build 期间建立对输入变化的依赖。
    *  （方法名不能叫 `valueOf`：与 `Object.prototype.valueOf` 冲突，ArkTS 会报错。） */
@@ -110,6 +115,9 @@ export class ViewInputs {
     this.values.set(id, value);
     this.lists.delete(id);
     this.rev += 1;
+    if (this.onChange !== undefined) {
+      this.onChange();
+    }
   }
 
   /** 多选控件的列表值（T047 choice multi）。 */
@@ -125,6 +133,9 @@ export class ViewInputs {
     this.values.delete(id);
     this.lists.set(id, values);
     this.rev += 1;
+    if (this.onChange !== undefined) {
+      this.onChange();
+    }
   }
 
   has(id: string): boolean {
@@ -167,6 +178,9 @@ export class ViewCtx {
   inputs: ViewInputs = new ViewInputs();
   lets: Map<string, FormulaNode> = new Map<string, FormulaNode>();
   readOnly: boolean = false;
+  /** 本卡的草稿 store（RN `useDrafts`）与键（`view:${sessionId}:${identity}`）。 */
+  drafts: Map<string, Object> | undefined = undefined;
+  draftKey: string = '';
 }
 
 class ChartSeries {
@@ -211,6 +225,10 @@ export struct ShownViewCard {
   @Param palette: Palette = new Palette();
   @Param bare: boolean = false;
   @Param readOnly: boolean = false;
+  /** 会话的草稿 store（ChatPage/NeedsYou 的 `drafts` Map，RN `useDrafts`）。 */
+  @Param drafts: Map<string, Object> = new Map<string, Object>();
+  /** 没有 view id 的卡片（transcript 里的历史视图）用它在草稿键里占位（RN `draftId`）。 */
+  @Param draftId: string = '';
   @Event onSettled: () => void = () => undefined;
   @Local ctx: ViewCtx = new ViewCtx();
   @Local busy: boolean = false;
@@ -230,7 +248,61 @@ export struct ShownViewCard {
     const ctx = new ViewCtx();
     ctx.readOnly = this.readOnly;
     ctx.lets = this.collectLets(this.root);
+    ctx.drafts = this.drafts;
+    const identity = this.viewId.length > 0 ? this.viewId : this.draftId;
+    ctx.draftKey = draftKeyOf('view', this.sessionId, identity);
     this.ctx = ctx;
+    this.seedInputs(ctx);
+    ctx.inputs.onChange = (): void => {
+      this.saveInputs();
+    };
+  }
+
+  /** 从 drafts 读回上一轮的 `inputs`（RN `usePersistentState` 的「读初值」）。 */
+  private seedInputs(ctx: ViewCtx): void {
+    if (ctx.draftKey.length === 0) {
+      return;
+    }
+    const stored = ctx.drafts !== undefined ? ctx.drafts.get(ctx.draftKey) : undefined;
+    if (stored === undefined || Array.isArray(stored) || typeof stored !== 'object') {
+      return;
+    }
+    const record = stored as Record<string, Object>;
+    const keys = Object.keys(record);
+    for (let i = 0; i < keys.length; i += 1) {
+      const value = record[keys[i]];
+      if (Array.isArray(value)) {
+        const list: string[] = [];
+        const items = value as Object[];
+        for (let j = 0; j < items.length; j += 1) {
+          if (typeof items[j] === 'string') {
+            list.push(items[j] as string);
+          }
+        }
+        ctx.inputs.setList(keys[i], list);
+      } else if (typeof value === 'number') {
+        ctx.inputs.set(keys[i], FormulaValue.ofNumber(value as number));
+      } else if (typeof value === 'boolean') {
+        ctx.inputs.set(keys[i], FormulaValue.ofBool(value as boolean));
+      } else if (typeof value === 'string') {
+        ctx.inputs.set(keys[i], FormulaValue.ofText(value as string));
+      }
+    }
+  }
+
+  /** 值变化 → 写穿到 drafts（RN `usePersistentState` 的 set 分支）。 */
+  private saveInputs(): void {
+    const key = this.ctx.draftKey;
+    const drafts = this.ctx.drafts;
+    if (key.length === 0 || drafts === undefined) {
+      return;
+    }
+    drafts.set(key, this.ctx.inputs.toRecord());
+  }
+
+  /** 提交/关闭成功 → 清本卡全部草稿（RN `clearDrafts(drafts, draftKey)`）。 */
+  private clearCardDrafts(): void {
+    clearDrafts(this.drafts, this.ctx.draftKey);
   }
 
   private collectLets(root: BlueprintNode | undefined): Map<string, FormulaNode> {
@@ -295,6 +367,7 @@ export struct ShownViewCard {
     }
     try {
       await this.store.updates.viewReply(this.sessionId, this.viewId, action, sent);
+      this.clearCardDrafts();
       this.done = action;
       this.onSettled();
     } catch (failure) {
@@ -311,6 +384,7 @@ export struct ShownViewCard {
     this.failed = '';
     try {
       await this.store.updates.dismissView(this.sessionId);
+      this.clearCardDrafts();
       this.done = 'dismiss';
       this.onSettled();
     } catch (failure) {
@@ -1769,6 +1843,37 @@ struct BlueprintOptions {
   /** allowCustom 的自定义文本框（RN `customText`）。 */
   @Local customText: string = '';
 
+  aboutToAppear(): void {
+    // RN `OptionsNode`：`${draftKey}/picked` 与 `${draftKey}/custom` 两个草稿。
+    if (this.ctx.draftKey.length === 0 || this.ctx.drafts === undefined) {
+      return;
+    }
+    const picked = this.ctx.drafts.get(this.ctx.draftKey + '/picked');
+    if (Array.isArray(picked)) {
+      const list: string[] = [];
+      const items = picked as Object[];
+      for (let i = 0; i < items.length; i += 1) {
+        if (typeof items[i] === 'string') {
+          list.push(items[i] as string);
+        }
+      }
+      this.picked = list;
+    }
+    const custom = this.ctx.drafts.get(this.ctx.draftKey + '/custom');
+    if (typeof custom === 'string') {
+      this.customText = custom as string;
+    }
+  }
+
+  private saveOptions(): void {
+    const drafts = this.ctx.drafts;
+    if (this.ctx.draftKey.length === 0 || drafts === undefined) {
+      return;
+    }
+    drafts.set(this.ctx.draftKey + '/picked', this.picked);
+    drafts.set(this.ctx.draftKey + '/custom', this.customText);
+  }
+
   private multi(): boolean {
     return rawBool(this.node, 'multi', false);
   }
@@ -1847,6 +1952,7 @@ struct BlueprintOptions {
     if (patch.customText !== this.customText) {
       this.customText = patch.customText;
     }
+    this.saveOptions();
   }
 
   private onChangeCustom(text: string): void {
@@ -1860,6 +1966,7 @@ struct BlueprintOptions {
     if (patch.picked.size !== this.picked.length) {
       this.picked = this.fromSet(patch.picked);
     }
+    this.saveOptions();
   }
 
   private effective(): string[] {
@@ -1971,7 +2078,32 @@ struct BlueprintForm {
       }
       list.push(field);
     }
+    // RN `FormNode`：`${draftKey}/form` 存 `Record<string, string>`。
+    if (this.ctx.draftKey.length > 0 && this.ctx.drafts !== undefined) {
+      const stored = this.ctx.drafts.get(this.ctx.draftKey + '/form');
+      if (stored !== undefined && !Array.isArray(stored) && typeof stored === 'object') {
+        const record = stored as Record<string, Object>;
+        for (let i = 0; i < list.length; i += 1) {
+          const value = record[list[i].key];
+          if (typeof value === 'string') {
+            list[i].value = value as string;
+          }
+        }
+      }
+    }
     this.fields = list;
+  }
+
+  private saveForm(): void {
+    const drafts = this.ctx.drafts;
+    if (this.ctx.draftKey.length === 0 || drafts === undefined) {
+      return;
+    }
+    const record: Record<string, Object> = {};
+    for (let i = 0; i < this.fields.length; i += 1) {
+      record[this.fields[i].key] = this.fields[i].value;
+    }
+    drafts.set(this.ctx.draftKey + '/form', record);
   }
 
   private submitLabel(): string {
@@ -1995,6 +2127,7 @@ struct BlueprintForm {
     }
     this.fields = next;
     this.version += 1;
+    this.saveForm();
   }
 
   build() {
@@ -2046,9 +2179,11 @@ struct BlueprintForm {
 // ---------------------------------------------------------------- 图表
 
 /**
- * 柱 / 横条 / 折线 / 面积 / 环形。用 Canvas 画（ArkUI 原生 `Canvas` + 2D 上下文），
+ * 柱 / 横条 / 折线 / 面积 / 环形 / 散点。用 Canvas 画（ArkUI 原生 `Canvas` + 2D 上下文），
  * 类别标签、图例、表格视图用常规组件叠在下面。
- * 与 RN 的偏差：不支持点按某根柱子「固定显示数值」（RN 的 `pinned`），改为点图例隐藏系列。
+ * `pinned`：点类别固定显示该列数值并淡化其余（`view.tsx:573-627`）；「…」菜单
+ * 提供「View as table / 复制为 CSV」（`view.tsx:628-644`）。
+ * 散点：RN 不画散点图，而是把前 20 行元组画成表格（`view.tsx:233-242`）。
  */
 @ComponentV2
 struct BlueprintChart {
@@ -2057,6 +2192,10 @@ struct BlueprintChart {
   @Param palette: Palette = new Palette();
   @Local hidden: number[] = [];
   @Local asTable: boolean = false;
+  /** 固定的类别下标；-1 = 未固定（RN `pinned`）。 */
+  @Local pinned: number = -1;
+  /** 「…」菜单展开（RN `menu`）。 */
+  @Local menu: boolean = false;
   @Local categories: string[] = [];
   @Local series: ChartSeries[] = [];
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
@@ -2073,10 +2212,90 @@ struct BlueprintChart {
 
   private chartKind(): string {
     const declared = rawOf(this.node, 'kind');
+    let kind = this.node.type === 'donut' ? 'donut' : 'bar';
     if (declared !== undefined && typeof declared === 'string' && (declared as string).length > 0) {
-      return declared as string;
+      kind = declared as string;
     }
-    return this.node.type === 'donut' ? 'donut' : 'bar';
+    // RN `view.tsx:246`：sparkline 当折线，histogram/waterfall 当柱状。
+    if (kind === 'sparkline') {
+      return 'line';
+    }
+    if (kind === 'histogram' || kind === 'waterfall') {
+      return 'bar';
+    }
+    return kind;
+  }
+
+  /** RN `view.tsx:233-242`：散点 = 前 20 行 `[colorKey?, xKey, yKey]` 的字符串表。 */
+  private scatterColumns(): string[] {
+    const xKey = rawStr(this.node, 'xKey').length > 0 ? rawStr(this.node, 'xKey') : 'x';
+    const yKey = rawStr(this.node, 'yKey').length > 0 ? rawStr(this.node, 'yKey') : 'y';
+    const colorKey = rawStr(this.node, 'colorKey');
+    return colorKey.length > 0 ? [colorKey, xKey, yKey] : [xKey, yKey];
+  }
+
+  private scatterRows(columns: string[]): string[][] {
+    const out: string[][] = [];
+    const data = rawList(this.node, 'data');
+    for (let i = 0; i < data.length && i < 20; i += 1) {
+      const item = data[i];
+      const row: string[] = [];
+      for (let c = 0; c < columns.length; c += 1) {
+        let cell = '';
+        if (isRecordValue(item)) {
+          const record = item as Record<string, Object>;
+          const value = record[columns[c]];
+          if (value !== undefined && value !== null) {
+            cell = typeof value === 'string' ? value as string : String(value);
+          }
+        }
+        row.push(cell);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  private pick(index: number): void {
+    this.pinned = this.pinned === index ? -1 : index;
+  }
+
+  /** 表格/CSV 都用的列与行（RN `table`）。 */
+  private tableColumns(): string[] {
+    if (this.chartKind() === 'donut') {
+      const name = this.series.length > 0 ? this.series[0].name : '';
+      return ['', name];
+    }
+    const columns: string[] = [''];
+    for (let i = 0; i < this.series.length; i += 1) {
+      columns.push(this.series[i].name);
+    }
+    return columns;
+  }
+
+  private tableRow(categoryIndex: number): string[] {
+    const row: string[] = [];
+    row.push(this.categories.length > categoryIndex ? this.categories[categoryIndex] : '');
+    if (this.chartKind() === 'donut') {
+      row.push(String(this.donutValue(categoryIndex)));
+      return row;
+    }
+    for (let i = 0; i < this.series.length; i += 1) {
+      const values = this.series[i].values;
+      row.push(values.length > categoryIndex ? String(values[categoryIndex]) : '');
+    }
+    return row;
+  }
+
+  private copyCsv(): void {
+    const columns = this.tableColumns();
+    const lines: string[] = [columns.join(',')];
+    for (let i = 0; i < this.categories.length; i += 1) {
+      lines.push(this.tableRow(i).join(','));
+    }
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, lines.join('\n'));
+    pasteboard.getSystemPasteboard().setData(data).catch((error: BusinessError) => undefined);
+    this.menu = false;
   }
 
   private numberAt(value: Object | undefined): number {
@@ -2223,6 +2442,8 @@ struct BlueprintChart {
       this.ctx2d.fillStyle = this.colorAt(index);
       for (let i = 0; i < groups; i += 1) {
         const value = i < values.length ? values[i] : 0;
+        // RN `opacity={pinned === -1 || pinned === i ? 1 : 0.25}`。
+        this.ctx2d.globalAlpha = this.pinned === -1 || this.pinned === i ? 1 : 0.25;
         if (horizontal) {
           const laneHeight = (height - pad * 2) / groups;
           const barHeight = Math.max(3, laneHeight / lanes - 2);
@@ -2236,6 +2457,7 @@ struct BlueprintChart {
           const barHeight = Math.max(1, value / max * (height - pad * 2));
           this.ctx2d.fillRect(x, height - pad - barHeight, barWidth, barHeight);
         }
+        this.ctx2d.globalAlpha = 1;
       }
     }
   }
@@ -2300,7 +2522,9 @@ struct BlueprintChart {
         this.ctx2d.arc(cx, cy, outer, from, from + sweep);
         this.ctx2d.closePath();
         this.ctx2d.fillStyle = this.colorAt(i);
+        this.ctx2d.globalAlpha = this.pinned === -1 || this.pinned === i ? 1 : 0.25;
         this.ctx2d.fill();
+        this.ctx2d.globalAlpha = 1;
       }
       from += sweep;
     }
@@ -2367,6 +2591,81 @@ struct BlueprintChart {
     return (categoryIndex < values.length ? String(values[categoryIndex]) : '—') + this.unitText();
   }
 
+  /** 固定的那一列的读数（RN `view.tsx:627`）。 */
+  private pinnedText(): string {
+    const index = this.pinned;
+    if (index < 0 || index >= this.categories.length) {
+      return '';
+    }
+    const unit = this.unitText();
+    if (this.chartKind() === 'donut') {
+      return this.categories[index] + ' ' + String(this.donutValue(index)) + unit;
+    }
+    const parts: string[] = [];
+    for (let i = 0; i < this.series.length; i += 1) {
+      if (this.isHidden(i)) {
+        continue;
+      }
+      const values = this.series[i].values;
+      const value = index < values.length ? String(values[index]) : '—';
+      parts.push(this.series[i].name + ' ' + value + unit);
+    }
+    return this.categories[index] + ': ' + parts.join(' · ');
+  }
+
+  @Monitor('hidden')
+  onHiddenChanged(): void {
+    this.draw();
+  }
+
+  @Monitor('pinned')
+  onPinnedChanged(): void {
+    this.draw();
+  }
+
+  @Builder
+  scatterView() {
+    Column({ space: 6 }) {
+      Column() {
+        Row() {
+          ForEach(this.scatterColumns(), (column: string, index: number) => {
+            Text(column)
+              .fontSize(FontSize.caption)
+              .fontColor(this.palette.ink2)
+              .fontWeight(FontWeight.Medium)
+              .width(88)
+              .padding({ left: Space.sm, right: Space.sm, top: 6, bottom: 6 })
+              .border({ width: { left: index > 0 ? 0.5 : 0 }, color: { left: this.palette.line } })
+          }, (column: string, index: number) => 'sc:' + index + ':' + column)
+        }
+        .backgroundColor(this.palette.hover)
+        ForEach(this.scatterRows(this.scatterColumns()), (row: string[], rowIndex: number) => {
+          Row() {
+            ForEach(row, (cell: string, cellIndex: number) => {
+              Text(cell)
+                .fontSize(FontSize.caption)
+                .fontColor(this.palette.ink)
+                .width(88)
+                .padding({ left: Space.sm, right: Space.sm, top: 6, bottom: 6 })
+                .border({ width: { left: cellIndex > 0 ? 0.5 : 0 }, color: { left: this.palette.line } })
+            }, (cell: string, cellIndex: number) => 'scv:' + rowIndex + ':' + cellIndex)
+          }
+          .border({ width: { top: 1 }, color: { top: this.palette.line } })
+        }, (row: string[], rowIndex: number) => 'scr:' + rowIndex)
+      }
+      .border({ width: 1, color: this.palette.line, radius: 10 })
+      .borderRadius(10)
+      .clip(true)
+      if (this.captionText().length > 0) {
+        Text(this.captionText())
+          .fontSize(FontSize.caption)
+          .fontColor(this.palette.sub)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   @Builder
   tableView() {
     Column() {
@@ -2394,32 +2693,36 @@ struct BlueprintChart {
     .borderRadius(10)
   }
 
-  build() {
-    Column({ space: Space.xs }) {
-      if (this.asTable) {
-        this.tableView()
-      } else {
-        Canvas(this.ctx2d)
-          .width('100%')
-          .height(this.chartHeight)
-          .onReady(() => {
-            this.draw();
-          })
-      }
-      if (!this.asTable && this.chartKind() !== 'donut' && this.chartKind() !== 'hbar') {
-        Row() {
-          ForEach(this.categories, (category: string, index: number) => {
-            Text(category)
-              .fontSize(FontSize.caption)
-              .fontColor(this.palette.sub)
-              .layoutWeight(1)
-              .maxLines(1)
-              .textAlign(TextAlign.Center)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }, (category: string, index: number) => 'x:' + index + ':' + category)
-        }
+  @Builder
+  chartCanvas() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Canvas(this.ctx2d)
         .width('100%')
+        .height(this.chartHeight)
+        .onReady(() => {
+          this.draw();
+        })
+      // RN 的透明触点条：点某列即固定该列读数（图表按 280 宽等比到实际宽度）。
+      Row() {
+        ForEach(this.categories, (category: string, index: number) => {
+          Row()
+            .layoutWeight(1)
+            .height('100%')
+            .onClick(() => {
+              this.pick(index);
+            })
+        }, (category: string, index: number) => 'touch:' + index)
       }
+      .width('100%')
+      .height(this.chartHeight)
+    }
+    .width('100%')
+    .height(this.chartHeight)
+  }
+
+  @Builder
+  legendRow() {
+    Row() {
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.legendIndexes(), (index: number) => {
           Row({ space: Space.xs }) {
@@ -2438,19 +2741,79 @@ struct BlueprintChart {
             this.toggleSeries(index);
           })
         }, (index: number) => 'lg:' + index)
-        Text(this.asTable ? '看图' : '看表')
+      }
+      .layoutWeight(1)
+
+      IconMore({ markSize: 18, color: this.palette.sub })
+        .margin({ left: Space.sm, top: Space.xs })
+        .accessibilityText('更多')
+        .onClick(() => {
+          this.menu = !this.menu;
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+  }
+
+  build() {
+    Column({ space: Space.xs }) {
+      if (this.asTable) {
+        this.tableView()
+        Text('View as chart')
           .fontSize(FontSize.caption)
           .fontColor(this.palette.accent)
-          .margin({ top: Space.xs })
           .onClick(() => {
-            this.asTable = !this.asTable;
+            this.asTable = false;
           })
-      }
-      .width('100%')
-      if (this.captionText().length > 0) {
-        Text(this.captionText())
-          .fontSize(FontSize.caption)
-          .fontColor(this.palette.sub)
+      } else if (this.chartKind() === 'scatter') {
+        this.scatterView()
+      } else {
+        this.chartCanvas()
+        if (this.chartKind() !== 'donut' && this.chartKind() !== 'hbar') {
+          Row() {
+            ForEach(this.categories, (category: string, index: number) => {
+              Text(category)
+                .fontSize(FontSize.caption)
+                .fontColor(this.pinned === index ? this.palette.ink : this.palette.sub)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textAlign(TextAlign.Center)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }, (category: string, index: number) => 'x:' + index + ':' + category)
+          }
+          .width('100%')
+        }
+        if (this.pinned >= 0) {
+          Text(this.pinnedText())
+            .fontSize(FontSize.caption)
+            .fontColor(this.palette.ink)
+            .width('100%')
+        }
+        this.legendRow()
+        if (this.menu) {
+          Row({ space: Space.lg }) {
+            Text('View as table')
+              .fontSize(FontSize.caption)
+              .fontColor(this.palette.accent)
+              .onClick(() => {
+                this.asTable = true;
+                this.menu = false;
+              })
+            Text('复制为 CSV')
+              .fontSize(FontSize.caption)
+              .fontColor(this.palette.accent)
+              .onClick(() => {
+                this.copyCsv();
+              })
+          }
+          .margin({ top: 6 })
+        }
+        if (this.captionText().length > 0) {
+          Text(this.captionText())
+            .fontSize(FontSize.caption)
+            .fontColor(this.palette.sub)
+            .margin({ top: 2 })
+        }
       }
     }
     .width('100%')

@@ -113,6 +113,66 @@ export struct IconPin {
   }
 }
 
+/** 「更多」三点（RN `view.tsx:635` 的「…」更多菜单钮；R8 禁止用字符当图标）。 */
+@ComponentV2
+export struct IconMore {
+  @Param markSize: number = 18;
+  @Param color: string = '#586071';
+
+  build() {
+    Row({ space: this.markSize * 0.12 }) {
+      Row()
+        .width(this.markSize * 0.14)
+        .height(this.markSize * 0.14)
+        .borderRadius(this.markSize * 0.07)
+        .backgroundColor(this.color)
+      Row()
+        .width(this.markSize * 0.14)
+        .height(this.markSize * 0.14)
+        .borderRadius(this.markSize * 0.07)
+        .backgroundColor(this.color)
+      Row()
+        .width(this.markSize * 0.14)
+        .height(this.markSize * 0.14)
+        .borderRadius(this.markSize * 0.07)
+        .backgroundColor(this.color)
+    }
+    .width(this.markSize)
+    .height(this.markSize)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+  }
+}
+
+/** Main Bot 星标（RN `MainStarIcon`，20×20 path）。`rim` 用不透明色描一圈，
+ *  把星从下面的头像上「托」出来（ui-standard §8；RN 的 `strokeWidth 2.6` +
+ *  `strokeLinejoin round`）。不传 `rim` 时只画实心星。 */
+const MAIN_STAR_PATH: string =
+  'M10 2.4l2.29 5.04 5.51.63-4.09 3.74 1.11 5.42L10 14.5l-4.82 2.73 1.11-5.42L2.2 8.07l5.51-.63z';
+
+@ComponentV2
+export struct MainStarIcon {
+  @Param markSize: number = 16;
+  @Param color: string = '#ff9800';
+  /** 不透明描边色（头像角标传容器底色 ring）。 */
+  @Param rim: string = '';
+
+  build() {
+    Shape() {
+      Path({ commands: MAIN_STAR_PATH })
+        .fill(this.rim.length > 0 ? this.rim : '#00000000')
+        .stroke(this.rim.length > 0 ? this.rim : '#00000000')
+        .strokeWidth(this.rim.length > 0 ? this.markSize * 0.13 : 0)
+        .strokeLineJoin(LineJoinStyle.Round)
+      Path({ commands: MAIN_STAR_PATH })
+        .fill(this.color)
+    }
+    .viewPort({ x: 0, y: 0, width: 20, height: 20 })
+    .width(this.markSize)
+    .height(this.markSize)
+  }
+}
+
 /** Google 四色徽标（RN `GoogleIcon`，18×18）。 */
 @ComponentV2
 export struct IconGoogle {

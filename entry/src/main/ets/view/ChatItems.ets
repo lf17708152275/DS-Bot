@@ -88,6 +88,8 @@ export struct ChatBubble {
   @Param peerName: string = '';
   /** 页面级会话 id：消息自身没带时用它定位附件（`image` / `file-text` 都要）。 */
   @Param sessionId: string = '';
+  /** 会话草稿 store（内联视图卡的输入持久化，RN `useDrafts`）。 */
+  @Param drafts: Map<string, Object> = new Map<string, Object>();
   /**
    * T023（RN `items.tsx:164-188` 的 view 分支）：这条 view 行在 team 状态里
    * 配对的 pending 视图卡 —— 有则在调用点内联渲染整卡（DeepViewCard active +
@@ -237,6 +239,7 @@ export struct ChatBubble {
             root: this.pendingView.view.view,
             palette: this.palette,
             bare: true,
+            drafts: this.drafts,
             onSettled: () => {
               this.onViewSettled();
             },

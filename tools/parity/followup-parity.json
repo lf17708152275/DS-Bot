@@ -1,0 +1,2420 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "badge": [
+    {
+      "state": null,
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": null,
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": null,
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "idle",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "idle",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "waiting",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "waiting",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "background",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "background",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "failed",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "failed",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "replied",
+      "waiting": false,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": false,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": false,
+      "main": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": true,
+      "main": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "replied",
+      "waiting": true,
+      "working": true,
+      "main": true,
+      "badge": false,
+      "out": null
+    }
+  ],
+  "avatarBadge": [
+    {
+      "state": "idle",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "idle",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "idle",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "idle",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "idle",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "thinking",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "thinking",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "searching",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "searching",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "working",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "working",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "sending",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "sending",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "orbit",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "orbit",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "done",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "working"
+    },
+    {
+      "state": "done",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "waiting",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "waiting",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "waiting",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "waiting",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "background",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "background",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "background",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "background",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "background",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "alert",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "alert"
+    },
+    {
+      "state": "alert",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "failed",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "failed",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "failed",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "failed",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "main": false,
+      "admin": false,
+      "badge": true,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "main": false,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "main": false,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "replied",
+      "main": false,
+      "admin": true,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "main": true,
+      "admin": false,
+      "badge": true,
+      "out": "main"
+    },
+    {
+      "state": "replied",
+      "main": true,
+      "admin": false,
+      "badge": false,
+      "out": null
+    },
+    {
+      "state": "replied",
+      "main": true,
+      "admin": true,
+      "badge": true,
+      "out": "admin"
+    },
+    {
+      "state": "replied",
+      "main": true,
+      "admin": true,
+      "badge": false,
+      "out": null
+    }
+  ],
+  "keyCases": [
+    {
+      "kind": "view",
+      "sessionId": "sess-1",
+      "identity": "v-1",
+      "key": "view:sess-1:v-1",
+      "picked": "view:sess-1:v-1/picked",
+      "custom": "view:sess-1:v-1/custom",
+      "form": "view:sess-1:v-1/form"
+    },
+    {
+      "kind": "view",
+      "sessionId": "room:7",
+      "identity": "v-2",
+      "key": "view:room:7:v-2",
+      "picked": "view:room:7:v-2/picked",
+      "custom": "view:room:7:v-2/custom",
+      "form": "view:room:7:v-2/form"
+    },
+    {
+      "kind": "view",
+      "sessionId": "",
+      "identity": "",
+      "key": null,
+      "picked": null,
+      "custom": null,
+      "form": null
+    },
+    {
+      "kind": "view",
+      "sessionId": "",
+      "identity": "v-3",
+      "key": "view::v-3",
+      "picked": "view::v-3/picked",
+      "custom": "view::v-3/custom",
+      "form": "view::v-3/form"
+    }
+  ],
+  "draftState": {
+    "clearView": [
+      "other",
+      "question:q:x",
+      "view:s:v2",
+      "view:s:v2/picked"
+    ],
+    "clearUndefined": [
+      "other",
+      "question:q:x",
+      "view:s:v",
+      "view:s:v/custom",
+      "view:s:v/form",
+      "view:s:v/picked",
+      "view:s:v2",
+      "view:s:v2/picked"
+    ],
+    "keepViewPending": [
+      "other",
+      "question:q:x",
+      "view:s:v",
+      "view:s:v/custom",
+      "view:s:v/form",
+      "view:s:v/picked"
+    ],
+    "keepViewNone": [
+      "other",
+      "question:q:x"
+    ],
+    "keepQuestion": [
+      "other",
+      "view:s:v",
+      "view:s:v/custom",
+      "view:s:v/form",
+      "view:s:v/picked",
+      "view:s:v2",
+      "view:s:v2/picked"
+    ]
+  }
+}

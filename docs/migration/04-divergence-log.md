@@ -1679,3 +1679,152 @@ deepseek**。按「1:1 复刻」方针本轮取消灰度。
 
 **残留风险**：主题影响面广（每个屏的色值都来自 `colors()`），本轮只做了首页/会话页截图走查；
 若后续发现某页用旧明暗板硬编码色，按「改用 `app.colors().xxx`」逐个收敛（这类硬编码不属 delta）。
+
+### D-080：头像状态角标与侧栏群行等待点接线（D-077 存量缺口关闭）
+
+1. **依据**：RN `ui/marks.tsx:103-131` Avatar 的 badge 段、`ui/badge.ts:badgeOf`、
+   `ui/icons.tsx:83-91` MainStarIcon、`ds-bot/src/shared/mark-states.js:avatarBadge`、
+   `screens/TeamList.tsx:110/143/177-182` 与 `team/mark-state.ts:73-108`。
+2. **`view/Avatar.ets`**：新增 `state / working / waiting / main / badge / ring / live`
+   （默认 `badge=true`、`avatarSize` 默认改 44 对齐 RN）。三种角标 1:1：
+   - `alert`：外径 `dot+4`（dot=`round(size*0.27)`）ring 底、右下 -2；内芯 `dot`
+     蓝 `#4d6bfe` + 白「?」（fontSize `dot*0.66`、Bold）；
+   - `working`：外径 `dot+4` ring 底、右下 0；内芯 `dot*0.67` 绿 `#00c972`；
+   - `main`：星 = `round(min(22,max(14,size*0.36)))`，`star+3` 容器右下 -2，
+     描边用 ring 色。`badge=false` 三种全不画。
+   - `live` 仅保留接口：avatar/LiveMark 动画引擎仍未移植，绘制保持静态角色图。
+3. **`view/Icons.ets`**：补 `MainStarIcon`（RN MAIN_STAR path；先画 ring 色
+   fill+stroke 2.6/20、再画实心星 `#ff9800`）与 `IconMore`（图表「…」菜单钮）。
+4. **`data/WorkMarks.ets`**：移植 `badgeOf`（state/waiting/working → effective；
+   admin 在手机上折成「无」）与 `botMarkState`（approvals/computerAsks/secrets/
+   connectors/mail/questions/views/handoff/后台任务/失败/activity/未读回复；
+   `roomId`/`lastAt` 等用本仓哨兵语义判定）——侧栏/详情/胶囊共用。
+5. **调用点**（按 RN 实际传参，不臆造）：
+   - `SidebarList` Main 磁贴：`state=botMarkState(team, main, {replied})`、`main`、
+     `ring=p.sidebar`、`live`；Bot 行：`state` + `main=mains.has(id)`；
+   - `ChatPage` 头部胶囊：`state=botMarkState`、`badge=false`、`ring=card`、`live`；
+   - `BotDetailsPage` 头像：`state=botMarkState`、`badge=false`、`live`；
+   - `ActionRow`：`state` + `badge=false`（RN 同款）。
+   - **`DrawerContent` 头部无头像**：RN `ShellB.tsx:98-119` 抽屉头只有产品名/搜索/
+     收件箱/新建四件，没有 Avatar；Main Bot 头像在 `SidebarList` 磁贴（已接）。
+     故本文件不添加头像，避免臆造。
+6. **侧栏群行等待点**（`SidebarList.roomAvatarCell`）：`roomHasPending(team, room)`
+   → 18×18 圆、右下 -2、3px 卡片色描边、12px accent 底 + 白「?」9/600（lineHeight 11）；
+   否则 `work.rooms[room.id].length>0` → 8px `#00c972` 绿点。数据来自 `@Trace`
+   `store.team`，会话切换/轮询刷新即重算。
+7. **顺带修正**：侧栏未读判定由旧的 `lastBotAt>=lastAt` 简化式改为 RN 的
+   `team/seen.ts:isUnread`（hostDeviceId + seenAt + 当前会话豁免）。
+8. **验证**：`arkts_check` 0 error；`FollowupParity` 对拍 badgeOf 16+48 向量、
+   avatarBadge admin 48 向量（期望值 Node 直跑 RN badge.ts / mark-states.js 生成）。
+
+### D-081：Markdown 内嵌图片点按 → 全屏查看 + PhotoActions（D-071 第 2 项关闭）
+
+1. **依据**：RN `screens/chat/markdown.tsx:361-512`（MarkdownImage 的 lightbox +
+   `PhotoActions`）与 `chat/photo-actions.tsx:12-68`。
+2. **`view/Markdown.ets:MdImage`**：图片加 `onClick → bindContentCover(ALPHA)` 全屏
+   查看；底部动作条复用 `services/ImageSave.ets` 的 `saveImageToGallery`/`shareImage`/
+   `photoUnavailable`/`saveFailure`/`canSaveToGallery`（与 ChatItems 的
+   ChatPhotoViewer 同一套服务与文案，未重复实现保存/分享管线）。
+3. **Photo 来源**：`data:` URI（含 `markdown-image` 取回后重新编码的预览图）→
+   `photoFromDataUri`；http(s) 远端 → RN 的 `external` 分支（只显示
+   「来自链接的图片不能保存或分享」，不出按钮）；`problem`（格式不支持）时同 RN
+   只显示问题、不出按钮。
+4. **平台映射**：RN 保存走 MediaStore；鸿蒙用安全控件 `SaveButton`
+   （`SaveDescription.SAVE_TO_GALLERY`）授权窗口内调 `MediaAssetChangeRequest`；
+   「正在保存…」放在说明行（系统按钮文案不可改）。分享走系统分享面板。
+5. **已知差异**：RN lightbox 打开时会按需拉原图（`preview:false`）；本端 Markdown
+   图片仍沿用既有 `markdown-image` 单档（ImageCache 的完整 `fetchMarkdownImage`
+   接入是 C-18 之外的独立收口，不在本次 PhotoActions 范围）。已记入残留。
+6. **验证**：`arkts_check` 0 error；构建通过。
+
+### D-082：Deep View 图表补齐（scatter / pinned / 「…」菜单，D-071 第 3 项关闭）
+
+1. **依据**：RN `chat/view.tsx:231-248`（chart 节点，scatter 分支）、`569-647`
+   （Chart 的 pinned / legend 隐藏 / 「…」菜单 / CSV）、`view.tsx:20` SERIES。
+2. **scatter**：RN 不画散点图 —— 把 `data` 前 20 行按 `[colorKey?, xKey, yKey]`
+   画成表格（缺省 `x`/`y`，单元格 `String(row?.[k] ?? '')`），下方 caption。
+   鸿蒙 `BlueprintChart.scatterView` 1:1 落地（表头底色/描边/20 行截断）。
+3. **pinned**：点画布任意列（透明触点条）固定/取消该列；柱/横条/环形按
+   `pinned===-1 || pinned===i ? 1 : 0.25` 淡化其余，类别标签固定项用 ink 色；
+   固定时下方出 `类别: 系列 值单位 · …`（donut 只出 `类别 值单位`）。
+   折线/面积同 RN：只出读数、不淡化。
+4. **「…」菜单**：图表右下 `IconMore` 展开 inline 菜单（非 modal，聊天行内可点）：
+   `View as table`（RN zh 缺词条，显示英文）与 `复制为 CSV`（pasteboard）；
+   表格视图下方 `View as chart` 返回。CSV 拼接与 RN
+   `[columns.join(','), ...rows.map(r=>r.join(','))].join('\n')` 一致。
+5. **kind 映射**：`sparkline→line`、`histogram/waterfall→bar`（RN view.tsx:246）。
+6. **未做**：deep-view fence（markdown 里的 DSL 卡片）仍依赖不可得的编译产物，
+   维持 D-071 记录，不硬造。
+7. **验证**：`arkts_check` 0 error；构建通过（图表为 Canvas + 组件，无纯函数对拍）。
+
+### D-083：Deep View 卡片输入/选择草稿持久化（D-071 第 4 项关闭）
+
+1. **依据**：RN `chat/view.tsx:62-65`（`view:${sessionId}:${identity}` +
+   `usePersistentState(collectInputs)`）、`477-520`（Options `/picked` `/custom`）、
+   `522-535`（Form `/form`）、`91/101`（提交/关闭后 `clearDrafts`）。
+2. **`data/DraftState.ets`**：新增 `draftKeyOf(kind, sessionId, identity)`；
+   identity 为空 → `''`（RN `key === undefined`，不共享草稿）。
+3. **`view/ShownView.ets`**：
+   - `ViewInputs` 加 `onChange` 回调，`set/setList` 后写穿；
+   - `ViewCtx` 携带 `drafts` 与 `draftKey`；卡片 `rebuildScope` 先读回
+     `draftKey` 下的 `inputs`（数字/布尔/字符串/数组），并把 `onChange` 接到
+     `drafts.set(draftKey, inputs.toRecord())`；
+   - `BlueprintOptions` 读写 `${key}/picked`、`${key}/custom`；
+     `BlueprintForm` 读写 `${key}/form`；`BlueprintChoice` 经 `inputs` 自动覆盖；
+   - `view-reply` / `dismiss-view` 成功后 `clearDrafts(drafts, draftKey)`
+     （clearDrafts 会同时清 `/picked` `/custom` `/form`）。
+4. **接线**：`ChatPage`/`NeedsYouPage` 既有 `drafts` Map 下发到 PendingTailCard、
+   NeedsYou 卡体与 ChatBubble（新增 `@Param drafts`），全链路写同一份 store；
+   离开会话/掉线/退后台仍由既有 wipe/keepDrafts 负责。
+5. **验证**：`FollowupParity` 对拍 `draftKeyOf` 4 向量 + clearDrafts/keepDrafts
+   5 场景（期望值 Node 直跑 RN draft-state.ts 纯函数段生成）；`arkts_check` 0 error。
+
+### D-084（Deep View DSL 编译器移植 + markdown fence 闭环，D-071 最后一项关闭）
+
+1. **依据**：RN `ds-bot/src/deep-view/`（v0.4.12）mobile 闭包 —— `core-lite.js` 门面、
+   `lang/{tokens,lexer,ast,expressions,statements,parser,lower,formula-print}`、
+   `core/{registry,formula,views}`；`fence-languages.js`；
+   `mobile/src/screens/chat/markdown.tsx:32-47,143-171` 的 fence 分支。
+2. **落点**（`entry/src/main/ets/deepview/`，13 文件 ~8100 行 ArkTS）：`DvTypes`、`index`（门面）、
+   `lang/{Tokens,Lexer,Ast,Expressions,Statements,Parser,FormulaPrint,Lower}`、
+   `core/{Registry,Formula,Views}`。对外 API 与 RN 同名：`compileDeepUiLang(source, strict?)`、
+   `checkShownView(title, view)`、`isDeepViewFenceLanguage`、`isDeepViewHtmlFenceLanguage`；
+   另加 `compileDeepViewFence(raw)`（RN `compileMobileDeepViewFence` 的直译）与
+   `normalizeView` / `validateView` / `parseDeepUiLang`。
+3. **ArkTS 适配手法**：① JS 松散对象 → 具名类 + 判别字段（`AstNode.k`、`Formula.FNode.type`、
+   `Compiled.state`）；② 「任意 JSON」→ `Object | null`，容器 `Record<string, Object | null>` /
+   `(Object|null)[]`（strict 下 `Object` 不含 null，必须显式并集）；③ 禁 `delete` → `withoutKey`
+   重建；④ 禁 spread → 显式拷贝；⑤ 闭包工厂（`createStreamParser`、递归下降）→ 类方法与字段；
+   ⑥ `Object.hasOwn` → 自有键检查 `hasOwnKey`（**坑**：`rec['__proto__'] !== undefined` 会命中
+   继承的原型访问器，导致归一化整段被跳过）；⑦ `Object.entries/fromEntries` → `Object.keys` +
+   显式键循环；⑧ 正则非捕获组在 ArkTS 行为不稳 → `isDeepViewFenceLanguage` 手写等价扫描
+   （已用谓词对拍验证）。
+4. **未移植（与理由）**：`core/views.js` 的 **dagre 分支**（core-lite 不装 dagre，RN 同场景恒走
+   内置 rank 排布；内置排布已 1:1 移植，flow 自动 x/y 与 RN 对拍一致）；`createStreamParser.stepStreaming`
+   与 `compileDeepUiLang` 的 owner 级增量缓存（整段解析结果等价，仅少增量优化）；`merge.js`
+   （patch/withTitleStatement 属写回路径，fence 不需要）、`reply.js` / `tool-schema.js` /
+   `answer-text.js` / `legacy.js` / `im-format.js` / `copy.js` / `styles.js` / `react/*`
+   （渲染器/导出/摘要与答复文案，鸿蒙 `ShownView.ets` 已自实现渲染与提交）；
+   `viewSummary` / `inputsSummary` / `answersSummary` / `validateViewAnswer` 同属答复摘要闭包，
+   当前无调用点；`view-keys.js` / `option-keys.js` 是 React hook/i18n 表，不适用。
+5. **markdown 接线**（`view/Markdown.ets`）：`deepui-html` → 「在电脑上查看」（RN
+   `t('Open it on the computer')` 的 zh 实际值）；`deep-view` 系列 → `compileDeepViewFence`，
+   **仅 strict `complete`（或合法 JSON 载荷）**才渲染 `DeepViewCard(variant:'unframed')` +
+   `ShownViewCard(bare, readOnly)`（对应 RN `ViewCard readOnly displayOnly unframed`）；
+   `invalid`/`partial`/空内容一律退回普通代码块 —— 与 RN `markdown.tsx` 实际分支一致，
+   RN 没有单独的 partial/错误块，故不臆造。
+6. **对拍**：`tools/parity/gen-deepview-parity.mjs` 在 Node 24 直跑 RN `core-lite.js` +
+   `fence-languages.js` → `tools/parity/deepview-parity.json`（唯一来源）+ 机械生成
+   `DeepViewParityData.ets`；`DeepViewParity.test.ets`（注册于 `List.test.ets`）比对
+   `state/title/error/JSON.stringify(shown)/interactive/JSON.stringify(skeletons)` 与 fence
+   谓词+编译结果。覆盖 **36** 条 DSL（简单/表格/图表/scatter/choice 单多选/form/steps/tabs/
+   公式/let/三元/非法/截断 strict 与非 strict/未知组件/自引用/重复 id/tone 别名/progress/sources/
+   image/flow/math/map/options/confirm/submit/html/校验失败）+ **9** 条 fence（DSL/标题/非法/空/
+   JSON 载荷/裸视图/坏 JSON/html/其他语言）。**deep-view 两套全绿**；全量 125 run 中 3 Fail 为
+   存量 `FollowupParity`（D-080 批次未提交改动，与本批次无关，已核实）。
+7. **已知偏差**：① `Compiled` 用单类承载 RN 多形状返回；`title` 语义统一为 `shown.title`
+   （有展示）/ `lowered.title`（partial 无展示）/ `''`；② ArkTS 无「显式 undefined 键」语义，
+   lower/normalize 从不写 undefined，`hasKey` 用 `!== undefined` 近似 `Object.hasOwn`；
+   ③ JSON 键序由插入顺序保持，对拍按整串比对已通过。
+8. **验证**：`arkts_check` 全工程 0 error；`devecocli build` 与
+   `devecocli build --modules entry@ohosTest` 均 BUILD SUCCESSFUL。

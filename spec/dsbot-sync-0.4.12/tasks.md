@@ -234,6 +234,19 @@
 
 ---
 
+## Phase 18: 收尾补漏（D-077 / D-071 存量缺口，D-080~D-083）
+
+> 不属于原 delta；是 05 台账已登记的「已知缺口」关闭批次。验证仍归 `spec-verify`。
+
+- [x] T061 `view/Avatar.ets` 三类角标 + `MainStarIcon`；`data/WorkMarks.ets` 补 `badgeOf`/`botMarkState`；接线 SidebarList（Main 磁贴/Bot 行）、ChatPage 胶囊、BotDetailsPage、ActionRow（D-080）
+- [x] T062 `view/SidebarList.ets` 群行 `roomHasPending` 等待点 + 成员工作绿点（RN TeamList 18×18/-2/3px 描边）（D-080）
+- [x] T063 `view/Markdown.ets:MdImage` 点图全屏 + PhotoActions（复用 ImageSave；远端 external 说明）（D-081）
+- [x] T064 `view/ShownView.ets:BlueprintChart` scatter 元组表、pinned 淡化/读数、`IconMore` 菜单（View as table / 复制为 CSV）、kind 映射（D-082）
+- [x] T065 `data/DraftState.ets` 补 `draftKeyOf`；ShownViewCard inputs/Options/Form 按 `view:${sessionId}:${identity}` 读写穿，提交/关闭 clearDrafts（D-083）
+- [x] T066 `entry/src/ohosTest/ets/test/FollowupParity.test.ets` + `List.test.ets` 注册；生成器 `tools/parity/gen-followup-parity.mjs`（Node 直跑 RN badge.ts/mark-states.js/draft-state.ts）→ `tools/parity/followup-parity.json`
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

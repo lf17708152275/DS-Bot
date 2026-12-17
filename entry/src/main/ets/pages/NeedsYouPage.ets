@@ -282,6 +282,7 @@ struct NeedsYouBody {
           root: this.viewEntry()!.view.view,
           palette: this.palette,
           bare: true,
+          drafts: this.drafts,
           onSettled: () => {
             this.onSettled();
           }

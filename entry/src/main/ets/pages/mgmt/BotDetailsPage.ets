@@ -24,6 +24,7 @@ import {
 import { FontSize, Palette, Radius, Space } from '../../common/Theme';
 import { AvatarView, storedShape, storedColor } from '../../view/Avatar';
 import { lookColor, lookShape } from '../../common/Characters';
+import { botMarkState } from '../../data/WorkMarks';
 import {
   MgmtCard, MgmtDivider, MgmtRow, MgmtSectionTitle, MgmtSegmented, SegOption
 } from '../../view/MgmtUI';
@@ -609,11 +610,14 @@ export struct BotDetailsPage {
   @Builder
   identity(bot: Bot) {
     Column() {
+      // RN `manage.tsx:247`：详情页头像有状态动效但**不戴角标**（badge={false}）。
       AvatarView({ palette: this.colors(), name: bot.name, image: this.avatarImage,
         avatarSize: 64, tint: bot.color !== undefined ? bot.color : '',
         shape: lookShape(bot.id, storedShape(bot.avatar)),
         color: lookColor(bot.id, storedColor(bot.color)),
-        dark: this.app.isDark() })
+        dark: this.app.isDark(),
+        state: botMarkState(this.store.team, bot), badge: false,
+        ring: this.colors().card, live: true })
       Text(bot.name)
         .fontSize(18)
         .fontWeight(FontWeight.Medium)

@@ -12,7 +12,20 @@
 //   `doing: WorkDetail | string` 联合 → `WorkBot | WorkRoom | string`（两类模型
 //   都有 tool/said/note/target；switching/folder 只在 WorkBot 上，WorkRoom 视为 false）。
 
-import { TeamState, WorkBot, WorkRoom } from './Models';
+import {
+  Bot,
+  BotBlocked,
+  BotFailure,
+  BotTask,
+  BrowserHold,
+  ComputerAsk,
+  ConnectorRequest,
+  MailRequest,
+  SecretRequest,
+  TeamState,
+  WorkBot,
+  WorkRoom
+} from './Models';
 
 // ------------------------------------------------------------ mark-states.js
 
@@ -75,6 +88,18 @@ export function avatarBadge(state: string, main: boolean = false, admin: boolean
     return 'admin';
   }
   return main ? 'main' : '';
+}
+
+/**
+ * RN `ui/badge.ts:badgeOf`：手机头像的角标（`alert` / `working` / `main` / `''`）。
+ * 手机不给 Bot 画 admin 徽章（RN 把 `admin` 折成 `null`）。
+ */
+export function badgeOf(state: string, waiting: boolean = false, working: boolean = false,
+  main: boolean = false, badge: boolean = true): string {
+  const effective = state.length > 0 ? state
+    : (waiting ? 'alert' : (working ? 'working' : 'idle'));
+  const kind = avatarBadge(effective, main, false, badge);
+  return kind === 'admin' ? '' : kind;
 }
 
 export function isBrowserHandoff(hold: Object | undefined): boolean {
@@ -186,6 +211,165 @@ function toolLabel(tool: string, target: string): string {
 }
 
 // ------------------------------------------------------------ mark-state.ts
+
+/** 后台任务里算「活着」的状态（RN `ACTIVE_TASK_STATUSES`）。 */
+const ACTIVE_TASK_STATUS: Set<string> = new Set<string>(['running', 'waiting_work', 'waiting_approval']);
+
+/** RN `directChatBlock`：Bot 在私聊里被凭证/余额卡住（群里卡住不算头像状态）。 */
+export function directChatBlock(bot: Bot | undefined): BotBlocked | undefined {
+  if (bot === undefined) {
+    return undefined;
+  }
+  const blocked = bot.blocked;
+  if (blocked === undefined) {
+    return undefined;
+  }
+  return blocked.roomId === undefined || blocked.roomId.length === 0 ? blocked : undefined;
+}
+
+/** 一组请求里是否还有 `status === 'pending'`（`directOnly` 只收 roomId 缺省的私聊请求）。 */
+function secretPending(list: SecretRequest[] | undefined, directOnly: boolean): boolean {
+  if (list === undefined) {
+    return false;
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    const roomId = list[i].roomId;
+    const direct = roomId === undefined || roomId.length === 0;
+    if (list[i].status === 'pending' && (!directOnly || direct)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function connectorPending(list: ConnectorRequest[] | undefined): boolean {
+  if (list === undefined) {
+    return false;
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].status === 'pending') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function mailPending(list: MailRequest[] | undefined): boolean {
+  if (list === undefined) {
+    return false;
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].status === 'pending') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 浏览器 hold 是否真的在等（`callId` 非空 —— 解析后的哨兵模型，D-023）。 */
+function browserHoldWaiting(hold: BrowserHold | undefined): boolean {
+  return hold !== undefined && hold.callId.length > 0;
+}
+
+/** 电脑 hold 的 typed 版（与 `Pending.isComputerHandoff` 同口径；不要用 Object 版）。 */
+function computerHoldWaiting(hold: BrowserHold | undefined): boolean {
+  if (hold === undefined) {
+    return false;
+  }
+  return hold.by === 'bot' || hold.fromBot || hold.callId.length > 0 ||
+    (hold.reason.length > 0 && hold.reason !== 'takeover');
+}
+
+/**
+ * 这个 Bot 的头像标记态（RN `team/mark-state.ts:73-108` `botMarkState`）：
+ * 先看电脑刚说的活动词，再叠加「等你回复 / 等你批准 / 卡住 / 失败 / 后台任务 / 未读回复」。
+ * `replied` = 有未读回复（`hasUnreadBotReply`）；`latestTurn` 传 -1 表示未指定
+ * （RN 的 `options?.latestTurn` undefined）。
+ */
+export function botMarkState(team: TeamState | undefined, bot: Bot,
+  replied: boolean = false, latestTurn: number = -1): string {
+  const id = bot.id;
+  const part = bot.sessionId !== undefined && bot.sessionId.length > 0 ? bot.sessionId : id;
+  const work = team !== undefined ? team.work : undefined;
+  // 群里的批准画在群上，不画在成员头像上（#1623）。
+  const approvals = work !== undefined ? work.approvals : [];
+  let ownBlocking = false;
+  let ownDeferred = false;
+  for (let i = 0; i < approvals.length; i += 1) {
+    const entry = approvals[i];
+    const direct = entry.roomId === undefined || entry.roomId.length === 0;
+    if (direct && entry.botId === id && entry.answerable !== false) {
+      if (entry.taskId === undefined) {
+        ownBlocking = true;
+      } else {
+        ownDeferred = true;
+      }
+    }
+  }
+  const live = team !== undefined ? team.computerLive : undefined;
+  let fgComputer = false;
+  if (live !== undefined) {
+    live.asks.forEach((ask: ComputerAsk) => {
+      if (ask.roomId.length === 0 && ask.botId === id) {
+        fgComputer = true;
+      }
+    });
+  }
+  // 群内密钥（#2925）只进 Inbox，不算成员私聊的卡。
+  const card = secretPending(team !== undefined ? getSecretRequests(team, id) : undefined, true) ||
+    connectorPending(team !== undefined ? getConnectorRequests(team, id) : undefined) ||
+    mailPending(team !== undefined ? getMailRequests(team, id) : undefined);
+  const question = team !== undefined &&
+    ((team.questions !== undefined && team.questions.has(part)) ||
+      (team.views !== undefined && team.views.has(part)));
+  const handoff = team !== undefined &&
+    (browserHoldWaiting(team.browserHolds !== undefined ? team.browserHolds.get(id) : undefined) ||
+      (live !== undefined && computerHoldWaiting(live.holds.get(id))));
+  // 私聊的后台任务（不带 roomId）。
+  let background = false;
+  let taskWaitingApproval = false;
+  for (let i = 0; i < bot.tasks.length; i += 1) {
+    const task: BotTask = bot.tasks[i];
+    const taskRoom = task.roomId;
+    const inRoom = taskRoom !== undefined && taskRoom.length > 0;
+    if (inRoom || !ACTIVE_TASK_STATUS.has(task.status)) {
+      continue;
+    }
+    background = true;
+    if (task.status === 'waiting_approval') {
+      taskWaitingApproval = true;
+    }
+  }
+  // 前台一停就等你答的卡；后台任务的批准/待学技能不停前台。
+  const blocking = ownBlocking || fgComputer || card || question || handoff;
+  const learning = team !== undefined && team.learning !== undefined ? team.learning.get(id) : undefined;
+  const waits = blocking || ownDeferred || taskWaitingApproval ||
+    (learning !== undefined && learning.length > 0);
+  // 上一轮失败 / 私聊被卡（mark.js lastTurnFailed）。
+  const failure: BotFailure | undefined = bot.failures.get(part);
+  const tail = team !== undefined && team.botTails !== undefined ? team.botTails.get(id) : undefined;
+  const turn = latestTurn >= 0 ? latestTurn
+    : (tail !== undefined && tail.latestTurn !== undefined ? tail.latestTurn : bot.latestTurn);
+  const failed = directChatBlock(bot) !== undefined ||
+    (failure !== undefined && !(failure.turn >= 1 && turn !== undefined && turn > failure.turn));
+  // 电脑对「Bot 在做什么」的原话。
+  const activity = team !== undefined && team.activity !== undefined ? team.activity.get(id) : undefined;
+  const doing = blocking ? 'alert' : (activity === 'alert' ? undefined : activity);
+  return botState(botRunning(team, id), doing, waits ? 'alert' : undefined, failed,
+    background, replied);
+}
+
+function getSecretRequests(team: TeamState, id: string): SecretRequest[] | undefined {
+  return team.secretRequests !== undefined ? team.secretRequests.get(id) : undefined;
+}
+
+function getConnectorRequests(team: TeamState, id: string): ConnectorRequest[] | undefined {
+  return team.connectorRequests !== undefined ? team.connectorRequests.get(id) : undefined;
+}
+
+function getMailRequests(team: TeamState, id: string): MailRequest[] | undefined {
+  return team.mailRequests !== undefined ? team.mailRequests.get(id) : undefined;
+}
 
 /** 这个 Bot 现在是否在跑一个回合（自己的会话或群里）。 */
 export function botRunning(team: TeamState | undefined, botId: string): boolean {

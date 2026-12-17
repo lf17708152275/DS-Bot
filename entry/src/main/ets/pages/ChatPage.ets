@@ -78,7 +78,7 @@ import { keysOf, pageWindowOf, sendBaseline, reconcileOutbox, cleanupSettled, ou
 import { queueStagedSend } from '../data/StagedSend';
 import { LinkAbortSignal } from '../link/Abort';
 import { ActivityTarget, ActivitySnapshot, resolveActivityTransition, ACTIVITY_FADE_MS } from '../data/Activity';
-import { ownWorkOf, workPhrase, workMarkState } from '../data/WorkMarks';
+import { botMarkState, ownWorkOf, workPhrase, workMarkState } from '../data/WorkMarks';
 import { keepDrafts } from '../data/DraftState';
 import { StreamingStore, streamingStoreFor, feedStreamingStores, streamingFrameOf } from '../data/StreamingStore';
 import { ApiError } from '../data/api/Rpc';
@@ -1973,6 +1973,20 @@ export struct ChatPageInternal {
     return '';
   }
 
+  /** 胶囊头像的标记态（`ShellB.tsx:172`：`botMarkState(team, bot)`，不传 replied）。 */
+  private pillMarkState(): string {
+    const team = this.store.team;
+    if (team === undefined || this.kind !== 'bot') {
+      return '';
+    }
+    for (let i = 0; i < team.bots.length; i += 1) {
+      if (team.bots[i].id === this.chatId) {
+        return botMarkState(team, team.bots[i]);
+      }
+    }
+    return '';
+  }
+
   /** 抽屉按钮上的待办红点（`ShellB.tsx:179`）。 */
   private hasPending(): boolean {
     return pendingCountOf(this.store.team) > 0;
@@ -2107,7 +2121,8 @@ export struct ChatPageInternal {
             if (this.kind !== 'agent') {
               AvatarView({
                 palette: this.app.colors(), name: this.name, image: this.pillImage(), avatarSize: 24,
-                shape: this.pillShape(), color: this.pillColor(), dark: this.app.isDark()
+                shape: this.pillShape(), color: this.pillColor(), dark: this.app.isDark(),
+                state: this.pillMarkState(), badge: false, ring: this.app.colors().card, live: true
               })
             }
             Text(this.name)
@@ -2246,7 +2261,7 @@ export struct ChatPageInternal {
             LazyForEach(this.dataSource, (item: ChatItem, index: number) => {
               ListItem() {
                 ChatBubble({ item: item, palette: this.app.colors(), lang: this.app.lang,
-                  sessionId: this.sessionIdOf(),
+                  sessionId: this.sessionIdOf(), drafts: this.drafts,
                   timestamp: this.formatTime(item.time),
                   showDateSep: this.needDateSeparator(index),
                   dateLabel: this.needDateSeparator(index) ? this.formatDate(item.time) : '',
