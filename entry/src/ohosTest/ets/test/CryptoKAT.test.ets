@@ -1,20 +1,15 @@
-import { describe, it, expect } from '@ohos/hypium';
-import { hilog } from '@kit.PerformanceAnalysisKit';
+﻿import { describe, it, expect } from '@ohos/hypium';
 import {
   sha256,
   hkdf,
   dh,
   aeadEncrypt,
   aeadDecrypt,
-  noiseNonce,
-  transportNonce,
   priKeyFromRaw,
   pubKeyFromRaw,
   publicRawOf,
   privateRawOf,
-  generateX25519,
-  utf8,
-  concatBytes
+  utf8
 } from '../../../main/ets/link/Crypto';
 import { toBase64Url } from '../../../main/ets/link/Keys';
 import { NoiseIkSession } from '../../../main/ets/link/Noise';
