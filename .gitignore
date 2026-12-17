@@ -24,3 +24,6 @@
 /.shared
 # WorkBuddy 浼氳瘽璁板繂
 /.workbuddy
+
+# 本地缓存（截图/识别产物）
+/.cache
