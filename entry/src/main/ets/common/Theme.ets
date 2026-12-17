@@ -125,5 +125,7 @@ export class Radius {
 export class FontSize {
   static readonly title: number = 24;
   static readonly body: number = 17;
+  /** RN `type.small`（13/18）：分段控件、次级按钮文案。 */
+  static readonly small: number = 13;
   static readonly caption: number = 12;
 }

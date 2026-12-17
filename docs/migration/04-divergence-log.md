@@ -1861,3 +1861,33 @@ deepseek**。按「1:1 复刻」方针本轮取消灰度。
 
 **后续动作**：上游若在某个版本真正重打了 APK（发布页不再出现 `unchanged since`），
 鸿蒙侧版本号要跟到那个 APK 的版本；判别方法就是看发布页下载表那一行的标注。
+### D-086：设置页分段控件样式修复（轨道不可见的根因：rgba alpha 缺前导 0）
+
+**现象**：设置 → 外观 / 语言 / 回车发送，鸿蒙侧**只有三行文字**，RN 的浅灰轨道 + 白色选中胶囊完全没有。
+
+**根因**（两层）：
+
+1. **颜色字符串无效**：`derivePaletteTokens` 里 `hover` / `active` 是从 RN 源码**逐字照抄**的字面量
+   `'rgba(119,119,119,.09)'`（RN 接受省略前导 0）。ArkUI 的颜色解析不接受这种写法，静默回落成透明 ——
+   轨道背景 `bg(hover)` 直接消失；同时 `line/line2/tagBg` 走的是 `rgba()` 函数（生成 `0.08` 这类规范格式），
+   所以分割线还看得见，只有 hover/active 失效。**修法**：改走 `rgba('#777777', 0.09)` 等规范格式。
+2. **分段控件尺寸与 RN 不一致**：原来是 `fontSize(caption=12)` + `padding 6` + `radius 8/10` 混用、无阴影。
+
+**对齐 RN `screens/settings-primitives.tsx:SettingsChoice`**（`view/MgmtUI.ets:MgmtSegmented`）：
+
+| 项 | RN | 鸿蒙（改后） |
+|---|---|---|
+| 轨道 | `padding 2` / `radius.row=10` / `bg hover` | 同 |
+| 挡位 | `flex 1` / `minHeight 34` / `paddingV 5` / `paddingH 6` / `radius.input=8` | `.height(34)` / `padding{6}` / `Radius.sm` |
+| 选中 | `bg card` + `shadow(1)`（y2 / blur8 / 6% 黑） | `.shadow({radius:8, color:'rgba(0,0,0,0.06)', offsetY:2})` |
+| 文字 | `type.small` 13/18，选中 `ink` + 600，未选 `ink2` + 400 | `FontSize.small`(新增 13) / `lineHeight(18)` / `fontWeight(600/400)` |
+| 块级 | `paddingH 16` / `paddingV 12` / label↔轨道 8 | `SettingsSegmented` 外层补齐（轨道自带上下 8，故上 12 下 4） |
+
+**顺带修的文案**（按 RN `i18n.ts` 实际渲染值）：`回车发送` → **`回车发送消息`**（`t('Enter sends message')`）；
+通知摘要 `开` → **`开启`**（`t('On')`），并接入系统权限：未开启或权限被拒（`PERM_DENIED`）→ **`关`**。
+
+**已知差异**：RN android 分支还有 `bgMode` 两档（`instant`→实时保活 / `periodic`→定时同步），
+属 Android 后台服务语义；鸿蒙端不做后台同步（D-003），故不显示这两档，统一落「开启」。
+所以同一台设备上，RN 与鸿蒙的「通知」右侧文案可能分别是「定时同步」与「开启」——属既定偏离。
+
+**验证**：真机截图 vs 安卓参考图逐项比对，分段控件零差异；`arkts_check` 0 error、build 成功。

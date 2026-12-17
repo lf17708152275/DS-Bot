@@ -29,7 +29,7 @@ import {
 import { enterMode } from '../../common/EnterKey';
 import { SheetParam } from '../../common/SheetParam';
 import { writePrefs } from '../../data/Store';
-import { NoticeCenter, NoticePrefs } from '../../services/NoticeCenter';
+import { NoticeCenter, NoticePrefs, PERM_DENIED } from '../../services/NoticeCenter';
 import { FontSize, Space } from '../../common/Theme';
 import { SheetHeader } from '../../view/SheetHeader';
 import { MgmtRow, MgmtDivider, MgmtSegmented, SegOption } from '../../view/MgmtUI';
@@ -55,16 +55,18 @@ struct SettingsSegmented {
   @Param onPick: (id: string) => void = () => undefined;
 
   build() {
+    // RN `SettingsChoice`：整块 paddingH 16 / paddingV 12，label 与轨道间距 8。
+    // 轨道自身带 top/bottom 8 的内边距，所以这里只补差值（上 12、下 4）。
     Column() {
       Text(this.label)
         .fontSize(FontSize.body)
         .fontColor(this.app.colors().ink)
-        .padding({ left: Space.lg, right: Space.lg, top: Space.md })
+        .padding({ left: Space.lg, right: Space.lg })
       MgmtSegmented({ app: this.app, options: this.options, value: this.value, onPick: this.onPick })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding({ bottom: Space.sm })
+    .padding({ top: Space.md, bottom: Space.xs })
   }
 }
 
@@ -119,6 +121,25 @@ export struct SettingsHomePage {
     const code = this.store.error;
     return code === 'ACCOUNT_AUTH_REQUIRED' || code === 'ACCOUNT_AUTH_EXPIRED' ||
       code === 'ACCOUNT_AUTH_INVALID';
+  }
+
+  /**
+   * RN `Settings.tsx:51-60` 的 `notifSummary`：
+   *   未开启 → 关(t('Off'))
+   *   系统通知被拒 → 关（RN android 分支 permStatus==='Off' 时同样落 t('Off')）
+   *   其余 → 开启(t('On'))
+   *
+   * 已知差异（D-086）：RN android 还有 `bgMode` 两档（instant→实时保活 / periodic→定时同步），
+   * 那是 Android 后台服务语义，鸿蒙端不做后台同步（D-003），故不显示这两档，统一落到「开启」。
+   */
+  private notifSummary(): string {
+    if (!this.notifyOn) {
+      return '关';
+    }
+    if (NoticeCenter.instance.permission === PERM_DENIED) {
+      return '关';
+    }
+    return '开启';
   }
 
   /** RN Settings.tsx:70-72 的 `accountSummary`。 */
@@ -274,7 +295,7 @@ export struct SettingsHomePage {
               MgmtRow({
                 app: this.app,
                 label: '通知',
-                value: this.notifyOn ? '开' : '关',
+                value: this.notifSummary(),
                 showChevron: true,
                 onTap: () => {
                   this.nav.pushPathByName('SetNotices', new Object());
@@ -295,7 +316,7 @@ export struct SettingsHomePage {
 
               SettingsSegmented({
                 app: this.app,
-                label: '回车发送',
+                label: '回车发送消息',
                 options: this.enterOptions(),
                 value: this.enterValue(),
                 onPick: (id: string) => {

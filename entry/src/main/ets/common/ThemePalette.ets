@@ -153,8 +153,11 @@ export function derivePaletteTokens(mode: ThemeModeColors, dark: boolean, accent
   t.card = mode.card;
   t.line = rgba(mode.text, 0.08);
   t.line2 = rgba(mode.text, 0.15);
-  t.hover = dark ? 'rgba(160,160,160,.12)' : 'rgba(119,119,119,.09)';
-  t.active = dark ? 'rgba(160,160,160,.2)' : 'rgba(119,119,119,.17)';
+  // 注意：RN 源码里 hover/active 的 alpha 字面量写成 `.09` / `.12`（无前导 0），
+  // ArkUI 的颜色解析不接受这种写法，会回落成透明（分段控件轨道整条消失）。
+  // 这里统一走 rgba() 生成规范格式 `rgba(r,g,b,0.09)`。
+  t.hover = dark ? rgba('#a0a0a0', 0.12) : rgba('#777777', 0.09);
+  t.active = dark ? rgba('#a0a0a0', 0.2) : rgba('#777777', 0.17);
   t.accent = accent;
   t.accentInk = accentInkOf(accent);
   t.user = mode.user;

@@ -162,6 +162,8 @@ hdc shell "bm install -r -d -p /data/local/tmp/entry-default-signed.hap"
 
 ## 6. 踩坑记录（ArkUI）
 
+- **`rgba()` 的 alpha 必须带前导 0**：`rgba(119,119,119,.09)`（RN 常见写法）ArkUI 不认，会**静默回落成透明**，
+  表现为「背景/轨道整块消失」而不报错。RN 源码里照抄的颜色字面量要统一过一遍 `rgba(hex, 0.09)` 规范化（D-086）。
 - **弃用 API 一律用 UIContext 版本**（2026-12-17 全量清理，构建弃用告警归零）：全局 `px2vp()` → `this.getUIContext().px2vp()`；模块级/Ability 内无 `this` 时用 `display.getDefaultDisplaySync()` 的 `width / densityPixels` 等价换算（Ability 内封装 `toVp()`）；全局 `animateTo()` → `this.getUIContext().animateTo()`；`getContext(this)` → `this.getUIContext().getHostContext()`（可能 undefined，必须判空）；`AlertDialog.show()` → `this.getUIContext().showAlertDialog()`；`ActionSheet.show()` → `this.getUIContext().showActionSheet()`；`resourceManager.getStringSync(Resource)` → `getStringSync(r.id)`。
 - `Stack` 不支持 `.justifyContent()`。
 - V2 组件的 `@Param width` 与内置 `width` 属性冲突 → 改名（如 `panelWidth`）。

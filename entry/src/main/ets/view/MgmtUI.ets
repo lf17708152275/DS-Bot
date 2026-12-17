@@ -258,7 +258,15 @@ export struct MgmtSwitchRow {
   }
 }
 
-/** 少量值之间的单选（分段控件）。 */
+/**
+ * 少量值之间的单选（分段控件）。
+ *
+ * 1:1 对齐 RN `screens/settings-primitives.tsx:SettingsChoice`：
+ *   轨道 = `padding 2` + `radius 10`(radius.row) + `bg hover`
+ *   挡位 = `flex 1` / `minHeight 34` / `paddingV 5` / `paddingH 6` / `radius 8`(radius.input)
+ *   选中 = `bg card` + `shadow(1)`（y2 / blur8 / 6% 黑）
+ *   文字 = `type.small` 13/18，选中 ink + 600，未选 ink2 + 400
+ */
 @ComponentV2
 export struct MgmtSegmented {
   @Param app: AppState = AppState.instance;
@@ -267,28 +275,33 @@ export struct MgmtSegmented {
   @Param onPick: (id: string) => void = () => undefined;
 
   build() {
-    // 内缩用外层 Column 的 padding，不能用 Row 的 margin：`width('100%')` 的 100%
+    // 内缩交给外层 Column 的 padding，不能用 Row 的 margin：`width('100%')` 的 100%
     // 是父内容宽，再叠左右 margin 会让总宽超出父容器，最右一档被裁到屏幕外。
     Column() {
       Row() {
         ForEach(this.options, (option: SegOption) => {
           Text(option.label)
-            .fontSize(FontSize.caption)
+            .fontSize(FontSize.small)
+            .lineHeight(18)
             .fontColor(option.id === this.value ? this.app.colors().ink : this.app.colors().ink2)
-            .fontWeight(option.id === this.value ? FontWeight.Medium : FontWeight.Normal)
+            .fontWeight(option.id === this.value ? 600 : 400)
             .maxLines(1)
             .textAlign(TextAlign.Center)
-            .padding({ left: Space.sm, right: Space.sm, top: 6, bottom: 6 })
+            .height(34)
+            .padding({ left: 6, right: 6 })
             .layoutWeight(1)
             .backgroundColor(option.id === this.value ? this.app.colors().card : Color.Transparent)
             .borderRadius(Radius.sm)
+            .shadow(option.id === this.value
+              ? { radius: 8, color: 'rgba(0,0,0,0.06)', offsetX: 0, offsetY: 2 }
+              : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 })
             .onClick(() => this.onPick(option.id))
         }, (option: SegOption) => option.id)
       }
       .width('100%')
       .padding(2)
       .backgroundColor(this.app.colors().hover)
-      .borderRadius(Radius.sm + 2)
+      .borderRadius(10)
     }
     .width('100%')
     .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
