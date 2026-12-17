@@ -6,10 +6,13 @@
 // - 错误一律 `ApiError`，`code` 透传 host 的 `error.code`。
 
 import { TeamState } from '../Models';
+import { LinkAbortSignal } from '../../link/Abort';
 
 /** 所有 api 层错误的唯一类型。`code` 与 host 的 `error.code` 同名（如 `bot/not-found`）。 */
 export class ApiError extends Error {
   code: string = '';
+  /** host 回包 `error.details`（v0.4.12 起透传，如上传冲突的 `expectedOffset`）。 */
+  details: Object | undefined = undefined;
 
   constructor(code: string, message: string) {
     super(message);
@@ -23,16 +26,30 @@ export class StateAnswer {
   state: TeamState | undefined = undefined;
 }
 
+/** 二进制调用的强类型回包（RN `link.ts` `callBinary` 的 `{ value, binary? }`）：
+ *  JSON 结果 + 原始二进制 sidecar（零 base64，`bot/conflict` 的 `expectedOffset`
+ *  等仍在 `value`/`ApiError.details` 里）。 */
+export class BinaryAnswer {
+  value: Object = new Object();
+  binary: Uint8Array | undefined = undefined;
+}
+
 /** 只读调用：`(endpoint, payload) => value`。 */
 export type RawCaller = (endpoint: string, payload: Object) => Promise<Object>;
 
 /** 带 state 的写调用：`(endpoint, payload, state) => { value, state }`。 */
 export type RawStateCaller = (endpoint: string, payload: Object, state: Object) => Promise<StateAnswer>;
 
+/** 带二进制 sidecar 的调用（RN `link.ts` `callBinary`）：`(endpoint, payload, binary?, signal?) => { value, binary? }`。 */
+export type RawBinaryCaller = (endpoint: string, payload: Object, binary: Uint8Array | undefined,
+  signal: LinkAbortSignal | undefined) => Promise<BinaryAnswer>;
+
 /** 由 TeamStore 注入；未注入 = 还没连上。 */
 export class ApiEnv {
   call: RawCaller | undefined = undefined;
   callState: RawStateCaller | undefined = undefined;
+  /** 二进制分块 RPC 帧调用（US3 上传管线），由 TeamStore 注入。 */
+  callBinary: RawBinaryCaller | undefined = undefined;
   /** 写操作要给 host 带的 state 载荷（`since/avatars/live`），由 TeamStore 决定。 */
   stateProvider: (() => Object) | undefined = undefined;
   /** 写回包带了 state 时的落点（= `TeamStore.applyState`），省一次 15s 轮询。 */
@@ -72,7 +89,24 @@ export function requireStateCaller(env: ApiEnv): RawStateCaller {
   return callState;
 }
 
-/** 把任意抛出物收敛成 `ApiError`，保留 host 的 `code`。 */
+export function requireBinaryCaller(env: ApiEnv): RawBinaryCaller {
+  const callBinary = env.callBinary;
+  if (callBinary === undefined) {
+    throw new ApiError('link/offline', 'Not connected to the computer yet.');
+  }
+  return callBinary;
+}
+
+/** 二进制分块 RPC 帧调用（RN `link.ts` `callBinary` 语义）：`value` + 可选二进制
+ *  回包 sidecar。`BINARY_UNSUPPORTED`（host 不支持二进制链路）与 `link/offline`
+ *  都以 `ApiError.code` 抛出，由 TeamStore 注入的实现负责。 */
+export async function callBinary(env: ApiEnv, endpoint: string, payload: Object,
+  binary: Uint8Array | undefined, signal: LinkAbortSignal | undefined): Promise<BinaryAnswer> {
+  const call = requireBinaryCaller(env);
+  return call(endpoint, payload, binary, signal);
+}
+
+/** 把任意抛出物收敛成 `ApiError`，保留 host 的 `code` 与 `details`。 */
 export function asApiError(failure: Object): ApiError {
   if (failure instanceof ApiError) {
     return failure;
@@ -80,7 +114,12 @@ export function asApiError(failure: Object): ApiError {
   const rawCode = (failure as Record<string, Object>).code;
   const code = typeof rawCode === 'string' && rawCode.length > 0 ? (rawCode as string) : 'bot/error';
   const message = failure instanceof Error ? failure.message : 'The computer rejected the call.';
-  return new ApiError(code, message);
+  const error = new ApiError(code, message);
+  const rawDetails = (failure as Record<string, Object>).details;
+  if (rawDetails !== undefined) {
+    error.details = rawDetails;
+  }
+  return error;
 }
 
 /** `state` 端点/写回包里的 state 载荷（`since`/`avatars`/`live`），由 TeamStore 决定取值。 */

@@ -72,6 +72,30 @@ class BrowserOutcomeParams {
   callId?: string;
 }
 
+class ComputerAppAnswerParams {
+  id: string = '';
+  /** `'deny' | 'once' | 'always'`（RN `pending-cards.tsx` ComputerAskBody）。 */
+  answer: string = '';
+}
+
+class ComputerHoldAnswerParams {
+  botId: string = '';
+  /** `'skip' | 'done'`（RN `pending-cards.tsx` ComputerHoldBody）。 */
+  outcome: string = '';
+}
+
+/** `resume`：把停下的 Bot 继续跑（RN `NeedsYou.tsx` blocked 卡的参数）。 */
+class ResumeParams {
+  botId: string = '';
+  sessionId?: string;
+  roomId?: string;
+}
+
+/** `resume-room-pause`：群聊接力暂停后继续（RN `NeedsYou.tsx` room-paused 卡）。 */
+class ResumeRoomPauseParams {
+  roomId: string = '';
+}
+
 export class UpdateApi {
   private env: ApiEnv;
 
@@ -199,6 +223,45 @@ export class UpdateApi {
       params.callId = callId;
     }
     await callWrite(this.env, 'browser-give-back', params);
+  }
+
+  /** `computer-app-answer`：电脑使用请求（app 打开询问）的答复（T022 补，D-054）。 */
+  async computerAppAnswer(id: string, answer: string): Promise<void> {
+    const params = new ComputerAppAnswerParams();
+    params.id = id;
+    params.answer = answer;
+    await callWrite(this.env, 'computer-app-answer', params);
+  }
+
+  /** `computer-hold-answer`：电脑接管的归还答复（T022 补，D-054）。 */
+  async computerHoldAnswer(botId: string, outcome: string): Promise<void> {
+    const params = new ComputerHoldAnswerParams();
+    params.botId = botId;
+    params.outcome = outcome;
+    await callWrite(this.env, 'computer-hold-answer', params);
+  }
+
+  /**
+   * `resume`：让停下的 Bot 继续（T053；RN `link.ts:50` 的 WRITE 端点）。
+   * `sessionId` / `roomId` 有值才带（RN `row.sessionId !== undefined ? … : {}`）。
+   */
+  async resume(botId: string, sessionId: string, roomId: string): Promise<void> {
+    const params = new ResumeParams();
+    params.botId = botId;
+    if (sessionId.length > 0) {
+      params.sessionId = sessionId;
+    }
+    if (roomId.length > 0) {
+      params.roomId = roomId;
+    }
+    await callWrite(this.env, 'resume', params);
+  }
+
+  /** `resume-room-pause`：群聊「接力暂停」继续（T053；RN `link.ts:51`）。 */
+  async resumeRoomPause(roomId: string): Promise<void> {
+    const params = new ResumeRoomPauseParams();
+    params.roomId = roomId;
+    await callWrite(this.env, 'resume-room-pause', params);
   }
 
   /** `update-check`：电脑端 DS Bot 与 DSH 的更新检查。 */

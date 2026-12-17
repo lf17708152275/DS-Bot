@@ -6,7 +6,7 @@ function syn(r: Resource, fallback: string): string {
     return fallback;
   }
   try {
-    return ctx.resourceManager.getStringSync(r);
+    return ctx.resourceManager.getStringSync(r.id);
   } catch (e) {
     return fallback;
   }

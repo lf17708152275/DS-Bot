@@ -105,6 +105,22 @@ class CreateRoomParams {
   greet: boolean = true;
 }
 
+/** `pin-order` 请求体（US6；桌面 `sidebar.js:929` 的 `{ moveId, targetId, position, sectionId, baseOrder }`）。 */
+class PinOrderParams {
+  moveId: string = '';
+  targetId: string = '';
+  position: string = '';
+  /** `null` = 未分组（必须真发，host 用它校验落点分区）；`undefined` 不可能出现（类字段直填）。 */
+  sectionId: string | null = null;
+  /** 客户端可见的置顶 id 序（host 平局裁决用）；空数组时不发。 */
+  baseOrder?: string[];
+}
+
+/** `section-order` 请求体（US6；`{ ids }`）。 */
+class SectionOrderParams {
+  ids: string[] = [];
+}
+
 class PathParams {
   path: string = '';
 }
@@ -324,6 +340,46 @@ export class MgmtApi {
     const params = new IdParams();
     params.id = id;
     await callWrite(this.env, 'delete-room', params);
+  }
+
+  // ------------------------------------------------------------ 侧栏置顶 / 分区（US6）
+
+  /**
+   * `pin-order`（host `channel.js` sidebar 域 → `roster.js reorderPinned`，桌面端
+   * `sidebar.js:929` 的拖拽落点发送形状）：把 `moveId` 移到 `targetId` 的
+   * `position`（'before' | 'after'）侧。host 在 `withSidebarLock` 里按 live 状态
+   * 重算并**事务性**落盘（stage/commit，失败回滚），回包带新 state，
+   * `callWrite` 已顺带给 `TeamStore.applyState` —— 列表顺序随回包刷新。
+   *
+   * - `sectionId`：目标所在分区（`null` = 未分组）。桌面端恒带上（host 用来校验
+   *   「落点还在预期分区」，锚点被并发挪走时按无效丢弃）；
+   * - `baseOrder`：客户端可见的目标分区置顶 id 序（拖动项 + 锚点含在内），
+   *   host 只拿它做无 `pinOrder` 项的平局裁决，真值以 host live 状态重算为准
+   *   —— 这就是「intent-based 移动」：手机只发意图，不写序号。
+   */
+  async pinOrder(moveId: string, targetId: string, position: string, sectionId: string | null,
+    baseOrder: string[]): Promise<void> {
+    const params = new PinOrderParams();
+    params.moveId = moveId;
+    params.targetId = targetId;
+    params.position = position;
+    params.sectionId = sectionId;
+    if (baseOrder.length > 0) {
+      params.baseOrder = baseOrder;
+    }
+    await callWrite(this.env, 'pin-order', params);
+  }
+
+  /**
+   * `section-order`（host `channel.js` → `roster.js reorderSections`）：整表重排
+   * 分区顺序。桌面端 `sidebar.js` 的分区拖拽发送形状；**仅声明未调用**
+   * （RN 移动端 `TeamList.tsx` 不渲染分区头、无分区拖拽 UI，本端对齐 RN 只做
+   * 平铺列表），保留以对齐端点表（同 `providerSave` 的 gated 先例）。
+   */
+  async sectionOrder(ids: string[]): Promise<void> {
+    const params = new SectionOrderParams();
+    params.ids = ids;
+    await callWrite(this.env, 'section-order', params);
   }
 
   // ------------------------------------------------------------ 工作区 / 目录

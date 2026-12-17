@@ -6,28 +6,35 @@
 //      把 questions/views/approvals/inbox 静默丢空的 bug；
 //   2. 解析改由 `Parse.ets` 的 `parseTeamState` 做（含 32 块）；
 //   3. 端点调用全部下沉到 `data/api/*`，本类只做「连接 + 状态 + 事件」，
-//      通过 `ApiEnv` 注入 call/callState，避免 TeamStore 与 api 循环依赖。
+//      通过 `ApiEnv` 注入 call/callState/callBinary，避免 TeamStore 与 api 循环依赖。
 //
 // 对外成员保持不变（`team`/`online`/`linked`/`revision`/`call`/`loadChat`/`sendText`/
 // `sendAgentText`/`fetchAvatar`/`instance` 等），现有页面无需改动。
 
 import { ChatPage, DeviceIdentity, Hello, SavedComputer, TeamState } from './Models';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { callBot, callBotState, ConnectionError, openLink } from './Connection';
+import { callBot, callBotBinary, callBotState, ConnectionError, openLink } from './Connection';
 import { parseTeamState } from './Parse';
 import { mergeTeamState } from './Merge';
 import { RpcClient } from '../link/RpcClient';
 import { EventPayload } from '../link/Frames';
-import { ApiEnv, ApiError, StateAnswer, StatePayload, asApiError } from './api/Rpc';
+import { LinkAbortSignal } from '../link/Abort';
+import { ApiEnv, ApiError, BinaryAnswer, RawBinaryCaller, RawCaller, StateAnswer, StatePayload, asApiError } from './api/Rpc';
 import { ChatApi } from './api/ChatApi';
 import { TeamApi } from './api/TeamApi';
 import { MgmtApi } from './api/MgmtApi';
 import { FileApi } from './api/FileApi';
 import { NoticeApi } from './api/NoticeApi';
 import { UpdateApi } from './api/UpdateApi';
+import { probeDocumentStaging } from '../common/FilePick';
+import { clearAllImageCaches } from '../services/ImageCache';
+import { isAccountAuthError } from './CloudAuth';
+import { AppState } from '../common/AppState';
 
 const POLL_MS: number = 15000;
 const RETRY_MS: number = 2000;
+/** 账号类错误的重连节流（RN link.ts:22 `AUTH_RETRY_MS`）。 */
+const AUTH_RETRY_MS: number = 30000;
 
 export class SendResult {
   ok: boolean = false;
@@ -98,6 +105,9 @@ export class TeamStore {
     this.env.call = (endpoint: string, payload: Object): Promise<Object> => this.callRaw(endpoint, payload);
     this.env.callState = (endpoint: string, payload: Object, state: Object): Promise<StateAnswer> =>
       this.callRawState(endpoint, payload, state);
+    this.env.callBinary = (endpoint: string, payload: Object, binary: Uint8Array | undefined,
+      signal: LinkAbortSignal | undefined): Promise<BinaryAnswer> =>
+      this.callRawBinary(endpoint, payload, binary, signal);
     this.env.stateProvider = (): Object => this.statePayload();
     this.env.onState = (state: TeamState): void => this.applyState(state);
   }
@@ -135,6 +145,11 @@ export class TeamStore {
     return this.computer !== undefined ? this.computer.name : '';
   }
 
+  /** 当前电脑的 server 地址（RN `computer?.server`；AccountPage 的 issuer 探测用）。 */
+  computerServer(): string {
+    return this.computer !== undefined ? this.computer.server : '';
+  }
+
   hostKeyFingerprint(): string {
     const key = this.computer !== undefined ? this.computer.hostKey : '';
     if (key.length === 0) {
@@ -167,6 +182,9 @@ export class TeamStore {
     this.identity = identity;
     if (switched) {
       this.resetState();
+      // RN link.ts:247：link 会话开始时清空图片缓存 ——
+      // 上一台电脑的图不能串进新会话（防陈旧）。
+      clearAllImageCaches();
     }
     this.stopped = false;
     if (this.client === undefined && !this.linking) {
@@ -209,9 +227,31 @@ export class TeamStore {
     return value as T;
   }
 
+  /**
+   * 服务层（图片缓存等）的只读调用出口，箭头包装避免调用方散落 `this` 绑定。
+   * 对应 RN `context` 的 `call`。
+   */
+  caller(): RawCaller {
+    return (endpoint: string, payload: Object): Promise<Object> => this.callRaw(endpoint, payload);
+  }
+
+  /**
+   * 服务层的二进制调用出口（RN `context.tsx:96`：host 未协商二进制链路时返回
+   * undefined，调用方回退 JSON+base64 分块路径）。
+   */
+  binaryCaller(): RawBinaryCaller | undefined {
+    const client = this.client;
+    if (client === undefined || !client.supportsBinary()) {
+      return undefined;
+    }
+    return (endpoint: string, payload: Object, binary: Uint8Array | undefined,
+      signal: LinkAbortSignal | undefined): Promise<BinaryAnswer> =>
+      this.callRawBinary(endpoint, payload, binary, signal);
+  }
+
   // ------------------------------------------------------------ 会话 / 消息
 
-  async loadChat(kind: string, id: string, cursor: string): Promise<ChatPage> {
+  async loadChat(kind: string, id: string, cursor: Object | undefined): Promise<ChatPage> {
     const page = await this.chatApi.loadChat(kind, id, cursor);
     this.rememberSession(kind, id, page);
     return page;
@@ -229,22 +269,23 @@ export class TeamStore {
   }
 
   async sendText(kind: string, id: string, text: string, images: string[] = [],
-    files: string[] = []): Promise<void> {
+    files: string[] = [], requestId: string = ''): Promise<void> {
     // host 契约（channel.js 'send'）：必须给 sessionId；群与 Bot 都从 chat 解析。
     let sid = this.sessions.get(kind + ':' + id);
     if (sid === undefined || sid.length === 0) {
-      const page = await this.loadChat(kind, id, '');
+      const page = await this.loadChat(kind, id, undefined);
       sid = page.sessionId;
     }
     if (sid === undefined || sid.length === 0) {
       throw new ConnectionError('bot/no-session', 'The computer did not name a session for this chat.');
     }
-    await this.chatApi.send(sid, text, this.nextRequestId(), images, files);
+    // `requestId` 非空 = 调用方（outbox）自带幂等 id；空 = 旧路径自造一个。
+    await this.chatApi.send(sid, text, requestId.length > 0 ? requestId : this.nextRequestId(), images, files);
     this.poll();
   }
 
-  async sendAgentText(sessionId: string, text: string): Promise<void> {
-    await this.chatApi.send(sessionId, text, this.nextRequestId(), []);
+  async sendAgentText(sessionId: string, text: string, requestId: string = ''): Promise<void> {
+    await this.chatApi.send(sessionId, text, requestId.length > 0 ? requestId : this.nextRequestId(), []);
     this.poll();
   }
 
@@ -309,6 +350,29 @@ export class TeamStore {
     }
   }
 
+  /** 二进制分块 RPC 帧（RN `link.ts:203` `callBinary`）：请求/回包都可带原始二进制
+   *  sidecar（零 base64）。host 未协商二进制能力时按 `BINARY_UNSUPPORTED` 拒绝，
+   *  与 RN 一致；`signal` 供上传中止（T027 `abortStagedAttachment`）透传到链路层。 */
+  private async callRawBinary(endpoint: string, payload: Object, binary: Uint8Array | undefined,
+    signal: LinkAbortSignal | undefined): Promise<BinaryAnswer> {
+    const client = this.client;
+    if (client === undefined) {
+      throw new ApiError('link/offline', 'Not connected to the computer yet.');
+    }
+    if (!client.supportsBinary()) {
+      throw new ApiError('BINARY_UNSUPPORTED', 'Binary link is not supported by this host');
+    }
+    const t0: number = Date.now();
+    try {
+      const answer = await callBotBinary(client, endpoint, payload, binary, signal);
+      this.lastRttMs = Date.now() - t0;
+      return answer;
+    } catch (error) {
+      this.lastRttMs = Date.now() - t0;
+      throw asApiError(error as Object);
+    }
+  }
+
   /** 写操作带上的 state 入参（与 RN `link.ts:145` 一致）。 */
   private statePayload(): Object {
     const params = new StatePayload();
@@ -328,6 +392,7 @@ export class TeamStore {
     this.error = '';
     this.hello = undefined;
     this.team = undefined;
+    AppState.instance.clearTeamTheme();
   }
 
   /**
@@ -346,6 +411,11 @@ export class TeamStore {
       this.liveKey = next.liveKey;
     }
     this.team = mergeTeamState(this.team, next);
+    // T048：把电脑端团队 prefs 的主题设置下发给 AppState（多主题，D-072）。
+    const prefs = this.team.prefs;
+    if (prefs !== undefined) {
+      AppState.instance.setTeamTheme(prefs.theme, prefs.accent, prefs.themes);
+    }
   }
 
   /** 兼容旧入口：直接给一份原始 state JSON。 */
@@ -366,11 +436,16 @@ export class TeamStore {
     }
   }
 
-  private scheduleRetry(): void {
+  /**
+   * RN `scheduleReconnect(authFailed)`（link.ts:257-261 + `reconnectDelayMs`）：
+   * 账号类错误按 AUTH_RETRY_MS（30s）节流；其余首断立即重拨
+   * （hadLink && failStreak === 0 → 0），之后 RETRY_MS（2s）。
+   */
+  private scheduleRetry(authFailed: boolean = false): void {
     if (this.stopped) {
       return;
     }
-    const delay = this.hadLink && this.failStreak === 0 ? 0 : RETRY_MS;
+    const delay = authFailed ? AUTH_RETRY_MS : (this.hadLink && this.failStreak === 0 ? 0 : RETRY_MS);
     this.failStreak += 1;
     if (this.retryTimer !== undefined) {
       clearTimeout(this.retryTimer);
@@ -394,7 +469,9 @@ export class TeamStore {
     this.linking = true;
     this.connecting = true;
     try {
-      const connected = await openLink(computer, identity, '');
+      // RN 语义：重连不带配对码（openLink 的 pairingCode 仅首次配对传入；
+      // 传 '' 会被 hello 校验拒绝）。
+      const connected = await openLink(computer, identity);
       if (this.stopped) {
         connected.close().catch((): void => undefined);
         return;
@@ -425,6 +502,24 @@ export class TeamStore {
         return;
       }
       this.hello = hello;
+      // RN `link.ts:444-451`：老 host 不报 `stage-file` 能力位，用缺文件名的
+      // `stage-file` 探测是否真的支持文档暂存（探到 = 支持）；探到且链路未断/未换
+      // 就给 hello 补上能力位。RN 的 `Platform.OS === 'android'` 门不设 —— 鸿蒙侧
+      // 恒为手机端（04 台账 D-058）。
+      if (hello.capabilities.indexOf('stage-file') < 0) {
+        const connectedClient = connected;
+        void probeDocumentStaging((endpoint: string, payload: Object): Promise<Object> =>
+          this.callRaw(endpoint, payload)).then((supported: boolean) => {
+          if (supported && !this.stopped && this.client === connectedClient) {
+            const patched = new Hello();
+            patched.api = hello.api;
+            patched.boot = hello.boot;
+            patched.seq = hello.seq;
+            patched.capabilities = hello.capabilities.concat(['stage-file']);
+            this.hello = patched;
+          }
+        });
+      }
       this.online = true;
       this.error = '';
       this.hadLink = true;
@@ -442,7 +537,20 @@ export class TeamStore {
       const code = failure instanceof ApiError ? failure.code : (failure as Error).message;
       hilog.error(0x4453, 'DSBot', 'connect fail: %{public}s', code);
       this.error = code;
-      this.scheduleRetry();
+      if (code === 'NOT_PAIRED' || code === 'PAIRING_REJECTED') {
+        // RN link.ts:542-548 `rejected(failure)`：终端性配对拒绝（电脑端移除设备）
+        // 是最终态 —— 停掉一切自动重连（含挂起的 retry 定时器）并清空 team，
+        // UI 回到「未配对」；否则 `finally` 之后的重试会再次拨号。
+        if (this.retryTimer !== undefined) {
+          clearTimeout(this.retryTimer);
+          this.retryTimer = undefined;
+        }
+        this.team = undefined;
+        AppState.instance.clearTeamTheme();
+        return;
+      }
+      // 账号类错误按 30s 节流重试（RN `scheduleReconnect(authFailed)`）。
+      this.scheduleRetry(isAccountAuthError(failure));
     } finally {
       this.linking = false;
       this.connecting = false;

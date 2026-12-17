@@ -1,12 +1,15 @@
 /**
  * 深链解析 —— 对齐 RN `team/notifications.ts:198` 的 `parseOpenChatUrl`
- * 与 `App.tsx:135` 的 `applyDeepLink`。
+ * 与 `App.tsx:159-193` 的 `applyDeepLink`。
  *
- * 两种链接：
+ * 三种链接（RN `applyDeepLink` 的分流顺序：pair → 登录回调 → open）：
  * - `dsbot://pair?code=…`  打开配对并预填配对串
+ * - `dsbot://auth/callback?code=…&state=…`  云端登录回调（浏览器拉回）；
+ *   这里只做前缀粗判供分流，参数校验/解析由 `CloudAuth.parseMobileAuthCallbackUrl`
+ *   负责（state 缺失或 code/error 双缺的链接解析为 null，按未识别处理）
  * - `dsbot://open?kind=bot|room&id=…[&host=…]` / `kind=needs[&host=…]`  跳到会话 / 待办
  *
- * 电脑端扫码/通知点按带的就是这两种。参数自己拆，不引 `@ohos.url`：
+ * 电脑端扫码/通知点按带的是这几种。参数自己拆，不引 `@ohos.url`：
  * 只需要 key/value，手写反而更可控（`code` 里的 `=` 是 base64 填充，不能按 `=` 全切）。
  */
 

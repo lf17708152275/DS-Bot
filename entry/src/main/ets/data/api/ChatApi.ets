@@ -13,7 +13,8 @@ class ChatParams {
   botId?: string;
   roomId?: string;
   agentId?: string;
-  cursor: string = '';
+  /** 原样回传的历史游标（字符串或 `{part, beforeSeq?}` 对象）；undefined = 不带。 */
+  cursor?: Object;
 }
 
 class AgentSessionParams {
@@ -90,7 +91,7 @@ export class ChatApi {
    * 历史分页。`kind` 取 `bot`/`room`/`agent`（与 `ChatRouteParam.kind` 一致）。
    * 对拍 RN `CHAT_READS`（`Chat.tsx:81-99`）。
    */
-  async loadChat(kind: string, id: string, cursor: string): Promise<ChatPage> {
+  async loadChat(kind: string, id: string, cursor: Object | undefined): Promise<ChatPage> {
     const params = new ChatParams();
     params.cursor = cursor;
     let raw: Object;

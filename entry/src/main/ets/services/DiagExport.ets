@@ -1,4 +1,4 @@
-// 手机端诊断包导出。
+﻿// 手机端诊断包导出。
 //
 // 产物：一份纯文本（`.txt`），把「环境信息 + 崩溃日志 + 应用运行日志」拼在一起，
 // 脱敏后写进沙箱，再交给系统分享面板发给开发者。
@@ -17,7 +17,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { Globals } from '../common/Globals';
-import { CrashLog, CrashRecord } from './CrashLog';
+import { CrashLog } from './CrashLog';
 import { TeamStore } from '../data/TeamStore';
 
 const DOMAIN: number = 0x4453;

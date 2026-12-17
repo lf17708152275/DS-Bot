@@ -48,6 +48,14 @@ interface RawPrefs {
   useColorNames?: boolean;
   /** 应用内横幅；RN 缺省为开（`mobile/src/team/notifications.ts:93`）。 */
   banners?: boolean;
+  /** 应用更新（T050）：镜像基址 / 通道 / 自动检查 / 缓存版本 / 检查时间 / 结果快照。 */
+  updateMirror?: string;
+  updateChannel?: string;
+  autoUpdate?: string;
+  updateCacheVersion?: string;
+  updateCheckAt?: string;
+  updateSnapshot?: string;
+  updatePromptedVersion?: string;
 }
 
 /**
@@ -277,6 +285,27 @@ export async function readPrefs(): Promise<Prefs> {
     if (typeof raw.banners === 'boolean') {
       def.banners = raw.banners;
     }
+    if (typeof raw.updateMirror === 'string') {
+      def.updateMirror = raw.updateMirror;
+    }
+    if (typeof raw.updateChannel === 'string') {
+      def.updateChannel = raw.updateChannel;
+    }
+    if (typeof raw.autoUpdate === 'string') {
+      def.autoUpdate = raw.autoUpdate;
+    }
+    if (typeof raw.updateCacheVersion === 'string') {
+      def.updateCacheVersion = raw.updateCacheVersion;
+    }
+    if (typeof raw.updateCheckAt === 'string') {
+      def.updateCheckAt = raw.updateCheckAt;
+    }
+    if (typeof raw.updateSnapshot === 'string') {
+      def.updateSnapshot = raw.updateSnapshot;
+    }
+    if (typeof raw.updatePromptedVersion === 'string') {
+      def.updatePromptedVersion = raw.updatePromptedVersion;
+    }
   }
   prefsCache = def;
   return def;
@@ -292,6 +321,13 @@ export async function writePrefs(patch: Prefs): Promise<void> {
   next.animationEnabled = patch.animationEnabled;
   next.useColorNames = patch.useColorNames;
   next.banners = patch.banners;
+  next.updateMirror = patch.updateMirror;
+  next.updateChannel = patch.updateChannel;
+  next.autoUpdate = patch.autoUpdate;
+  next.updateCacheVersion = patch.updateCacheVersion;
+  next.updateCheckAt = patch.updateCheckAt;
+  next.updateSnapshot = patch.updateSnapshot;
+  next.updatePromptedVersion = patch.updatePromptedVersion;
   prefsCache = next;
   await SecureStore.putString(PREFS_KEY, JSON.stringify(next));
 }

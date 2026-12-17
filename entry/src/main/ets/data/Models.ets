@@ -63,6 +63,9 @@ export class BotBlocked {
   status: number = 0;
   provider: string = '';
   at: number = 0;
+  /** v0.4.12 `nav/pending.ts` fromTeam 的 blocked 行要用（群内卡死 / 按会话定位）。 */
+  roomId?: string;
+  sessionId?: string;
 }
 
 /** 最新一轮的失败（按 part 记，后来成功了就清）。 */
@@ -131,6 +134,10 @@ export class Bot {
   tasks: BotTask[] = [];
   waiting: boolean = false;
   pinned: boolean = false;
+  /** 置顶区显式序号（`conversation-order.js` `comparePinOrder`）；`undefined` = 未排名。 */
+  pinOrder?: number;
+  /** 所属侧栏分区（US6 / feat/sidebar-drag-reorder）；`undefined` = 未分组。 */
+  sectionId?: string;
   hidden: boolean = false;
   createdAt: number = 0;
   /** 尾部元数据由 `botTails` 增量投影，未带时保持 undefined。 */
@@ -154,8 +161,20 @@ export class Room {
   named: boolean = false;
   sessionId?: string;
   pinned: boolean = false;
+  /** 置顶区显式序号（同 `Bot.pinOrder`）。 */
+  pinOrder?: number;
+  /** 所属侧栏分区（同 `Bot.sectionId`）。 */
+  sectionId?: string;
   hidden: boolean = false;
   createdAt: number = 0;
+}
+
+/** 侧栏分区（US6；host `channel.js` view 的 `sections`，RN `connection.ts` 同名形状）。 */
+export class Section {
+  id: string = '';
+  name?: string;
+  collapsed?: boolean;
+  color?: string;
 }
 
 /** 团队的 DSH Agent：纯 DSH 会话，不是 Bot。 */
@@ -176,6 +195,8 @@ export class TeamPrefs {
   motion: string = '';
   effects: string = '';
   usageModelColors: Map<string, string> = new Map<string, string>();
+  /** 团队自带主题表（`prefs.themes`，键 `my-…`；T048 多主题，D-072）。 */
+  themes: Record<string, Object> = {};
 }
 
 // ---------------------------------------------------------------- 卡片块（T2）
@@ -217,8 +238,10 @@ export class InboxItem {
   reason: string = '';
   status: number = 0;
   provider: string = '';
-  limit: number = 0;
-  count: number = 0;
+  // count/limit 可选：RN 是 `count ?? limit ?? 0`，count 为 0 是真值（暂停在中继前），
+  // 只有「没带」才回退 limit（T020 对拍修正；Parse 仅在 host 真带了数字时赋值）。
+  limit?: number;
+  count?: number;
   proposal: string = '';
 }
 
@@ -261,6 +284,11 @@ export class SecretRequest {
   status: string = '';
   /** `'allow'` = 允许 Bot 使用已有密钥；其余 = 需要填一个新密钥（RN `dock.tsx:256`）。 */
   kind: string = '';
+  /** host `secrets.js` 随请求下发的用途说明（`SecretBody` 在密钥名下显示；D-055 补）。 */
+  purpose?: string;
+  /** v0.4.12：群内发起的密钥请求带 `roomId`（#2925，仅入 Inbox，不进成员私聊）。 */
+  roomId?: string;
+  sessionId?: string;
 }
 
 /**
@@ -362,6 +390,8 @@ export class SideChat {
 }
 
 export class BrowserHold {
+  /** v0.4.12 computerLive.holds 的 `hold.id`（`ch-${hold.id ?? botId}` 用）；浏览器 hold 无 id。 */
+  id: string = '';
   by: string = '';
   fromBot: boolean = false;
   reason: string = '';
@@ -659,6 +689,32 @@ export class ImageBlob {
   unchanged: boolean = false;
 }
 
+/**
+ * `stage-upload-start` / `stage-upload-chunk` / `stage-upload-finish` 的回包
+ * （RN `team/upload.ts` 的三个回包形状合并成一个；host 没给的字段保持 undefined，
+ * 由上传循环按场景取用：快速路径读 `id`/`size`，流式路径读 `uploadId`/`offset`/`chunkBytes`）。
+ */
+export class StageUploadAck {
+  id?: string;
+  uploadId?: string;
+  offset: number = 0;
+  chunkBytes?: number;
+  done: boolean = false;
+  size?: number;
+}
+
+/**
+ * 电脑端送来的一张图：原始字节的 base64 + MIME（RN `team/save-image-core.ts` 的
+ * `Photo`；无 Web 的 `blob` 变体 —— 鸿蒙侧图片缓存与 RN 原生一致走内存 data URI，
+ * 见 `services/ImageCache.ets`）。
+ */
+export class Photo {
+  mime: string = '';
+  /** base64。 */
+  data: string = '';
+  name?: string;
+}
+
 /** `browser-frame` 回包。 */
 export class BrowserFrame {
   mime: string = '';
@@ -952,6 +1008,28 @@ export class ChatItem {
   event?: string;
   local?: boolean;
   failed?: boolean;
+  /**
+   * 本机发送行的幂等 id（RN `Chat.tsx:693` 的 `localId = Date.now()-random`）：
+   * 行键（`local-<localId>`）、重试定位、`send` 的 `requestId` 都用它。
+   */
+  localId?: string;
+  /** 私聊里 IM 中转的标记（`rows.ts:41`）：带 `via` 的 user 行不参与 outbox 对账。 */
+  via?: string;
+  /** `view` 行的呼叫 id（`inline-views.ts:11`）：行键 `view-<id ?? callId>` 的回退。 */
+  callId?: string;
+  /**
+   * `view` 行的工具调用是否还在等电脑端结果（T023，RN `inline-views.ts:12`）：
+   * pending 的行配 team 状态里的视图卡内联渲染；没配上卡时不渲染
+   * （RN `items.tsx:179`）。
+   */
+  pending?: boolean;
+  /**
+   * `answer` 行携带的已答复视图回执（T023，RN `inline-views.ts:91-92` 的
+   * `item.views: {id}[]`）：只取 id —— 供视图的重叠检查（suppressed）比对。
+   */
+  views?: string[];
+  /** `steps` 行的回合号（行键 `steps-t<turn>` 的回退，`rows.ts:15`）。 */
+  turn?: number;
   /** 这条消息所属 Session：`image` / `file-download` 都靠它定位（缺了电脑端回 `bot/not-found`）。 */
   sessionId?: string;
   /** 附件文件（Bot 产出的文档、用户上传的文件）。 */
@@ -1007,7 +1085,15 @@ export class ChatItemDataSource implements IDataSource {
 export class ChatPage {
   sessionId?: string;
   items: ChatItem[] = [];
-  cursor: string = '';
+  /**
+   * 历史游标，**原样保留** host 的值（RN `ChatPage.cursor: unknown`）：Bot/Agent
+   * 是字符串，群是 `{ part, beforeSeq? }` 对象。分页时原样回传；`roomHeadPart`
+   * 与 `outboxWindow` 从这里读 part。**null 被折叠成 undefined**（ArkTS 的
+   * `Object` 不收 null；RN 里 `cursor: null` → part 0 的场景见 04 台账）。
+   */
+  cursor?: Object;
+  /** 读戳（RN `Chat.tsx:101-107`）：每次读自增，对账时防止晚到的旧页退休一条已确认的发送。 */
+  read: number = 0;
 }
 
 export class ChatRouteParam {
@@ -1035,6 +1121,19 @@ export class PermissionPreset {
 }
 
 /**
+ * 电脑端的附件大小上限（RN `connection.ts:214-221` 的 `team.imageLimits`，v0.4.10）。
+ * 全部可选：host 没给就回退 Composer 的默认（16 MB 图 / 64 MB 文件）。
+ */
+export class ImageLimits {
+  maxImageBytes?: number;
+  maxFileBytes?: number;
+  maxBatchBytes?: number;
+  maxImagesPerMessage?: number;
+  maxMessageImageBytes?: number;
+  mediaTypes?: string[];
+}
+
+/**
  * `state` 的 32 块。所有“块级”字段都是 `| undefined`：
  * `undefined` = 本次没带（增量轮询 / unchanged），`{}`（→ 空 Map）= 已清空。
  * 这个区分是 Batch 0 的核心约定，见 Parse.ets / Merge.ets。
@@ -1052,6 +1151,8 @@ export class TeamState {
   botsCarried: boolean = true;
   rooms?: Room[];
   agents?: Agent[];
+  /** 侧栏分区（US6）：`undefined` = 本次没带（merge 保留上一份），`[]` = 已清空。 */
+  sections?: Section[];
   mainBotId?: string | null;
   mainBotIds?: string[];
   models?: ModelRef[];
@@ -1092,6 +1193,8 @@ export class TeamState {
    * （merge 保留上一份）；电脑端给 `null` 时也不写，页面回退到固定预设。
    */
   permissions?: PermissionPreset;
+  /** 附件大小上限（RN `connection.ts:214` `team.imageLimits`）；`undefined` = 没带，merge 保留。 */
+  imageLimits?: ImageLimits;
 }
 
 // ---------------------------------------------------------------- 通用信封
@@ -1130,6 +1233,30 @@ export class Prefs {
    * 即**缺省为开**；这里用布尔表达同一语义，落盘键名不变。
    */
   banners: boolean = true;
+
+  // ------------------------------------------------ 应用更新（T050，RN prefs 同名键）
+  //
+  // RN `team/app-update-store.ts` 通过 `readPrefs/writePrefs` 读写这六个键；
+  // 鸿蒙侧键名一致，缺省值与 RN 的「未设置」等价（'' 空串哨兵）。
+
+  /** 下载镜像基址（`updateMirror`）；`''` = 默认 GitHub。 */
+  updateMirror: string = '';
+  /** `'stable' | 'alpha'`（`updateChannel`）；`''` = 按当前版本推断。 */
+  updateChannel: string = '';
+  /** `'on' | 'off'`（`autoUpdate`）；`''` = 缺省开（RN `autoUpdate !== 'off'`）。 */
+  autoUpdate: string = '';
+  /** 上次检查时的已安装版本（`updateCacheVersion`）：升版后清缓存用。 */
+  updateCacheVersion: string = '';
+  /** 上次检查时间（RN 存字符串化的毫秒数 `updateCheckAt`）。 */
+  updateCheckAt: string = '';
+  /** 上次检查结果快照 JSON（`updateSnapshot`）：冷启直接水合、免网络。 */
+  updateSnapshot: string = '';
+  /**
+   * 已提示过的可用版本（鸿蒙侧 D-073 落盘位）。
+   * RN 没有这个键：RN 的提示就是页面上的状态，离开即无痕。鸿蒙按任务要求
+   * 「已提示版本不再弹」，用这个键记录用户 dismiss 过的版本号。
+   */
+  updatePromptedVersion: string = '';
 }
 
 // 枚举型字符串常量（不用 enum，JSON 互转与跨文件复用更直接）。

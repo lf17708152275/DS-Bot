@@ -1185,7 +1185,11 @@ export class NoticeCenter {
       requestCode: this.nextId,
       actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
     };
-    return wantAgent.getWantAgent(info);
+    try {
+      return wantAgent.getWantAgent(info);
+    } catch (error) {
+      return Promise.resolve(undefined);
+    }
   }
 
   private publish(item: NoticeItem): void {

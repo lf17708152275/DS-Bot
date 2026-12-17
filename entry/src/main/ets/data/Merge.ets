@@ -83,6 +83,8 @@ export function mergeTeamState(prev: TeamState | undefined, next: TeamState): Te
   }
   merged.rooms = mergeBlock(prev.rooms, next.rooms);
   merged.agents = mergeBlock(prev.agents, next.agents);
+  // 侧栏分区（US6）：没带保留上一份，带了整块替换（`[]` = host 明确清空）。
+  merged.sections = mergeBlock(prev.sections, next.sections);
   merged.mainBotId = mergeBlock(prev.mainBotId, next.mainBotId);
   merged.mainBotIds = mergeBlock(prev.mainBotIds, next.mainBotIds);
   merged.models = mergeBlock(prev.models, next.models);
@@ -94,6 +96,8 @@ export function mergeTeamState(prev: TeamState | undefined, next: TeamState): Te
   merged.version = mergeBlock(prev.version, next.version);
   // 权限三档目录（RN `manage.tsx:233`）：没带就保留上一份，带了就整块替换。
   merged.permissions = mergeBlock(prev.permissions, next.permissions);
+  // 附件大小上限（RN `connection.ts:214` `team.imageLimits`）：没带保留，带了整块替换。
+  merged.imageLimits = mergeBlock(prev.imageLimits, next.imageLimits);
 
   // T2 卡片块
   merged.questions = mergeBlock(prev.questions, next.questions);

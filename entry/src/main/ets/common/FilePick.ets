@@ -1,47 +1,52 @@
-// 选附件：走**系统文件管理器**（`DocumentViewPicker`），不再只拉图库。
+// 附件选取（RN `mobile/src/team/attachment-picker.ts` + `screens/chat/documents.ts` +
+// `team/document-staging.ts`）。
 //
-// 为什么改：RN 侧 `composer.tsx:62` 用的是 `expo-image-picker` 的相册多选，
-// 手机上只能发照片。用户要求能发任意文件（pdf/docx/zip…），所以鸿蒙侧改用文件选择器：
-//   · 选到图片（jpeg/png/webp/gif）→ 压到 2048 的 JPEG → `stage-image`（与 RN 同一条链路）
-//   · 其余 → 原字节 → `stage-file`（`channel.js:1481` 的端点，上限 16 MB）
+// 新管线（RN 对齐，T027 的 `FileApi.uploadAttachment` 消费）：
+//   · `pickImages` —— PhotoViewPicker 多选照片，逐张（并发 1，防 OOM）压到最长边
+//     2048 的 JPEG（质量 82）落缓存沙箱；`PickedAttachment.readSlice` 按需分片读盘
+//     （O(1) 内存，大图不整段进堆，RN `base64: false` 同款取舍）。
+//   · `pickFiles` —— DocumentViewPicker 多选文档，原字节按需分片读。
+//   · `checkDocumentCount` —— host 一次只暂存 20 个文档，超量整批拒绝
+//     （RN `documents.ts` 的 `MAX_DOCUMENTS`；图片不占这个额度）。
+//   · `probeDocumentStaging` —— 老 host 不报 capabilities，用缺文件名的 `stage-file`
+//     探测是否真的支持文档暂存（RN `team/document-staging.ts`；只探支持，不落文件）。
 //
-// `stage-file` 之后 `send` 的 `files[]` 引用这些 staged id —— 这点和图片完全对称。
+// 与 RN 的差异（平台）：
+//   · RN 的 expo-document-picker `copyToCacheDirectory: true` 把文档拷进应用缓存，
+//     所以 `cleanup` 删的是缓存副本；鸿蒙 `DocumentViewPicker` 给的是文档管理器的
+//     内容 URI（不拷贝），`cleanup` 必须是 no-op —— 否则会去删用户的原文件。
+//   · `PhotoViewPicker` 不回文件名，图片统一叫 `photo.jpg`（RN 无名资产同样回退
+//     `photo`）。
+//   · web 变体（`prepareWebFiles`/剪贴板/拖放）与 `documents.ts` 的 3 MB 单发限制
+//     不移植：那是 web 无分块上传时的回退路径，鸿蒙与 RN 原生同走分块管线。
+//
+// 草稿附件模型（RN `composer.tsx` 的 `DraftAttachment` / `DraftAttachmentHandle`）
+// 定义在本文件（RN 在 composer.tsx）：Outbox（data 层）与 Composer（view 层）共用，
+// 放这里避免 data → view 的反向依赖。T032 起发送链全程使用它：Composer 即选即
+// 预暂存（stagedId/promise 落在 handle 上），ChatPage.deliver 复用或续传。
 
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { picker } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
-import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, PickedAttachment, UploadedStage, sanitizeAttachmentName } from '../data/api/FileApi';
+import { asApiError } from '../data/api/Rpc';
+import { LinkAbortSignal } from '../link/Abort';
 
 const DOMAIN: number = 0x4453;
 const TAG: string = 'FilePick';
 
-/** 图片最长边（RN `composer.tsx:20` 的 `LONG_SIDE`）。 */
-const MAX_IMAGE_SIDE: number = 2048;
-/** JPEG 质量（RN 的 `compress: 0.82`）。 */
+/** 图片最长边（RN `attachment-picker.ts` 的 `LONG_SIDE`；web 侧 composer 同值）。 */
+const LONG_SIDE: number = 2048;
+/** JPEG 质量（RN `manipulateAsync` 的 `compress: 0.82`）。 */
 const JPEG_QUALITY: number = 82;
-/** 分块读取的块大小。 */
-const READ_CHUNK: number = 1024 * 1024;
 
-/** `stage-file` 的上限（电脑端 `channel.js:21` 的 `STAGED_FILE_MAX`）。 */
-export const MAX_FILE_BYTES: number = 16 * 1024 * 1024;
+/** host 一次只暂存 20 个文档（RN `documents.ts` 的 `MAX_DOCUMENTS`）。 */
+export const MAX_DOCUMENTS: number = 20;
 
-/** `stage-image` 认的四种类型（电脑端 `channel.js:18` 的 `STAGED_TYPES`）。 */
-const STAGED_IMAGE_MIMES: string[] = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-
-/** 一份待发送的附件。图片走 `stage-image`（`base64` + `uri`），其余走 `stage-file`（`base64`）。 */
-export class AttachDraft {
-  name: string = '';
-  mime: string = 'application/octet-stream';
-  /** 发送用：图片是压过后的 JPEG，其余是原文件字节。 */
-  base64: string = '';
-  /** 仅图片：`data:image/jpeg;base64,…`，给输入卡上方的缩略图。 */
-  uri: string = '';
-  isImage: boolean = false;
-  /** 原文件字节数（列表上显示）。 */
-  bytes: number = 0;
-}
+/** 文档选取一次最多给系统选择器的数量（RN `multiple: true` 无上限，系统侧给 50）。 */
+const PICK_LIMIT: number = 50;
 
 /** 扩展名 → MIME。够用即可：认不出的当 `application/octet-stream`，`stage-file` 不看类型。 */
 function mimeOf(name: string): string {
@@ -102,46 +107,98 @@ function nameOf(uri: string): string {
   return decoded.length > 0 ? decoded : 'file';
 }
 
-/** 把整份文件读进内存。超过上限或不认识就返回 `undefined`。 */
-function readAll(uri: string, cap: number): Uint8Array | undefined {
-  let file: fs.File | undefined = undefined;
+let nextLocalSeq: number = 1;
+
+/** RN `makeId`：`att-<时间戳>-<序号>`。 */
+function makeAttachmentId(): string {
+  nextLocalSeq += 1;
+  return `att-${Date.now()}-${nextLocalSeq}`;
+}
+
+// ---------------------------------------------------------------- 草稿附件（RN composer.tsx:16-33）
+
+/**
+ * 一次预暂存的控制块（RN `DraftAttachmentHandle`）：deliver / 重试 / 移除 / 卸载
+ * 清理都从它取最新的在途状态。可变对象，不进渲染状态（渲染字段在
+ * `DraftAttachment` 上，变化靠克隆条目）。
+ */
+export class DraftAttachmentHandle {
+  uploadId: string | undefined = undefined;
+  stagedId: string | undefined = undefined;
+  abort: LinkAbortSignal | undefined = undefined;
+  promise: Promise<UploadedStage> | undefined = undefined;
+}
+
+/** 草稿状态（RN 的 `'queued' | 'uploading' | 'ready' | 'error'`）。 */
+export const DRAFT_STATUS_QUEUED: string = 'queued';
+export const DRAFT_STATUS_UPLOADING: string = 'uploading';
+export const DRAFT_STATUS_ERROR: string = 'error';
+
+/**
+ * 输入卡里的一份附件草稿（RN `DraftAttachment`）：`item` 是 T028 选出的
+ * `PickedAttachment`，预暂存的产物（stagedId）与在途句柄挂在条目与 handle 两处
+ * （RN 同款双写：条目上的字段供重试/丢弃清理兜底，handle 上的供在途复用）。
+ */
+export class DraftAttachment {
+  item: PickedAttachment = new PickedAttachment();
+  status: string = DRAFT_STATUS_QUEUED;
+  progress: number = 0;
+  stagedId: string | undefined = undefined;
+  uploadId: string | undefined = undefined;
+  error: string | undefined = undefined;
+  promise: Promise<UploadedStage> | undefined = undefined;
+  abort: LinkAbortSignal | undefined = undefined;
+  handle: DraftAttachmentHandle = new DraftAttachmentHandle();
+}
+
+// ---------------------------------------------------------------- 新管线（RN 对齐）
+
+/**
+ * O(1) 内存分片读（RN `readNativeSlice`）：每次调用开一次文件、从 `offset` 读
+ * `length` 字节；读到文件尾就给短的。上传循环靠它流式喂 256 KiB 分片。
+ */
+async function readLocalSlice(uri: string, offset: number, length: number): Promise<Uint8Array> {
+  if (length <= 0) {
+    return new Uint8Array(0);
+  }
+  const file: fs.File = fs.openSync(uri, fs.OpenMode.READ_ONLY);
   try {
-    file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-    const size = fs.statSync(file.fd).size;
-    if (size <= 0 || size > cap) {
-      return undefined;
+    const buffer: ArrayBuffer = new ArrayBuffer(length);
+    const read: number = fs.readSync(file.fd, buffer, { offset: offset });
+    if (read <= 0) {
+      return new Uint8Array(0);
     }
-    const out = new Uint8Array(size);
-    let offset = 0;
-    while (offset < size) {
-      const chunk = new ArrayBuffer(Math.min(size - offset, READ_CHUNK));
-      const read = fs.readSync(file.fd, chunk, { offset: offset });
-      if (read <= 0) {
-        break;
-      }
-      out.set(new Uint8Array(chunk, 0, read), offset);
-      offset += read;
-    }
-    if (offset !== size) {
-      return undefined;
-    }
-    return out;
-  } catch (error) {
-    hilog.warn(DOMAIN, TAG, 'readAll failed: %{public}s', (error as Error).message);
-    return undefined;
+    return new Uint8Array(buffer, 0, read);
   } finally {
-    if (file !== undefined) {
-      try {
-        fs.closeSync(file);
-      } catch (error) {
-        // 关不掉不影响已读到的字节。
-      }
+    try {
+      fs.closeSync(file);
+    } catch (error) {
+      // 关不掉不影响已读到的字节。
     }
   }
 }
 
-/** 图片 → 最长边 2048 的 JPEG，返回 base64。失败返回空串。 */
-async function jpegOf(uri: string): Promise<string> {
+/** RN `safeDeleteUri`：删缓存沙箱里的临时文件；不存在/删不掉都静默。 */
+function safeDeleteUri(uri: string): void {
+  try {
+    fs.unlinkSync(uri);
+  } catch (error) {
+    // ignore
+  }
+}
+
+/** RN `fileSizeOf`：文件不存在或读不了 stat 给 0。 */
+function fileSizeOf(uri: string): number {
+  try {
+    const size: number = fs.statSync(uri).size;
+    return Number.isFinite(size) && size >= 0 ? size : 0;
+  } catch (error) {
+    return 0;
+  }
+}
+
+/** 图片 → 最长边 2048 的 JPEG 字节。失败返回 undefined（RN `prepareNativePhoto` 的压缩步骤）。 */
+async function produceJpegBytes(uri: string): Promise<Uint8Array | undefined> {
   let file: fs.File | undefined = undefined;
   let source: image.ImageSource | undefined = undefined;
   let pixel: image.PixelMap | undefined = undefined;
@@ -152,10 +209,10 @@ async function jpegOf(uri: string): Promise<string> {
     const width = info.size.width;
     const height = info.size.height;
     if (width <= 0 || height <= 0) {
-      return '';
+      return undefined;
     }
     const longest = Math.max(width, height);
-    const scale = longest > MAX_IMAGE_SIDE ? MAX_IMAGE_SIDE / longest : 1;
+    const scale = longest > LONG_SIDE ? LONG_SIDE / longest : 1;
     const options: image.DecodingOptions = {
       desiredSize: {
         width: Math.max(1, Math.round(width * scale)),
@@ -165,10 +222,10 @@ async function jpegOf(uri: string): Promise<string> {
     pixel = await source.createPixelMap(options);
     const packer = image.createImagePacker();
     const packed = await packer.packToData(pixel, { format: 'image/jpeg', quality: JPEG_QUALITY });
-    return new util.Base64Helper().encodeToStringSync(new Uint8Array(packed));
+    return new Uint8Array(packed);
   } catch (error) {
-    hilog.warn(DOMAIN, TAG, 'jpegOf failed: %{public}s', (error as Error).message);
-    return '';
+    hilog.warn(DOMAIN, TAG, 'produceJpegBytes failed: %{public}s', (error as Error).message);
+    return undefined;
   } finally {
     if (pixel !== undefined) {
       pixel.release();
@@ -187,12 +244,97 @@ async function jpegOf(uri: string): Promise<string> {
 }
 
 /**
- * 拉起系统文件管理器多选，返回可直接发送的附件草稿。
- * 取消选择 / 单个文件读不出来 → 返回的数组里没有它（不抛错，避免打断用户）。
+ * RN `checkDocumentCount`（`screens/chat/documents.ts:10`）：host 一次只暂存 20 个
+ * staged 文档，超量整批拒绝（提示由调用方翻译展示）。
  */
-export async function pickAttachments(context: common.Context, max: number): Promise<AttachDraft[]> {
+export function checkDocumentCount(count: number): void {
+  if (count > MAX_DOCUMENTS) {
+    // RN mobile 的 zh 词条（`ui/i18n.ts:50`）；本工程无 i18n 模块，文案内联（04 台账 D-026）。
+    throw new Error('每条消息最多可发送 20 个文件');
+  }
+}
+
+/**
+ * RN `prepareNativePhoto`：一张照片 → 缩放压制的 JPEG 落缓存沙箱 → `PickedAttachment`。
+ * 压出来 0 字节（解码失败等）返回 undefined，调用方跳过这张。
+ */
+async function prepareNativePhoto(context: common.Context, uri: string): Promise<PickedAttachment | undefined> {
+  const bytes: Uint8Array | undefined = await produceJpegBytes(uri);
+  if (bytes === undefined || bytes.byteLength === 0) {
+    return undefined;
+  }
+  const name: string = `photo-${nextLocalSeq}.jpg`;
+  const path: string = `${context.cacheDir}/${makeAttachmentId()}.jpg`;
+  let file: fs.File | undefined = undefined;
+  try {
+    file = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+    fs.writeSync(file.fd, bytes.buffer);
+  } catch (error) {
+    hilog.warn(DOMAIN, TAG, 'write staged jpeg failed: %{public}s', (error as Error).message);
+    safeDeleteUri(path);
+    return undefined;
+  } finally {
+    if (file !== undefined) {
+      try {
+        fs.closeSync(file);
+      } catch (error) {
+        // ignore
+      }
+    }
+  }
+  const size: number = fileSizeOf(path);
+  if (size === 0) {
+    safeDeleteUri(path);
+    return undefined;
+  }
+  const item = new PickedAttachment();
+  item.id = makeAttachmentId();
+  item.kind = ATTACHMENT_KIND_IMAGE;
+  item.name = name;
+  item.mediaType = 'image/jpeg';
+  item.size = size;
+  item.previewUri = `file://${path}`;
+  item.readSlice = (offset: number, length: number): Promise<Uint8Array> => readLocalSlice(path, offset, length);
+  item.cleanup = (): void => {
+    safeDeleteUri(path);
+  };
+  return item;
+}
+
+/**
+ * RN `pickImages`：相册多选 → 逐张（并发 1，防手机 OOM）压 JPEG 落沙箱。
+ * 取消选择/单张压不出来 → 数组里没有它（不抛错，不打断用户）。
+ */
+export async function pickImages(context: common.Context): Promise<PickedAttachment[]> {
+  const options = new picker.PhotoSelectOptions();
+  options.MIMEType = picker.PhotoViewMIMETypes.IMAGE_TYPE;
+  options.maxSelectNumber = PICK_LIMIT;
+  const viewPicker = new picker.PhotoViewPicker();
+  let uris: string[] = [];
+  try {
+    const result = await viewPicker.select(options);
+    uris = result.photoUris;
+  } catch (error) {
+    hilog.warn(DOMAIN, TAG, 'photo picker failed: %{public}s', (error as Error).message);
+    return [];
+  }
+  const ready: PickedAttachment[] = [];
+  for (let i = 0; i < uris.length; i += 1) {
+    const prepared = await prepareNativePhoto(context, uris[i]);
+    if (prepared !== undefined) {
+      ready.push(prepared);
+    }
+  }
+  return ready;
+}
+
+/**
+ * RN `pickFiles`：系统文件管理器多选文档 → `PickedAttachment`（原字节按需分片读）。
+ * 鸿蒙侧 `cleanup` 是 no-op（见文件头差异说明）。
+ */
+export async function pickFiles(context: common.Context): Promise<PickedAttachment[]> {
   const options = new picker.DocumentSelectOptions();
-  options.maxSelectNumber = max > 0 ? max : 9;
+  options.maxSelectNumber = PICK_LIMIT;
   const viewPicker = new picker.DocumentViewPicker(context);
   let uris: string[] = [];
   try {
@@ -201,39 +343,43 @@ export async function pickAttachments(context: common.Context, max: number): Pro
     hilog.warn(DOMAIN, TAG, 'document picker failed: %{public}s', (error as Error).message);
     return [];
   }
-  const drafts: AttachDraft[] = [];
+  const out: PickedAttachment[] = [];
   for (let i = 0; i < uris.length; i += 1) {
     const uri = uris[i];
-    const name = nameOf(uri);
-    const mime = mimeOf(name);
-    const isImage = STAGED_IMAGE_MIMES.indexOf(mime) >= 0;
-    const bytes = readAll(uri, MAX_FILE_BYTES);
-    if (bytes === undefined) {
-      hilog.warn(DOMAIN, TAG, 'skipped %{public}s (unreadable or over cap)', name);
-      continue;
-    }
-    const draft = new AttachDraft();
-    draft.name = isImage ? (name.length > 0 ? name : 'image') : name;
-    draft.mime = mime;
-    draft.bytes = bytes.length;
-    draft.isImage = isImage;
-    if (isImage) {
-      const jpeg = await jpegOf(uri);
-      if (jpeg.length === 0) {
-        continue;
-      }
-      // 统一按 JPEG 发（`stage-image` 只认四种类型，压缩后一律 jpeg）。
-      draft.base64 = jpeg;
-      draft.mime = 'image/jpeg';
-      draft.uri = 'data:image/jpeg;base64,' + jpeg;
-      const dot = draft.name.lastIndexOf('.');
-      if (dot > 0) {
-        draft.name = draft.name.substring(0, dot) + '.jpg';
-      }
-    } else {
-      draft.base64 = new util.Base64Helper().encodeToStringSync(bytes);
-    }
-    drafts.push(draft);
+    const name: string = nameOf(uri);
+    const item = new PickedAttachment();
+    item.id = makeAttachmentId();
+    item.kind = ATTACHMENT_KIND_FILE;
+    item.name = sanitizeAttachmentName(name.length > 0 ? name : 'file');
+    item.mediaType = mimeOf(item.name);
+    item.size = fileSizeOf(uri);
+    item.readSlice = (offset: number, length: number): Promise<Uint8Array> => readLocalSlice(uri, offset, length);
+    out.push(item);
   }
-  return drafts;
+  return out;
 }
+
+/**
+ * RN `probeDocumentStaging`（`team/document-staging.ts`）：老 host 在校验载荷**之前**
+ * 就查上传支持，所以缺文件名的 `stage-file` 能在不落文件的前提下探出支持与否——
+ * `bot/invalid` = 支持（新 host 校验载荷报缺参）；不报错 = 不支持。
+ * （RN `link.ts:444-451` 只在 capabilities 缺 `stage-file` 时探，探到就补能力位。）
+ */
+export async function probeDocumentStaging(
+  call: (endpoint: string, payload: Object) => Promise<Object>): Promise<boolean> {
+  try {
+    await call('stage-file', new Object());
+    return false;
+  } catch (failure) {
+    const err = asApiError(failure as Object);
+    return err.code === 'bot/invalid';
+  }
+}
+
+// ---------------------------------------------------------------- 文件头注的差异说明（承接）
+
+// 兼容层（`AttachDraft` + `pickAttachments`）已随 T032 删除：发送链全程走
+// `PickedAttachment` + `DraftAttachment` 预暂存管线（Composer 即选即传，
+// ChatPage.deliver 复用 stagedId 续发）。D-026 的「能发任意文件」诉求由
+// pickFiles（系统文件管理器）入口保留。
+

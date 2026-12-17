@@ -12,14 +12,14 @@ import {
   ChatImageRef, ChatItem,
   ChatPage, ComputerAsk, ComputerLive, ConnectorAuth, ConnectorClient, ConnectorPending, ConnectorRequest,
   ConnectorRow, ConnectorsView, ContextPressure, DiagEntry, DiagnosticsView, EffortChoice, EffortsView, FileChunk,
-  FolderCrumb, FolderEntry, FolderList, FolderListEntry, FoldersInfo, Hello, ImageBlob, Inbox, InboxCounts, InboxItem,
+  FolderCrumb, FolderEntry, FolderList, FolderListEntry, FoldersInfo, Hello, ImageBlob, ImageLimits, Inbox, InboxCounts, InboxItem,
   LearningEdit, LearningProposal, MailAttachment, MailRequest, MemoryAskView, MemoryEntryView, MemoryPlaceView,
   MemorySummaryView, MemoryView, ModelRef, NoticeEntry, NoticesPage, Question,
-  QuestionOption, PermissionOption, PermissionPreset, Room, RunStats, SecretRequest, SecretView, SessionStats, ShownView, SideChat, TextFile,
+  QuestionOption, PermissionOption, PermissionPreset, Room, RunStats, SecretRequest, SecretView, SessionStats, ShownView, SideChat, StageUploadAck, TextFile,
   ScheduleTaskView, SchedulesView, UpdateCheck, UpdateInfo,
   ProviderItemView, ProviderModelView, ProviderOptionView, ProvidersView,
   UsageModelRef, UsageModelTotals, UsageOwner, UsageRow, UsageSummary, UsageTotals, UsageView, WaitingState, WorkBot,
-  WorkRoom, WorkState, TeamPrefs, TeamState
+  WorkRoom, WorkState, TeamPrefs, TeamState, Section
 } from './Models';
 
 // ---------------------------------------------------------------- Raw 形状
@@ -31,6 +31,8 @@ interface RawTeam {
   bots?: Object[];
   rooms?: Object[];
   agents?: Object[];
+  /** 侧栏分区（US6；host view 的 `sections: state.sections ?? []`）。 */
+  sections?: Object[];
   mainBotId?: string | null;
   mainBotIds?: Object[];
   models?: Object[];
@@ -62,6 +64,8 @@ interface RawTeam {
   prefs?: Object;
   /** 权限三档目录（`channel.js:480`；电脑端没有预设时给 `null`）。 */
   permissions?: Object;
+  /** 附件大小上限（RN `connection.ts:214` 的 `team.imageLimits`）。 */
+  imageLimits?: Object;
 }
 
 // ---------------------------------------------------------------- 基础读值
@@ -85,6 +89,16 @@ function readBool(value: Object | undefined): boolean {
     return value as boolean;
   }
   return false;
+}
+
+/** 可选数字：只在 host 真带了数字时返回，否则 `undefined`（`pinOrder` 之类「没排名」哨兵）。 */
+function readOptNum(value: Object | undefined): number | undefined {
+  return typeof value === 'number' ? (value as number) : undefined;
+}
+
+/** 可选字符串：同 `readOptNum` 的「没带」哨兵语义（`sectionId` 之类）。 */
+function readOptStr(value: Object | undefined): string | undefined {
+  return typeof value === 'string' ? (value as string) : undefined;
 }
 
 function readStrList(value: Object | undefined): string[] {
@@ -222,6 +236,10 @@ function parseBotBlocked(raw: Object): BotBlocked {
   blocked.status = readNum(at(r, 'status'));
   blocked.provider = readStr(at(r, 'provider'));
   blocked.at = readNum(at(r, 'at'));
+  const roomId = at(r, 'roomId');
+  blocked.roomId = typeof roomId === 'string' ? (roomId as string) : undefined;
+  const sessionId = at(r, 'sessionId');
+  blocked.sessionId = typeof sessionId === 'string' ? (sessionId as string) : undefined;
   return blocked;
 }
 
@@ -281,6 +299,8 @@ export function parseBot(raw: Object): Bot {
   bot.tasks = taskList;
   bot.waiting = readBool(at(r, 'waiting'));
   bot.pinned = readBool(at(r, 'pinned'));
+  bot.pinOrder = readOptNum(at(r, 'pinOrder'));
+  bot.sectionId = readOptStr(at(r, 'sectionId'));
   bot.hidden = readBool(at(r, 'hidden'));
   bot.createdAt = readNum(at(r, 'createdAt'));
   const lastAt = at(r, 'lastAt');
@@ -315,6 +335,8 @@ export function parseRoom(raw: Object): Room {
   const sessionId = at(r, 'sessionId');
   room.sessionId = typeof sessionId === 'string' ? (sessionId as string) : undefined;
   room.pinned = readBool(at(r, 'pinned'));
+  room.pinOrder = readOptNum(at(r, 'pinOrder'));
+  room.sectionId = readOptStr(at(r, 'sectionId'));
   room.hidden = readBool(at(r, 'hidden'));
   room.createdAt = readNum(at(r, 'createdAt'));
   return room;
@@ -329,6 +351,17 @@ export function parseAgent(raw: Object): Agent {
   agent.sessions = readStrList(at(r, 'sessions'));
   agent.createdAt = readNum(at(r, 'createdAt'));
   return agent;
+}
+
+/** 侧栏分区的一行（US6；RN `connection.ts` 的 `{ id, name?, collapsed?, color? }`）。 */
+export function parseSection(raw: Object): Section {
+  const r = asRecord(raw);
+  const section = new Section();
+  section.id = readStr(at(r, 'id'));
+  section.name = readOptStr(at(r, 'name'));
+  section.collapsed = readBool(at(r, 'collapsed'));
+  section.color = readOptStr(at(r, 'color'));
+  return section;
 }
 
 /**
@@ -374,6 +407,10 @@ export function parseTeamPrefs(raw: Object): TeamPrefs {
     for (let i = 0; i < keys.length; i += 1) {
       prefs.usageModelColors.set(keys[i], readStr(at(map, keys[i])));
     }
+  }
+  const themes = at(r, 'themes');
+  if (themes !== undefined && isRecord(themes)) {
+    prefs.themes = asRecord(themes);
   }
   return prefs;
 }
@@ -454,8 +491,15 @@ export function parseInboxItem(raw: Object): InboxItem {
   item.reason = readStr(at(r, 'reason'));
   item.status = readNum(at(r, 'status'));
   item.provider = readStr(at(r, 'provider'));
-  item.limit = readNum(at(r, 'limit'));
-  item.count = readNum(at(r, 'count'));
+  // count/limit 仅在 host 真带了数字时赋值（RN `count ?? limit ?? 0`：0 是真值）。
+  const limit = at(r, 'limit');
+  if (typeof limit === 'number') {
+    item.limit = limit as number;
+  }
+  const count = at(r, 'count');
+  if (typeof count === 'number') {
+    item.count = count as number;
+  }
   item.proposal = readStr(at(r, 'proposal'));
   return item;
 }
@@ -520,6 +564,12 @@ export function parseSecretRequest(raw: Object): SecretRequest {
   request.status = readStr(at(r, 'status'));
   // RN `dock.tsx:256` 用 `kind === 'allow'` 区分两种模式；host 会发这个字段。
   request.kind = readStr(at(r, 'kind'));
+  const purpose = at(r, 'purpose');
+  request.purpose = typeof purpose === 'string' ? (purpose as string) : undefined;
+  const roomId = at(r, 'roomId');
+  request.roomId = typeof roomId === 'string' ? (roomId as string) : undefined;
+  const sessionId = at(r, 'sessionId');
+  request.sessionId = typeof sessionId === 'string' ? (sessionId as string) : undefined;
   return request;
 }
 
@@ -653,6 +703,7 @@ export function parseSideChat(raw: Object): SideChat {
 export function parseBrowserHold(raw: Object): BrowserHold {
   const r = asRecord(raw);
   const hold = new BrowserHold();
+  hold.id = readStr(at(r, 'id'));
   hold.by = readStr(at(r, 'by'));
   hold.fromBot = readBool(at(r, 'fromBot'));
   hold.reason = readStr(at(r, 'reason'));
@@ -1192,6 +1243,35 @@ export function parseImageBlob(raw: Object): ImageBlob {
   return blob;
 }
 
+/**
+ * `stage-upload-*` 回包（RN `team/upload.ts`）：只收 host 实际给的字段，
+ * 缺失的保持 undefined —— 上传循环靠 `undefined` 区分「没给」（回退默认值）
+ * 与「给了 0 / 空串」。
+ */
+export function parseStageUploadAck(raw: Object): StageUploadAck {
+  const r = asRecord(raw);
+  const ack = new StageUploadAck();
+  const id = at(r, 'id');
+  if (typeof id === 'string') {
+    ack.id = id as string;
+  }
+  const uploadId = at(r, 'uploadId');
+  if (typeof uploadId === 'string') {
+    ack.uploadId = uploadId as string;
+  }
+  ack.offset = readNum(at(r, 'offset'));
+  const chunkBytes = at(r, 'chunkBytes');
+  if (typeof chunkBytes === 'number') {
+    ack.chunkBytes = chunkBytes as number;
+  }
+  ack.done = readBool(at(r, 'done'));
+  const size = at(r, 'size');
+  if (typeof size === 'number') {
+    ack.size = size as number;
+  }
+  return ack;
+}
+
 export function parseBrowserFrame(raw: Object): BrowserFrame {
   const r = asRecord(raw);
   const frame = new BrowserFrame();
@@ -1624,6 +1704,33 @@ export function parseChatItem(raw: Object): ChatItem {
   item.event = typeof event === 'string' ? (event as string) : undefined;
   const sessionId = at(r, 'sessionId');
   item.sessionId = typeof sessionId === 'string' ? (sessionId as string) : undefined;
+  const localId = at(r, 'localId');
+  item.localId = typeof localId === 'string' ? (localId as string) : undefined;
+  const via = at(r, 'via');
+  item.via = typeof via === 'string' ? (via as string) : undefined;
+  const callId = at(r, 'callId');
+  item.callId = typeof callId === 'string' ? (callId as string) : undefined;
+  const turn = at(r, 'turn');
+  item.turn = typeof turn === 'number' ? (turn as number) : undefined;
+  // T023：view 行的 pending 标记（RN `inline-views.ts:12`）—— 内联视图拆分靠它
+  // 配对 team 状态里的视图卡；没配上卡的 pending 行不渲染。
+  const pending = at(r, 'pending');
+  item.pending = typeof pending === 'boolean' ? (pending as boolean) : undefined;
+  // T023：answer 行携带的视图回执（RN `item.views: {id}[]`）—— 只取 id，
+  // 供 `splitChatViews` 的重叠检查比对。
+  const viewsRaw = readObjectList(at(r, 'views'));
+  const viewIds: string[] = [];
+  for (let i = 0; i < viewsRaw.length; i += 1) {
+    if (isRecord(viewsRaw[i])) {
+      const vid = readStr(at(asRecord(viewsRaw[i]), 'id'));
+      if (vid.length > 0) {
+        viewIds.push(vid);
+      }
+    }
+  }
+  if (viewIds.length > 0) {
+    item.views = viewIds;
+  }
 
   // 附件引用（RN `mobile/src/screens/chat/items.tsx:99-140`）。只有带 `attachmentId` 或 `seq`
   // 的才算出得来 —— 两者都没有就没法定位文件，直接丢弃，别留一个下载不了的 chip。
@@ -1744,7 +1851,9 @@ export function parseChatPage(raw: Object): ChatPage {
   const page = new ChatPage();
   const sessionId = at(r, 'sessionId');
   page.sessionId = typeof sessionId === 'string' ? (sessionId as string) : undefined;
-  page.cursor = readStr(at(r, 'cursor'));
+  // cursor 原样保留（string 或 {part, beforeSeq?} 对象），null 折叠成 undefined。
+  const cursor = at(r, 'cursor');
+  page.cursor = cursor;
   const items = readObjectList(at(r, 'items'));
   const list: ChatItem[] = [];
   for (let i = 0; i < items.length; i += 1) {
@@ -1818,6 +1927,21 @@ export function parseTeamState(raw: Object): TeamState | undefined {
       }
     }
     state.agents = list;
+  }
+  // 侧栏分区（US6）：带 `[]` 就是已清空（merge 用 mergeBlock 语义处理「没带」）。
+  if (Array.isArray(data.sections)) {
+    const secs = data.sections as Object[];
+    const secList: Section[] = [];
+    for (let i = 0; i < secs.length; i += 1) {
+      const entry = secs[i];
+      if (entry !== undefined && isRecord(entry)) {
+        const section = parseSection(entry);
+        if (section.id !== '') {
+          secList.push(section);
+        }
+      }
+    }
+    state.sections = secList;
   }
   if (data.mainBotId !== undefined) {
     state.mainBotId = typeof data.mainBotId === 'string' ? (data.mainBotId as string) : null;
@@ -2081,6 +2205,41 @@ export function parseTeamState(raw: Object): TeamState | undefined {
   if (data.permissions !== undefined && data.permissions !== null && isRecord(data.permissions as Object)) {
     state.permissions = parsePermissionPreset(data.permissions as Object);
   }
+  // 附件大小上限（RN `connection.ts:214` `team.imageLimits`）：缺失不写（merge 保留）。
+  if (data.imageLimits !== undefined && isRecord(data.imageLimits as Object)) {
+    state.imageLimits = parseImageLimits(data.imageLimits as Object);
+  }
   return state;
+}
+
+/** RN `connection.ts:214-221` 的 `imageLimits`：字段全可选，没给的保持 undefined。 */
+function parseImageLimits(raw: Object): ImageLimits {
+  const r = asRecord(raw);
+  const limits = new ImageLimits();
+  const maxImageBytes = at(r, 'maxImageBytes');
+  if (typeof maxImageBytes === 'number') {
+    limits.maxImageBytes = maxImageBytes;
+  }
+  const maxFileBytes = at(r, 'maxFileBytes');
+  if (typeof maxFileBytes === 'number') {
+    limits.maxFileBytes = maxFileBytes;
+  }
+  const maxBatchBytes = at(r, 'maxBatchBytes');
+  if (typeof maxBatchBytes === 'number') {
+    limits.maxBatchBytes = maxBatchBytes;
+  }
+  const maxImagesPerMessage = at(r, 'maxImagesPerMessage');
+  if (typeof maxImagesPerMessage === 'number') {
+    limits.maxImagesPerMessage = maxImagesPerMessage;
+  }
+  const maxMessageImageBytes = at(r, 'maxMessageImageBytes');
+  if (typeof maxMessageImageBytes === 'number') {
+    limits.maxMessageImageBytes = maxMessageImageBytes;
+  }
+  const mediaTypes = at(r, 'mediaTypes');
+  if (mediaTypes !== undefined) {
+    limits.mediaTypes = readStrList(mediaTypes);
+  }
+  return limits;
 }
 

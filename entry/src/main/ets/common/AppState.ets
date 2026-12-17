@@ -1,4 +1,5 @@
 import { Palette, Theme } from './Theme';
+import { themedPalette } from './ThemePalette';
 import { Prefs, THEME_SYSTEM, LANG_ZH, ENTER_NEWLINE } from '../data/Models';
 
 @ObservedV2
@@ -16,6 +17,14 @@ export class AppState {
   /** 回车键三态：`ENTER_FOLLOW` / `ENTER_SEND` / `ENTER_NEWLINE`（`enter-key.ts:6`）。 */
   @Trace enterToSend: string = ENTER_NEWLINE;
   @Trace systemDark: boolean = false;
+  /** T048 多主题：电脑端团队 prefs 的主题名 / 主色 / 自带主题表（D-072）。 */
+  @Trace teamTheme: string = '';
+  @Trace teamAccent: string = '';
+  @Trace teamThemesRev: number = 0;
+  private teamThemes: Record<string, Object> = {};
+  /** colors() 结果缓存（主题/明暗不变时复用，见 colors()）。 */
+  private paletteCache: Palette = new Palette();
+  private paletteCacheKey: string = '';
   @Trace hasComputer: boolean = false;
   /**
    * 调试模式（原 `teleShow`）。关闭时全局隐藏 RTT / 心跳 / 遥测条等诊断信息，
@@ -32,6 +41,12 @@ export class AppState {
    * **同一条会话**可见时不弹（`ShellB.tsx:353`）。
    */
   @Trace activeChatId: string = '';
+  /**
+   * 应用在前台与否（T023）：`EntryAbility.onForeground/onBackground` 维护。
+   * 会话页盯住它做敏感草稿的退后台擦除（RN `AppState.addEventListener('change')`，
+   * `Chat.tsx:383`：state !== 'active' 即 wipeAll）。
+   */
+  @Trace appForeground: boolean = true;
   /**
    * 待处理的深链（`dsbot://pair?…` / `dsbot://open?…`）。由 `EntryAbility` 在
    * `onCreate` / `onNewWant` 写入，`Index` 消费后立刻清空。
@@ -120,7 +135,37 @@ export class AppState {
   }
 
   colors(): Palette {
-    return Theme.resolve(this.themeMode, this.systemDark);
+    // 1:1 对齐 RN `palette(dark, prefs)`（`shared/theme-palette.js`）：**默认就是 deepseek 色板**，
+    // 团队 prefs 里指定了主题名 / accent / 自带主题时覆盖（2026-12-17 取消 D-072 的灰度分支）。
+    // colors() 在 build 里调用极频繁，按「明暗 + 主题名 + accent + 版本号」缓存同一实例。
+    const dark = this.isDark();
+    const key = (dark ? '1' : '0') + '|' + this.teamTheme + '|' + this.teamAccent + '|' +
+      String(this.teamThemesRev);
+    if (key !== this.paletteCacheKey) {
+      this.paletteCache = themedPalette(dark, this.teamTheme, this.teamAccent, this.teamThemes);
+      this.paletteCacheKey = key;
+    }
+    return this.paletteCache;
+  }
+
+  /** 团队 prefs 的主题设置（T048）：由 `TeamStore.applyState` 在 state 落地后下发。 */
+  setTeamTheme(theme: string, accent: string, themes: Record<string, Object>): void {
+    this.teamTheme = theme === 'system' ? '' : theme;
+    this.teamAccent = accent;
+    this.teamThemes = themes;
+    this.teamThemesRev += 1;
+  }
+
+  /** 断开 / 换电脑：回到默认（deepseek）色板。 */
+  clearTeamTheme(): void {
+    if (this.teamTheme.length === 0 && this.teamAccent.length === 0 &&
+      Object.keys(this.teamThemes).length === 0) {
+      return;
+    }
+    this.teamTheme = '';
+    this.teamAccent = '';
+    this.teamThemes = {};
+    this.teamThemesRev += 1;
   }
 
   /** 深色模式：角色墨色要取 `INKS[color][1]`（`inks.js` 的双档表）。 */
