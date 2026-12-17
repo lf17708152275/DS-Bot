@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // 本项目把 skill 放在仓库根 skill/ 目录（随仓库版本化，便于其他 agent/项目复用）。
+  "skills": {
+    "paths": ["./skill"]
+  }
+}
