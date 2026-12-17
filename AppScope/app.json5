@@ -6,10 +6,10 @@
     //   versionName = package.json 的 version
     //   versionCode = ((major*1000+minor)*1000+patch)*100 + 99（release 恒 99，pre-release 用其序号，
     //                 公式见安卓仓 mobile/app.config.js 的 versionCode()）
-    // 例：0.4.7 -> 400799。发版时两边一起改。
-    "versionCode": 400799,
-    "versionName": "0.4.7",
-    "buildVersion": "0.4.7",
+    // 例：0.4.12 -> 401299。发版时两边一起改。
+    "versionCode": 401299,
+    "versionName": "0.4.12",
+    "buildVersion": "0.4.12",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
