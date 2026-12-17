@@ -2,14 +2,17 @@
   "app": {
     "bundleName": "io.github.fei2411.dsbot",
     "vendor": "DS Bot",
-    // 版本号跟随原安卓仓（RN mobile）的源头 ds-bot/package.json：
-    //   versionName = package.json 的 version
+    // 版本号跟随原安卓仓（RN mobile）**实际构建出的手机 App**，而不是仓库 tag：
+    //   versionName = 构建 APK 那一刻 ds-bot/package.json 的 version
     //   versionCode = ((major*1000+minor)*1000+patch)*100 + 99（release 恒 99，pre-release 用其序号，
     //                 公式见安卓仓 mobile/app.config.js 的 versionCode()）
-    // 例：0.4.12 -> 401299。发版时两边一起改。
-    "versionCode": 401299,
-    "versionName": "0.4.12",
-    "buildVersion": "0.4.12",
+    // 注意：安卓发布流程只在 mobile/ link/ 等手机相关代码变更时才重打 APK（release.yml 的
+    // `Decide Android APK build scope`），否则发布页复用上一版并标注「unchanged since vX」。
+    // v0.4.11 → v0.4.12 → v0.4.13 期间手机端零变更，所以线上 APK 一直是 v0.4.11 构建的那个，
+    // 手机 App 显示的版本号就是 0.4.11 / 401199（详见 04-divergence-log D-085）。
+    "versionCode": 401199,
+    "versionName": "0.4.11",
+    "buildVersion": "0.4.11",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

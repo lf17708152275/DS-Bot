@@ -1828,3 +1828,36 @@ deepseek**。按「1:1 复刻」方针本轮取消灰度。
    ③ JSON 键序由插入顺序保持，对拍按整串比对已通过。
 8. **验证**：`arkts_check` 全工程 0 error；`devecocli build` 与
    `devecocli build --modules entry@ohosTest` 均 BUILD SUCCESSFUL。
+
+### D-085：版本号跟「手机 App 实际构建点」，不是仓库 tag（0.4.12 → 0.4.11 校正）
+
+**现象**：本轮同步把基线定为 tag `v0.4.12`，`AppScope/app.json5` 曾写 `0.4.12 / 401299`；
+但上游 v0.4.13 发布页的下载表写着
+`Android (phone app / 手机 App) — DS-Bot-0.4.11-android.apk *(unchanged since v0.4.11 / 同 v0.4.11)*`。
+
+**根因**（读上游 `.github/workflows/release.yml` 的 `Decide Android APK build scope` +
+`app/scripts/release-notes.mjs` 的 `externalPackages` 分支得到）：
+
+1. 发布流程**只在手机相关路径有变更时才重打 APK**。判别式（release.yml 第 213 行）只看
+   `mobile/`、`link/`、`.github/gradle/`、`ds-bot/src/shared/`、`ds-bot/src/deep-view/(core|lang)/`、
+   deep-view 门面若干文件、`ds-bot/src/client/` 的指定模块；
+   并**显式排除** `ds-bot/src/shared/release-notes(-generated\.js|\.json)`（每次发版必变，不能算手机变更）。
+2. 未命中 → `build_android=false`，发布页复用上一个带 APK 的版本并在表格里标
+   `*(unchanged since vX / 同 vX)*`（`release-notes.mjs` 的 `downloadBlock` 分支）。
+3. 实测：`git diff --shortstat v0.4.11 v0.4.12 -- mobile` = **0 文件**；`v0.4.11..v0.4.12` 唯一命中判别式
+   路径的是被排除的 release-notes 元数据；`v0.4.12..v0.4.13`（46 提交 / 60 文件）**mobile 同样 0 变更**
+   （全是 ds-bot 桌面/host 侧修复）。
+4. `mobile/app.config.js` 的版本号来自 `ds-bot/package.json`，因此**APK 在 v0.4.11 那一刻构建**，
+   包里就是 `versionName 0.4.11` / `versionCode ((0*1000+4)*1000+11)*100+99 = 401199`。
+   v0.4.12 / v0.4.13 两个桌面版本都没有重打手机包。
+
+**结论**：线上手机 App 的版本号是 **0.4.11 / 401199**；`v0.4.12`、`v0.4.13` 是**桌面端版本号**，
+手机端二进制自 v0.4.11 起未变。我们复刻的 `mobile/` + `link/` 代码与这个 APK 完全一致
+（v0.4.7→v0.4.11 的 mobile 增量已全部落地），差的只是标签。
+
+**处置**：`AppScope/app.json5` 改为 `versionName 0.4.11` / `versionCode 401199` / `buildVersion 0.4.11`，
+并在文件注释与 §1 水位里写明「跟随实际构建点」的口径。基线 commit/tag 仍记 `f45bf59c9 / v0.4.12`
+（那是我们对照的源码快照），两者不冲突：**源码基线看 tag，版本号看 APK 构建点**。
+
+**后续动作**：上游若在某个版本真正重打了 APK（发布页不再出现 `unchanged since`），
+鸿蒙侧版本号要跟到那个 APK 的版本；判别方法就是看发布页下载表那一行的标注。

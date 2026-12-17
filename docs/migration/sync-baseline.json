@@ -5,11 +5,11 @@
   "date": "2026-12-17",
   "endpointCount": 88,
   "rnFileCount": 195,
-  "demoEtsCount": 117,
-  "demoEtsLines": 49234,
+  "demoEtsCount": 130,
+  "demoEtsLines": 58071,
   "routeCount": 28,
-  "testCaseCount": 118,
-  "appVersion": "0.4.12",
-  "appVersionCode": 401299,
-  "notes": "v0.4.12 同步批次验证收口（2026-12-17，T058~T060 后水位修正）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets，不含 ohosTest（2026-12-17 实测：117 文件 / 49234 行）。testCaseCount = ohosTest 静态 hypium it() 数（118，13 个文件；设备 aa test 实测 118 run / 0 Failure / 0 Error。分布：Parity 28 / LinkParity 20 / US1Parity 15 / US3Parity 12 / US9Parity 12 / CloudAuthParity 11 / CryptoKAT 7 / LinkCrypto 4 / US2Parity 4 / SidebarOrderParity 4 / AlgorithmProbe 1）。rnFileCount = git ls-tree v0.4.12 mobile/src 全文件数（195，旧值 151 为 v0.4.7 口径）。routeCount 实测 router_map.json 条目（28，+Account）。endpointCount 沿用 88，待下一轮盘点校正（见 03-contract-map §D-1；本轮新增 resume / resume-room-pause / pin-order 已登记 §B.6、§B.7）。旧基线：v0.4.7 / 75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104 / 2026-12-06。"
+  "testCaseCount": 125,
+  "appVersion": "0.4.11",
+  "appVersionCode": 401199,
+  "notes": "v0.4.12 同步 + 缺口补齐批次收口（2026-12-17）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets（130 文件 / 58071 行，含 deepview/ 13 文件约 8100 行）。testCaseCount = ohosTest 静态 hypium it() 数（125，16 个文件；设备 aa test 实测 125 run / 0 Failure / 0 Error。分布：Parity 28 / LinkParity 20 / US1Parity 15 / US3Parity 12 / US9Parity 12 / CloudAuthParity 11 / CryptoKAT 7 / FollowupParity 6 / LinkCrypto 4 / US2Parity 4 / SidebarOrderParity 4 / DeepViewParity 2 / AlgorithmProbe 1 等）。rnFileCount = git ls-tree v0.4.12 mobile/src 全文件数（195）。routeCount 实测 router_map.json 条目（28）。appVersion/appVersionCode = 0.4.11 / 401199 —— 跟随手机 App 实际构建点（安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK；v0.4.11→v0.4.12→v0.4.13 手机端零变更，线上 APK 仍是 v0.4.11 构建的那个），不是仓库 tag；详见 04 §D-085。endpointCount 沿用 88，待下一轮盘点校正（见 03-contract-map §D-1）。旧基线：v0.4.7 / 75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104 / 2026-12-06。"
 }

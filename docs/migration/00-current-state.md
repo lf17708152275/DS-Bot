@@ -22,7 +22,7 @@
 |---|---|
 | 安卓仓库 | `E:/ai/ds-bot/DS-Bot`（不是 `E:/ai/ds-bot`） |
 | 基线 commit | `f45bf59c9820616ed0d774d96eb2dc28f51a9288`（tag `v0.4.12`，2026-12-16 起同步批次基线；旧基线 `75ad7f7bd` / `v0.4.7`） |
-| 鸿蒙版本号 | **`0.4.12` / `401299`**（2026-12-16 对齐安卓，T040；`pack.info` 实查落包） |
+| 鸿蒙版本号 | **`0.4.11` / `401199`**（2026-12-17 校正：跟随**手机 App 实际构建点**而非仓库 tag —— 安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK，`v0.4.11→v0.4.12→v0.4.13` 手机端零变更，线上 APK 一直是 v0.4.11 构建的，`pack.info` 实测 `{code=401199; name=0.4.11}`；详见 04 §D-085） |
 | 鸿蒙 `entry` | **117** 个 `.ets` / 49234 行（主模块；2026-12-17 验证批次后实测，较 T042 收口时 +9 文件：`view/Icons.ets`/`data/SidebarOrder.ets`/`data/InlineViews.ets`/`data/Seen.ets`/`data/ReleaseNotes.ets`/`data/ReleaseNotesData.ets`/`services/AppUpdate.ets`/`view/ReleaseNotesSheet.ets`/`common/ThemePalette.ets`） |
 | 路由（`router_map.json`） | **28 条**（+Account，T036） |
 | 单测（`ohosTest`） | **118 个用例**（13 个文件，全静态声明；设备 `aa test` 实测 **118 run / 0 Failure / 0 Error**，2026-12-17 验证批次。分布：Parity 28 / LinkParity 20 / US1Parity 15 / US3Parity 12 / US9Parity 12 / CloudAuthParity 11 / CryptoKAT 7 / LinkCrypto 4 / US2Parity 4 / SidebarOrderParity 4 / AlgorithmProbe 1） |
