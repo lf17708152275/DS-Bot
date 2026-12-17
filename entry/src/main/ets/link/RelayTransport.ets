@@ -1,20 +1,27 @@
 import { webSocket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
+  acceptNegotiatedCapabilities,
   ConnectAcceptedPayload,
   ConnectRejectedPayload,
   ConnectRequestPayload,
   ControlFrame,
   createControlFrame,
+  decodeBinaryRelayFrame,
   decodeControlFrame,
+  encodeBinaryRelayFrame,
   encodeControlFrame,
   HelloAckPayload,
   HelloPayload,
   MAX_CONTROL_FRAME_BYTES,
   MAX_RELAY_FRAME_BYTES,
   PROTOCOL_VERSION,
+  RELAY_BINARY_CAPABILITY,
+  RELAY_CAPABILITY,
   RelayPayload,
-  SecureHandshakePayload
+  SecureHandshakePayload,
+  uuidBytesToHex,
+  uuidToBytes
 } from './Frames';
 import { fromBase64Url, toBase64Url } from './Keys';
 import { utf8 } from './Crypto';
@@ -28,18 +35,21 @@ import {
   waitForRelayCapacity
 } from './Transport';
 
-const RELAY_CAPABILITY: string = 'transport.relay';
-
 export class RelayTransportOptions {
   deviceId: string = '';
   identityKey: string = '';
   accessToken: string = '';
+  /** Optional cloud account JWT (or async provider) for auth-enabled Relay Servers. */
+  accountToken?: string;
+  getAccountToken?: () => string | undefined | Promise<string | undefined>;
   targetDeviceId: string = '';
-  pairingCode: string = '';
   capabilities?: string[];
   handshakeTimeoutMs?: number;
+  /** How often a ready socket's silence is checked; default 5 s. */
   watchdogIntervalMs?: number;
+  /** Silence after which a ready socket is probed; default 15 s. */
   watchdogSilenceMs?: number;
+  /** Silence after a probe that declares the link dead; default 10 s. */
   probeTimeoutMs?: number;
 }
 
@@ -61,6 +71,10 @@ interface PingPayload {
   nonce: number;
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 /** Client side of the Server's Relay: the Server only forwards ciphertext. */
 export class RelayTransport extends BaseTransport implements SecureHandshakeTransport {
   private readonly url: string;
@@ -72,20 +86,31 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
   private bytesSent: number = 0;
   private bytesReceived: number = 0;
   private connectionId: string | undefined = undefined;
+  private connectionIdBytes: Uint8Array | undefined = undefined;
+  private connectionIdHex: string | undefined = undefined;
+  private serverBinaryRelay: boolean = false;
+  private binaryRelay: boolean = false;
   private relayCounter: number = 0;
+  private lastReceivedCounter: number = -1;
   closeReason: Error | undefined = undefined;
   private readyResolve: (() => void) | undefined = undefined;
   private readyReject: ((error: Error) => void) | undefined = undefined;
   private handshakeTimer: number | undefined = undefined;
   private watchdog: number | undefined = undefined;
-  private probeTimer: number | undefined = undefined;
-  private maxControlBytes: number = MAX_CONTROL_FRAME_BYTES;
-  private maxRelayBytes: number = MAX_RELAY_FRAME_BYTES;
+  private connectGen: number = 0;
+  private connecting: boolean = false;
+  private abortPreConnect: (() => void) | undefined = undefined;
+  /** Last frame heard from the current socket, unanswered probe start/last ping timestamps (0 = none), and its timer. */
   private lastHeard: number = 0;
   private probeAt: number = 0;
   private pingSentAt: number = 0;
   private probeDeadline: number = 0;
+  private probeTimer: number | undefined = undefined;
+  private suspendGraceUsed: boolean = false;
+  /** Ends the current socket (reports its close once, without waiting for its close event). */
   private endCurrent: ((reason?: Error, emit?: boolean) => void) | undefined = undefined;
+  private maxControlBytes: number = MAX_CONTROL_FRAME_BYTES;
+  private maxRelayBytes: number = MAX_RELAY_FRAME_BYTES;
 
   constructor(url: string, options: RelayTransportOptions) {
     super();
@@ -94,19 +119,45 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
   }
 
   async connect(): Promise<void> {
-    if (this.socket !== undefined) {
+    if (this.socket !== undefined || this.connecting) {
       return;
+    }
+    const gen = ++this.connectGen;
+    let prefetchedToken: string | undefined = this.options.accountToken;
+    if (this.options.getAccountToken !== undefined) {
+      this.connecting = true;
+      try {
+        const fetched = await this.fetchAccountToken();
+        if (this.connectGen !== gen) {
+          throw taggedError('SERVER_UNREACHABLE', 'Relay connection closed');
+        }
+        prefetchedToken = fetched;
+      } finally {
+        if (this.connectGen === gen) {
+          this.connecting = false;
+        }
+      }
     }
     const socket = webSocket.createWebSocket();
     this.socket = socket;
     this.connected = false;
     this.connectionId = undefined;
+    this.connectionIdBytes = undefined;
+    this.connectionIdHex = undefined;
+    this.serverBinaryRelay = false;
+    this.binaryRelay = false;
     this.closeReason = undefined;
     this.relayCounter = 0;
+    this.lastReceivedCounter = -1;
+    this.suspendGraceUsed = false;
     this.maxControlBytes = MAX_CONTROL_FRAME_BYTES;
     this.maxRelayBytes = MAX_RELAY_FRAME_BYTES;
     this.lastHeard = Date.now();
     this.clearProbe();
+
+    // Every event from this socket counts only while it is still the current
+    // one: a timed-out or replaced socket may still deliver late events, and
+    // a stale close must never clear the live connection.
     let ended = false;
     const stale = (): boolean => this.socket !== socket || ended;
 
@@ -136,6 +187,10 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       if (this.socket === socket) {
         this.socket = undefined;
         this.connectionId = undefined;
+        this.connectionIdBytes = undefined;
+        this.connectionIdHex = undefined;
+        this.binaryRelay = false;
+        this.endCurrent = undefined;
       }
       this.clearWatchdog();
       this.clearProbe();
@@ -152,13 +207,14 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       }
       this.connected = true;
       this.lastHeard = Date.now();
-      this.sendHello();
+      this.sendHello(prefetchedToken);
     });
     socket.on('message', (err: BusinessError, data: string | ArrayBuffer) => {
       if (stale()) {
         return;
       }
       this.lastHeard = Date.now();
+      this.suspendGraceUsed = false;
       this.clearProbe();
       this.handleSocketMessage(data);
     });
@@ -166,17 +222,36 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       if (ended) {
         return;
       }
+      // Only a newer socket makes this close stale: a socket that
+      // failConnection or close() cleared still has to report the close.
       if (this.socket !== undefined && stale()) {
         return;
       }
-      endSocket(undefined, true);
+      ended = true;
+      detach();
+      this.clearWatchdog();
+      this.clearProbe();
+      if (this.readyReject !== undefined) {
+        this.failConnection(taggedError('SERVER_UNREACHABLE',
+          'Relay control channel closed before it was ready'));
+      }
+      this.connected = false;
+      if (this.socket === socket) {
+        this.socket = undefined;
+        this.connectionId = undefined;
+        this.connectionIdBytes = undefined;
+        this.connectionIdHex = undefined;
+        this.binaryRelay = false;
+        this.endCurrent = undefined;
+      }
+      this.emitClose();
     });
     socket.on('error', (err: BusinessError) => {
       if (stale()) {
         return;
       }
       this.failConnection(taggedError('SERVER_UNREACHABLE',
-        `RelayTransport failed (socket error): code=${err?.code ?? '?'} message=${err?.message ?? '?'} url=${this.url}`));
+        `RelayTransport failed to connect to ${this.url}`));
     });
 
     // The Relay only forwards Noise-IK ciphertext; the computer's identity is pinned
@@ -223,18 +298,27 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
     if (this.connectionId === undefined) {
       throw new Error('relay connection has not been authorized');
     }
-    const payload: RelayPayload = {
-      connectionId: this.connectionId,
-      targetDeviceId: this.options.targetDeviceId,
-      counter: this.relayCounter,
-      ciphertext: toBase64Url(data)
-    };
-    const frame = encodeControlFrame(createControlFrame('relay', payload), this.maxControlBytes, this.maxRelayBytes);
-    await waitForRelayCapacity(this.pacer, () => this.socket === socket && this.connected, utf8(frame).byteLength);
-    if (this.socket !== socket || !this.connected) {
-      throw new Error('relay transport is not connected');
+    if (this.binaryRelay && this.connectionIdBytes !== undefined) {
+      const frame = encodeBinaryRelayFrame(this.connectionIdBytes, this.relayCounter, data, this.maxRelayBytes);
+      await waitForRelayCapacity(this.pacer, () => this.socket === socket && this.connected, frame.byteLength);
+      if (this.socket !== socket || !this.connected) {
+        throw new Error('relay transport is not connected');
+      }
+      await socket.send(toArrayBuffer(frame));
+    } else {
+      const payload: RelayPayload = {
+        connectionId: this.connectionId,
+        targetDeviceId: this.options.targetDeviceId,
+        counter: this.relayCounter,
+        ciphertext: toBase64Url(data)
+      };
+      const text = encodeControlFrame(createControlFrame('relay', payload), this.maxControlBytes, this.maxRelayBytes);
+      await waitForRelayCapacity(this.pacer, () => this.socket === socket && this.connected, utf8(text).byteLength);
+      if (this.socket !== socket || !this.connected) {
+        throw new Error('relay transport is not connected');
+      }
+      await socket.send(text);
     }
-    await socket.send(frame);
     this.bytesSent += data.byteLength;
     this.relayCounter += 1;
   }
@@ -270,6 +354,7 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
     };
   }
 
+  /** Ask the Server for a liveness reply now; a dead socket ends itself promptly. */
   probe(timeoutMs?: number): void {
     const socket = this.socket;
     if (socket === undefined || this.connectionId === undefined || !this.connected) {
@@ -294,15 +379,21 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       if (this.socket !== socket || this.probeAt === 0) {
         return;
       }
+      // Incoming frames already clear probeAt via socket.on('message'); reaching this
+      // deadline means zero bytes arrived since the first unanswered probe.
       this.endCurrent?.(taggedError('SERVER_UNREACHABLE', 'The Server stopped answering'));
     }, Math.max(0, limit));
   }
 
   async close(): Promise<void> {
-    if (this.handshakeTimer !== undefined) {
-      clearTimeout(this.handshakeTimer);
-      this.handshakeTimer = undefined;
+    this.connectGen += 1;
+    this.connecting = false;
+    this.abortPreConnect?.();
+    if (this.readyReject !== undefined) {
+      this.failConnection(taggedError('SERVER_UNREACHABLE', 'Relay connection closed'));
+      return;
     }
+    this.clearHandshake();
     this.clearProbe();
     const end = this.endCurrent;
     if (end !== undefined) {
@@ -327,11 +418,52 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
     };
   }
 
-  private offeredCapabilities(): string[] {
-    return this.options.capabilities ?? [RELAY_CAPABILITY];
+  private fetchAccountToken(): Promise<string | undefined> {
+    return new Promise<string | undefined>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: Error, value?: string): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (this.abortPreConnect === onAbort) {
+          this.abortPreConnect = undefined;
+        }
+        if (error !== undefined) {
+          reject(error);
+        } else {
+          resolve(value);
+        }
+      };
+      const onAbort = (): void => {
+        finish(taggedError('SERVER_UNREACHABLE', 'Relay connection closed'));
+      };
+      this.abortPreConnect = onAbort;
+      const provider = this.options.getAccountToken;
+      if (provider === undefined) {
+        finish(undefined, this.options.accountToken);
+        return;
+      }
+      let fetched: string | undefined | Promise<string | undefined>;
+      try {
+        fetched = provider();
+      } catch (error) {
+        finish(undefined, this.options.accountToken);
+        return;
+      }
+      Promise.resolve(fetched).then((token: string | undefined): void => {
+        finish(undefined, token !== undefined && token.length > 0 ? token : this.options.accountToken);
+      }).catch((): void => {
+        finish(undefined, this.options.accountToken);
+      });
+    });
   }
 
-  private sendHello(): void {
+  private offeredCapabilities(): string[] {
+    return this.options.capabilities ?? [RELAY_CAPABILITY, RELAY_BINARY_CAPABILITY];
+  }
+
+  private sendHello(accountToken: string | undefined): void {
     const payload: HelloPayload = {
       role: 'client',
       deviceId: this.options.deviceId,
@@ -340,8 +472,8 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       protocols: [PROTOCOL_VERSION],
       capabilities: this.offeredCapabilities()
     };
-    if (this.options.pairingCode.length > 0) {
-      payload.pairingCode = this.options.pairingCode;
+    if (accountToken !== undefined && accountToken.length > 0) {
+      payload.accountToken = accountToken;
     }
     try {
       this.sendControl('hello', payload);
@@ -353,7 +485,18 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
   private handleSocketMessage(data: string | ArrayBuffer): void {
     try {
       if (typeof data !== 'string') {
-        throw new Error('Relay control frames must be text JSON');
+        if (!this.binaryRelay || this.connectionIdHex === undefined) {
+          throw new Error('Relay control frames must be text JSON');
+        }
+        const bytes = new Uint8Array(data);
+        const decoded = decodeBinaryRelayFrame(bytes, this.maxRelayBytes);
+        if (decoded.connectionIdHex !== this.connectionIdHex || decoded.counter <= this.lastReceivedCounter) {
+          throw new Error('Received a relay frame for an unknown connection');
+        }
+        this.lastReceivedCounter = decoded.counter;
+        this.bytesReceived += decoded.ciphertext.byteLength;
+        this.emit(decoded.ciphertext);
+        return;
       }
       const frame: ControlFrame = decodeControlFrame(data);
       if (frame.type === 'hello.ack') {
@@ -363,10 +506,12 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
         }
         this.maxControlBytes = typeof payload.maxControlFrameBytes === 'number' ? payload.maxControlFrameBytes : MAX_CONTROL_FRAME_BYTES;
         this.maxRelayBytes = typeof payload.maxRelayFrameBytes === 'number' ? payload.maxRelayFrameBytes : MAX_RELAY_FRAME_BYTES;
-        const negotiated = payload.capabilities ?? [];
+        const negotiated = acceptNegotiatedCapabilities(this.offeredCapabilities(),
+          payload.capabilities !== undefined ? payload.capabilities : []);
         if (negotiated.indexOf(RELAY_CAPABILITY) < 0) {
           throw new Error('Server did not negotiate the required Relay capability');
         }
+        this.serverBinaryRelay = negotiated.indexOf(RELAY_BINARY_CAPABILITY) >= 0;
         const request: ConnectRequestPayload = { hostDeviceId: this.options.targetDeviceId };
         this.sendControl('connect.request', request);
         return;
@@ -377,6 +522,12 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
           throw new Error('connect.accepted did not include a connectionId');
         }
         this.connectionId = payload.connectionId;
+        const idBytes = this.serverBinaryRelay && payload.binary === true
+          ? uuidToBytes(payload.connectionId)
+          : undefined;
+        this.connectionIdBytes = idBytes;
+        this.connectionIdHex = idBytes === undefined ? undefined : uuidBytesToHex(idBytes);
+        this.binaryRelay = idBytes !== undefined;
         this.finishConnection();
         return;
       }
@@ -388,7 +539,7 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       if (frame.type === 'relay') {
         const payload = frame.payload as RelayPayload;
         if (payload.connectionId !== this.connectionId || payload.targetDeviceId !== this.options.deviceId ||
-          typeof payload.counter !== 'number' || typeof payload.ciphertext !== 'string') {
+          !Number.isSafeInteger(payload.counter) || typeof payload.ciphertext !== 'string') {
           throw new Error('Received a relay frame for an unknown connection');
         }
         const bytes = fromBase64Url(payload.ciphertext);
@@ -399,7 +550,7 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       if (frame.type === 'secure.handshake') {
         const payload = frame.payload as SecureHandshakePayload;
         if (payload.connectionId !== this.connectionId || payload.targetDeviceId !== this.options.deviceId ||
-          typeof payload.step !== 'number' || typeof payload.data !== 'string') {
+          !Number.isSafeInteger(payload.step) || typeof payload.data !== 'string') {
           throw new Error('Received a secure handshake frame for an unknown connection');
         }
         const bytes = fromBase64Url(payload.data);
@@ -426,10 +577,7 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
   }
 
   private finishConnection(): void {
-    if (this.handshakeTimer !== undefined) {
-      clearTimeout(this.handshakeTimer);
-      this.handshakeTimer = undefined;
-    }
+    this.clearHandshake();
     const resolve = this.readyResolve;
     this.readyResolve = undefined;
     this.readyReject = undefined;
@@ -439,14 +587,12 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
   }
 
   private failConnection(error: Error): void {
-    if (this.handshakeTimer !== undefined) {
-      clearTimeout(this.handshakeTimer);
-      this.handshakeTimer = undefined;
-    }
+    this.clearHandshake();
     const reject = this.readyReject;
     this.readyResolve = undefined;
     this.readyReject = undefined;
     if (reject === undefined) {
+      // Already ready: giving up on the socket is a close, reported at once.
       const end = this.endCurrent;
       if (end !== undefined) {
         end(error);
@@ -456,29 +602,66 @@ export class RelayTransport extends BaseTransport implements SecureHandshakeTran
       return;
     }
     reject(error);
+    // A socket that never became ready is ended quietly — its late close
+    // event must not be reported as a dropped connection.
     const end = this.endCurrent;
     if (end !== undefined) {
       end(undefined, false);
     }
   }
 
+  private clearHandshake(): void {
+    if (this.handshakeTimer !== undefined) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = undefined;
+    }
+  }
+
   private startWatchdog(socket: webSocket.WebSocket, stale: () => boolean): void {
     this.clearWatchdog();
+    const watchdogIntervalMs = this.options.watchdogIntervalMs ?? 5000;
+    const probeTimeoutMs = this.options.probeTimeoutMs ?? 10000;
+    const silenceMs = this.options.watchdogSilenceMs ?? 15000;
+    const wakeGapMs = watchdogIntervalMs * 2;
+    const suspendJumpMs = Math.max(wakeGapMs, probeTimeoutMs);
+    let lastTick = Date.now();
     this.watchdog = setInterval(() => {
-      if (stale() || !this.connected || this.connectionId === undefined) {
+      if (stale()) {
         return;
       }
       const now = Date.now();
-      if (this.probeAt > 0) {
-        if (now - Math.max(this.lastHeard, this.probeAt) >= (this.options.probeTimeoutMs ?? 10000)) {
-          this.endCurrent?.(taggedError('SERVER_UNREACHABLE', 'The Server stopped answering'));
+      const tickGap = now - lastTick;
+      lastTick = now;
+      if (this.connectionId === undefined) {
+        return;
+      }
+      // On mobile OSes, timers freeze while the app is suspended and may fire
+      // before queued socket frames. Grant at most one wake grace probe per
+      // silence stretch so a repeatedly throttled timer still declares a
+      // genuinely dead socket closed. Mid-probe checks `wakeGapMs` (2 *
+      // interval) independently of `probeTimeoutMs` so longer mobile probe
+      // windows still detect a short stall instead of killing the socket on wake.
+      const stalledWhileProbing = this.probeAt > 0 && tickGap >= wakeGapMs;
+      if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !this.suspendGraceUsed) {
+        this.suspendGraceUsed = true;
+        if (this.probeTimer === undefined || now >= this.probeDeadline || stalledWhileProbing) {
+          this.clearProbe();
+          this.probe(probeTimeoutMs);
         }
         return;
       }
-      if (now - this.lastHeard >= (this.options.watchdogSilenceMs ?? 15000)) {
+      if (this.probeAt > 0) {
+        if (now - Math.max(this.lastHeard, this.probeAt) >= probeTimeoutMs) {
+          this.endCurrent?.(taggedError('SERVER_UNREACHABLE', 'The Server stopped answering'));
+        } else if (now - this.pingSentAt >= Math.max(1000, Math.floor(probeTimeoutMs / 2))) {
+          this.probeNow(now);
+        }
+        return;
+      }
+      if (now - this.lastHeard >= silenceMs) {
         this.probeNow(now);
       }
-    }, this.options.watchdogIntervalMs ?? 5000);
+    }, watchdogIntervalMs);
   }
 
   private clearWatchdog(): void {

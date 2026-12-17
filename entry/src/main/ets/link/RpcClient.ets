@@ -1,12 +1,14 @@
 import {
   createRpcRequest,
-  decodeMessage,
+  decodeMessageWithBinary,
   encodeMessage,
   EventPayload,
+  MessageWithBinary,
   RemoteMessage,
   RpcErrorPayload,
   RpcResponsePayload
 } from './Frames';
+import { LinkAbortSignal } from './Abort';
 import { RemoteTransport, TransportStats } from './Transport';
 
 export class RpcClientError extends Error {
@@ -15,16 +17,27 @@ export class RpcClientError extends Error {
   constructor(code: string, message: string) {
     super(message);
     this.code = code;
+    this.name = 'RpcClientError';
   }
 }
 
 export interface RpcOptions {
   timeoutMs?: number;
+  /** 中止在途调用：abort 时按 RPC_ABORTED 结算（RN rpc-client 的 `{ signal }`）。 */
+  signal?: LinkAbortSignal;
+}
+
+/** Reply shape of {@link RpcClient.rpcBinary}: JSON result plus a raw binary sidecar. */
+export interface BinaryRpcReply<T> {
+  result: T;
+  binary?: Uint8Array;
 }
 
 class PendingCall {
   method: string = '';
+  binaryResult: boolean = false;
   timer: number = 0;
+  removeAbort: (() => void) | undefined = undefined;
   done: (value: Object) => void = () => undefined;
   fail: (code: string, message: string) => void = () => undefined;
 }
@@ -42,7 +55,10 @@ function validTimeout(value: number | undefined): number | undefined {
   return undefined;
 }
 
-/** Request and reply over one secure transport. A call is sent once. */
+/**
+ * Request and reply over one secure transport. A call is sent once: a timeout
+ * or a closed link fails the call and never sends it again.
+ */
 export class RpcClient {
   private readonly pending: Map<string, PendingCall> = new Map<string, PendingCall>();
   private readonly eventHandlers: Set<RpcEventHandler> = new Set<RpcEventHandler>();
@@ -82,33 +98,22 @@ export class RpcClient {
     }
   }
 
+  supportsBinary(): boolean {
+    return this.transport.supportsBinary !== undefined && this.transport.supportsBinary() === true;
+  }
+
   rpc<T>(method: string, params: Object, options: RpcOptions = {}): Promise<T> {
-    const timeoutMs = validTimeout(options.timeoutMs) ?? this.timeoutMs;
-    const request = createRpcRequest(method, params);
-    const wire = encodeMessage(request);
-    const result = new Promise<Object>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.rejectPending(request.id, 'RPC_TIMEOUT', `RPC ${method} timed out after ${timeoutMs}ms`);
-      }, timeoutMs);
-      const call = new PendingCall();
-      call.method = method;
-      call.timer = timer;
-      call.done = (value: Object): void => {
-        resolve(value);
-      };
-      call.fail = (code: string, message: string): void => {
-        reject(new RpcClientError(code, message));
-      };
-      this.pending.set(request.id, call);
-    });
-    try {
-      this.transport.send(wire).catch((error: Error) => {
-        this.rejectPending(request.id, 'TRANSPORT_CLOSED', this.sendErrorMessage(error));
-      });
-    } catch (error) {
-      this.rejectPending(request.id, 'TRANSPORT_CLOSED', this.sendErrorMessage(error instanceof Error ? error : new Error('link send failed')));
+    return this.sendRpc(method, params, undefined, false, options).then((value: Object): T => value as T);
+  }
+
+  /** Same call carrying an optional raw binary sidecar, replied the same way (zero base64). */
+  rpcBinary<T>(method: string, params: Object, binary: Uint8Array | undefined,
+    options: RpcOptions = {}): Promise<BinaryRpcReply<T>> {
+    if (binary !== undefined && !this.supportsBinary()) {
+      return Promise.reject(new RpcClientError('RPC_ABORTED', `RPC ${method} requires binary support`));
     }
-    return result.then((value: Object): T => value as T);
+    return this.sendRpc(method, params, binary, true, options)
+      .then((value: Object): BinaryRpcReply<T> => value as BinaryRpcReply<T>);
   }
 
   onEvent(handler: RpcEventHandler): () => void {
@@ -120,6 +125,13 @@ export class RpcClient {
 
   onClose(handler: RpcCloseHandler): () => void {
     this.closeHandlers.add(handler);
+    if (this.closeNotified) {
+      setTimeout(() => {
+        if (this.closeHandlers.has(handler)) {
+          handler();
+        }
+      }, 0);
+    }
     return () => {
       this.closeHandlers.delete(handler);
     };
@@ -142,28 +154,81 @@ export class RpcClient {
       this.unsubscribeClose();
       this.unsubscribeClose = undefined;
     }
-    this.rejectAll('CLIENT_CLOSED');
+    this.rejectAll('CLIENT_CLOSED', 'ended because the client closed');
     this.notifyClose();
     await this.transport.close();
   }
 
+  private sendRpc(method: string, params: Object, binary: Uint8Array | undefined, binaryResult: boolean,
+    options: RpcOptions): Promise<Object> {
+    const signal = options.signal;
+    if (signal !== undefined && signal.aborted) {
+      return Promise.reject(rpcAbortedError(method));
+    }
+    const timeoutMs = validTimeout(options.timeoutMs) ?? this.timeoutMs;
+    const request = createRpcRequest(method, params);
+    const wire = encodeMessage(request, binary);
+    const result = new Promise<Object>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.rejectPending(request.id, 'RPC_TIMEOUT', `RPC ${method} timed out after ${timeoutMs}ms`);
+      }, timeoutMs);
+      const call = new PendingCall();
+      call.method = method;
+      call.binaryResult = binaryResult;
+      call.timer = timer;
+      call.done = (value: Object): void => {
+        resolve(value);
+      };
+      call.fail = (code: string, message: string): void => {
+        reject(new RpcClientError(code, message));
+      };
+      if (signal !== undefined) {
+        const onAbort = (): void => {
+          if (this.pending.get(request.id) === call) {
+            this.rejectPending(request.id, 'RPC_ABORTED', `RPC ${method} was aborted`);
+          }
+        };
+        signal.addEventListener(onAbort);
+        call.removeAbort = (): void => {
+          signal.removeEventListener(onAbort);
+        };
+      }
+      this.pending.set(request.id, call);
+    });
+    // The write is not awaited, so a timeout or close still settles a call whose send stalls.
+    try {
+      this.transport.send(wire).catch((error: Error) => {
+        this.rejectPending(request.id, 'TRANSPORT_CLOSED', this.sendErrorMessage(error));
+      });
+    } catch (error) {
+      this.rejectPending(request.id, 'TRANSPORT_CLOSED', this.sendErrorMessage(error instanceof Error ? error : new Error('link send failed')));
+    }
+    return result;
+  }
+
   private handleTransportClose(): void {
-    this.rejectAll('TRANSPORT_CLOSED');
+    this.rejectAll('TRANSPORT_CLOSED', 'ended because the link closed');
     this.notifyClose();
   }
 
   private handleMessage(data: Uint8Array): void {
-    let message: RemoteMessage;
+    let decoded: MessageWithBinary;
     try {
-      message = decodeMessage(data);
+      decoded = decodeMessageWithBinary(data);
     } catch (error) {
       return;
     }
+    const message: RemoteMessage = decoded.message;
     if (message.type === 'rpc.response') {
       const payload = message.payload as RpcResponsePayload;
       const call = this.takePending(payload.requestId);
       if (call !== undefined) {
-        call.done(payload.result);
+        if (call.binaryResult) {
+          const reply: BinaryRpcReply<Object> = { result: payload.result, binary: decoded.binary };
+          call.done(reply);
+        } else {
+          call.done(payload.result);
+        }
       }
     } else if (message.type === 'rpc.error') {
       const payload = message.payload as RpcErrorPayload;
@@ -187,6 +252,9 @@ export class RpcClient {
     }
     this.pending.delete(requestId);
     clearTimeout(call.timer);
+    if (call.removeAbort !== undefined) {
+      call.removeAbort();
+    }
     return call;
   }
 
@@ -197,7 +265,7 @@ export class RpcClient {
     }
   }
 
-  private rejectAll(code: string): void {
+  private rejectAll(code: string, reason: string): void {
     const ids: string[] = [];
     this.pending.forEach((value: PendingCall, key: string) => {
       ids.push(key);
@@ -205,7 +273,7 @@ export class RpcClient {
     for (let i = 0; i < ids.length; i += 1) {
       const call = this.takePending(ids[i]);
       if (call !== undefined) {
-        call.fail(code, `RPC ${call.method} ended because the link closed`);
+        call.fail(code, `RPC ${call.method} ${reason}`);
       }
     }
   }
@@ -223,4 +291,8 @@ export class RpcClient {
   private sendErrorMessage(error: Error): string {
     return error.message.length > 0 ? error.message : 'link send failed';
   }
+}
+
+function rpcAbortedError(method: string): RpcClientError {
+  return new RpcClientError('RPC_ABORTED', `RPC ${method} was aborted`);
 }

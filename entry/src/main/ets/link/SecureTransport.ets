@@ -11,6 +11,9 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const LOG_DOMAIN: number = 0x4453;
 
+/** What each side may ask the other for inside the encrypted handshake. */
+export const BINARY_RPC_FEATURE: string = 'binary-rpc';
+
 export interface SecureIdentity {
   deviceId: string;
   publicKey: string;
@@ -25,34 +28,54 @@ export interface PairedHost {
 export interface HandshakeHello {
   name?: string;
   pairingCode?: string;
+  features?: string[];
 }
 
-interface RawHello {
-  name?: string;
-  pairingCode?: string;
-}
+const MAX_HELLO_NAME: number = 64;
+const MAX_HELLO_CODE: number = 128;
+const MAX_HELLO_FEATURES: number = 16;
+const MAX_HELLO_FEATURE_LENGTH: number = 32;
 
 export function encodeHandshakeHello(hello: HandshakeHello): Uint8Array {
-  return utf8(JSON.stringify(hello));
+  return utf8(JSON.stringify(checkHello(hello)));
 }
 
 export function decodeHandshakeHello(data: Uint8Array): HandshakeHello {
   if (data.byteLength === 0) {
     return {};
   }
-  const raw = JSON.parse(utf8Decode(data)) as RawHello;
+  const parsed: Object | null = JSON.parse(utf8Decode(data)) as Object | null;
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The handshake hello is invalid.');
+  }
+  return checkHello(parsed as HandshakeHello);
+}
+
+function checkHello(raw: HandshakeHello): HandshakeHello {
   const hello: HandshakeHello = {};
   if (raw.name !== undefined) {
-    if (typeof raw.name !== 'string') {
-      throw new Error('The handshake name is invalid.');
+    if (typeof raw.name !== 'string' || raw.name.length > MAX_HELLO_NAME) {
+      throw new Error('The device name is invalid.');
     }
     hello.name = raw.name;
   }
   if (raw.pairingCode !== undefined) {
-    if (typeof raw.pairingCode !== 'string' || raw.pairingCode.length === 0) {
+    if (typeof raw.pairingCode !== 'string' || raw.pairingCode.length === 0 || raw.pairingCode.length > MAX_HELLO_CODE) {
       throw new Error('The pairing code is invalid.');
     }
     hello.pairingCode = raw.pairingCode;
+  }
+  if (raw.features !== undefined) {
+    if (!Array.isArray(raw.features) || raw.features.length > MAX_HELLO_FEATURES) {
+      throw new Error('The handshake features are invalid.');
+    }
+    for (let i = 0; i < raw.features.length; i += 1) {
+      const item = raw.features[i];
+      if (typeof item !== 'string' || item.length === 0 || item.length > MAX_HELLO_FEATURE_LENGTH) {
+        throw new Error('The handshake features are invalid.');
+      }
+    }
+    hello.features = raw.features;
   }
   return hello;
 }
@@ -103,7 +126,11 @@ export class SecureTransport implements RemoteTransport {
     this.noise = noise;
     hilog.info(LOG_DOMAIN, 'DSBot', 'sec.connect noise ready');
     try {
-      const reply = await this.waitForResponder(noise);
+      const localHello: HandshakeHello = {};
+      localHello.name = this.hello.name;
+      localHello.pairingCode = this.hello.pairingCode;
+      localHello.features = this.hello.features !== undefined ? this.hello.features : [BINARY_RPC_FEATURE];
+      const reply = await this.waitForResponder(noise, localHello);
       this.remoteHello = decodeHandshakeHello(reply);
       hilog.info(LOG_DOMAIN, 'DSBot', 'sec.connect handshake ok reply=%{public}d', reply.byteLength);
     } catch (error) {
@@ -180,6 +207,12 @@ export class SecureTransport implements RemoteTransport {
     return this.inner.getStats();
   }
 
+  /** Whether both sides negotiated raw binary sidecar RPC payloads over Noise. */
+  supportsBinary(): boolean {
+    return this.remoteHello !== undefined && this.remoteHello.features !== undefined &&
+      this.remoteHello.features.indexOf(BINARY_RPC_FEATURE) >= 0;
+  }
+
   hostHello(): HandshakeHello | undefined {
     return this.remoteHello;
   }
@@ -203,7 +236,7 @@ export class SecureTransport implements RemoteTransport {
     return this.noise;
   }
 
-  private waitForResponder(noise: NoiseIkSession): Promise<Uint8Array> {
+  private waitForResponder(noise: NoiseIkSession, hello: HandshakeHello): Promise<Uint8Array> {
     return new Promise<Uint8Array>((resolve: (value: Uint8Array) => void, reject: (error: Error) => void) => {
       let settled = false;
       const finish = (error?: Error, reply: Uint8Array = new Uint8Array(0)): void => {
@@ -244,9 +277,9 @@ export class SecureTransport implements RemoteTransport {
         const reason = this.inner.closeReason;
         finish(reason ?? new Error('The link closed during the secure handshake.'));
       });
-      const helloBytes = encodeHandshakeHello(this.hello);
+      const helloBytes = encodeHandshakeHello(hello);
       hilog.info(LOG_DOMAIN, 'DSBot', 'sec.hello bytes=%{public}d fields=%{public}d',
-        helloBytes.byteLength, Object.keys(this.hello).length);
+        helloBytes.byteLength, Object.keys(hello).length);
       this.inner.sendHandshake(1, noise.writeHandshake(helloBytes)).catch((error: Error) => {
         finish(error instanceof Error ? error : new Error('The secure handshake failed.'));
       });

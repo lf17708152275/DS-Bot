@@ -192,7 +192,7 @@ export class NoiseIkSession {
       // (the AEAD above can only open if rs == the key we expected), but we
       // still assert the stored expectation explicitly.
       if (!constantTimeEqual(publicRawOf(this.rsPub), this.expectedRemoteRaw)) {
-        throw new NoiseSessionError('NOISE_KEY_MISMATCH', 'The remote static key changed mid-handshake.');
+        throw new NoiseSessionError('PEER_IDENTITY_MISMATCH', 'The peer key does not match the paired key.');
       }
 
       this.split();

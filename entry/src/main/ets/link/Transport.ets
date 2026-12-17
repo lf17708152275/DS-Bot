@@ -18,6 +18,7 @@ export interface RemoteTransport {
   probe(timeoutMs?: number): void;
   close(): Promise<void>;
   getStats(): TransportStats;
+  supportsBinary?(): boolean;
 }
 
 export interface ConnectionInfo {

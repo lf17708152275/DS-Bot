@@ -1,18 +1,35 @@
 import { randomBytes, utf8, utf8Decode } from './Crypto';
 
 export const PROTOCOL_VERSION: number = 1;
+// Where the Relay Server listens; a bare relay host means this path.
+export const LINK_PATH: string = '/v1/link';
+export const RELAY_CAPABILITY: string = 'transport.relay';
+export const RELAY_BINARY_CAPABILITY: string = 'transport.relay.binary';
 export const MAX_CONTROL_FRAME_BYTES: number = 64 * 1024;
 export const MAX_RELAY_FRAME_BYTES: number = 1024 * 1024;
 export const SECURE_FRAGMENT_CHUNK_BYTES: number = 48 * 1024;
 export const MAX_RELAY_BYTES_PER_SECOND: number = 8 * MAX_RELAY_FRAME_BYTES;
 export const MAX_RELAY_FRAMES_PER_SECOND: number = 512;
 export const MAX_SECURE_MESSAGE_BYTES: number = 4 * 1024 * 1024;
-export const SECURE_ASSEMBLY_TTL_MS: number = 30000;
+
+export const BINARY_RELAY_VERSION: number = 1;
+export const BINARY_RELAY_HEADER_BYTES: number = 26;
 
 const SECURE_FRAGMENT_MAGIC: number[] = [0x44, 0x53, 0x42, 0x46]; // DSBF
 const SECURE_FRAGMENT_VERSION: number = 1;
 const SECURE_FRAGMENT_HEADER_BYTES: number = 17;
+const BINARY_MESSAGE_MAGIC: number[] = [0x44, 0x53, 0x42, 0x42]; // DSBB
+const BINARY_MESSAGE_VERSION: number = 1;
+const BINARY_MESSAGE_HEADER_BYTES: number = 9;
 const MAX_IN_FLIGHT_SECURE_MESSAGES: number = 8;
+export const SECURE_ASSEMBLY_TTL_MS: number = 30000;
+
+const HEX_CHARS: string = '0123456789abcdef';
+const UUID_RE: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function utf8ByteLength(value: string): number {
+  return utf8(value).byteLength;
+}
 
 export const CONTROL_FRAME_TYPES: string[] = [
   'hello', 'hello.ack', 'connect.request', 'connect.incoming', 'connect.accepted',
@@ -42,7 +59,8 @@ export interface HelloPayload {
   deviceId: string;
   identityKey: string;
   accessToken: string;
-  pairingCode?: string;
+  /** Optional cloud account JWT (Ed25519) for auth-enabled Relay Servers. */
+  accountToken?: string;
   protocols: number[];
   capabilities: string[];
   clientVersion?: string;
@@ -56,14 +74,25 @@ export interface HelloAckPayload {
   maxControlFrameBytes: number;
   maxRelayFrameBytes: number;
   capabilities?: string[];
+  authMode?: string; // 'off' | 'optional' | 'required'
+  authIssuer?: string;
+  accountId?: string;
 }
 
 export interface ConnectRequestPayload {
   hostDeviceId: string;
 }
 
+export interface ConnectIncomingPayload {
+  connectionId: string;
+  clientDeviceId: string;
+  clientIdentityKey: string;
+  binary?: boolean;
+}
+
 export interface ConnectAcceptedPayload {
   connectionId: string;
+  binary?: boolean;
 }
 
 export interface ConnectRejectedPayload {
@@ -86,6 +115,13 @@ export interface RelayPayload {
   ciphertext: string;
 }
 
+export interface ControlErrorPayload {
+  code: string;
+  message: string;
+  retryable?: boolean;
+  connectionId?: string;
+}
+
 export interface RpcRequestPayload {
   method: string;
   params: Object;
@@ -100,12 +136,20 @@ export interface RpcErrorPayload {
   requestId: string;
   code: string;
   message: string;
+  details?: Object;
+  retryable?: boolean;
 }
 
 export interface EventPayload {
   event: string;
   data: Object;
   seq?: number;
+}
+
+export interface DecodedBinaryRelayFrame {
+  connectionIdHex: string;
+  counter: number;
+  ciphertext: Uint8Array;
 }
 
 export class FrameError extends Error {
@@ -118,10 +162,42 @@ export class FrameError extends Error {
 }
 
 export function randomId(): string {
+  // Matches RN's crypto.randomUUID(): 36-char lowercase hex with dashes, v4 bits set.
   const bytes = randomBytes(16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
   let out = '';
-  for (let i = 0; i < bytes.byteLength; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     out += bytes[i].toString(16).padStart(2, '0');
+    if (i === 3 || i === 5 || i === 7 || i === 9) {
+      out += '-';
+    }
+  }
+  return out;
+}
+
+/** Keeps only the capabilities both sides offered, in the order this side offered them. */
+export function acceptNegotiatedCapabilities(offered: string[], selected: Object): string[] {
+  // 对拍（T013）修正：RN 是**全有或全无**——selected 里混入任何非字符串就整体作废，
+  // 而不是跳过坏项继续协商。
+  if (!Array.isArray(selected)) {
+    return [];
+  }
+  const arr = selected as Object[];
+  for (let i = 0; i < arr.length; i += 1) {
+    if (typeof arr[i] !== 'string') {
+      return [];
+    }
+  }
+  const chosen = new Set<string>();
+  for (let i = 0; i < arr.length; i += 1) {
+    chosen.add(arr[i] as string);
+  }
+  const out: string[] = [];
+  for (let i = 0; i < offered.length; i += 1) {
+    if (chosen.has(offered[i])) {
+      out.push(offered[i]);
+    }
   }
   return out;
 }
@@ -165,35 +241,104 @@ function assertEnvelope(value: ControlFrame): void {
   }
 }
 
+function assertControlFrameSize(bytes: number, type: string, maxControl: number, maxRelay: number): void {
+  const configured = type === 'relay' ? maxRelay : maxControl;
+  const protocolMaximum = type === 'relay' ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES;
+  const maximum = configured === undefined ? protocolMaximum : Math.min(protocolMaximum, configured);
+  if (!Number.isSafeInteger(maximum) || maximum <= 0) {
+    throw new FrameError('INVALID_LIMIT', 'Control frame limit is invalid.');
+  }
+  if (bytes > maximum) {
+    throw new FrameError('FRAME_TOO_LARGE',
+      `${type === 'relay' ? 'Relay' : 'Control'} frame exceeds its limit.`);
+  }
+}
+
 export function encodeControlFrame(frame: ControlFrame, maxControl: number = MAX_CONTROL_FRAME_BYTES,
   maxRelay: number = MAX_RELAY_FRAME_BYTES): string {
   assertEnvelope(frame);
-  const encoded = JSON.stringify(frame);
-  const limit = frame.type === 'relay' ? Math.min(maxRelay, MAX_RELAY_FRAME_BYTES) : Math.min(maxControl, MAX_CONTROL_FRAME_BYTES);
-  if (utf8(encoded).byteLength > limit) {
-    throw new FrameError('FRAME_TOO_LARGE', 'Control frame exceeds its limit.');
+  if (!contains(CONTROL_FRAME_TYPES, frame.type)) {
+    throw new FrameError('INVALID_FRAME', 'Control frame is invalid.');
   }
+  const encoded = JSON.stringify(frame);
+  assertControlFrameSize(utf8ByteLength(encoded), frame.type, maxControl, maxRelay);
   return encoded;
 }
 
-export function decodeControlFrame(text: string): ControlFrame {
-  if (utf8(text).byteLength > MAX_RELAY_FRAME_BYTES) {
+export function decodeControlFrame(text: string, maxControl: number = MAX_CONTROL_FRAME_BYTES,
+  maxRelay: number = MAX_RELAY_FRAME_BYTES): ControlFrame {
+  if (utf8ByteLength(text) > MAX_RELAY_FRAME_BYTES) {
     throw new FrameError('FRAME_TOO_LARGE', 'Control frame exceeds the Relay frame limit.');
   }
   const frame = JSON.parse(text) as ControlFrame;
   assertEnvelope(frame);
   if (!contains(CONTROL_FRAME_TYPES, frame.type)) {
-    throw new FrameError('INVALID_FRAME', 'Control frame type is invalid.');
+    throw new FrameError('INVALID_FRAME', 'Control frame is invalid.');
   }
+  assertControlFrameSize(utf8ByteLength(text), frame.type, maxControl, maxRelay);
   return frame;
 }
 
-export function encodeMessage(message: RemoteMessage): Uint8Array {
-  return utf8(JSON.stringify(message));
+/** Wraps an RPC return value with a raw binary sidecar so the link skips base64 encoding. */
+export class BinaryReply {
+  readonly value: Object;
+  readonly binary: Uint8Array;
+
+  constructor(value: Object, binary: Uint8Array) {
+    this.value = value;
+    this.binary = binary;
+  }
+}
+
+export function isBinaryReply(value: Object): boolean {
+  return value instanceof BinaryReply;
+}
+
+export function encodeMessage(message: RemoteMessage, binary?: Uint8Array): Uint8Array {
+  const jsonBytes = utf8(JSON.stringify(message));
+  if (binary === undefined) {
+    return jsonBytes;
+  }
+  const out = new Uint8Array(BINARY_MESSAGE_HEADER_BYTES + jsonBytes.byteLength + binary.byteLength);
+  out.set(BINARY_MESSAGE_MAGIC, 0);
+  out[4] = BINARY_MESSAGE_VERSION;
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  view.setUint32(5, jsonBytes.byteLength, false);
+  out.set(jsonBytes, BINARY_MESSAGE_HEADER_BYTES);
+  out.set(binary, BINARY_MESSAGE_HEADER_BYTES + jsonBytes.byteLength);
+  return out;
+}
+
+export interface MessageWithBinary {
+  message: RemoteMessage;
+  binary?: Uint8Array;
+}
+
+export function decodeMessageWithBinary(data: Uint8Array): MessageWithBinary {
+  if (isBinaryMessage(data)) {
+    if (data.byteLength < BINARY_MESSAGE_HEADER_BYTES || data[4] !== BINARY_MESSAGE_VERSION) {
+      throw new FrameError('INVALID_MESSAGE', 'Binary remote message header is invalid.');
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const metaLen = view.getUint32(5, false);
+    const binStart = BINARY_MESSAGE_HEADER_BYTES + metaLen;
+    if (metaLen === 0 || binStart > data.byteLength) {
+      throw new FrameError('INVALID_MESSAGE', 'Binary remote message length is invalid.');
+    }
+    const metaText = utf8Decode(data.subarray(BINARY_MESSAGE_HEADER_BYTES, binStart));
+    const message = parseRemoteMessageText(metaText);
+    const out: MessageWithBinary = { message: message, binary: data.subarray(binStart) };
+    return out;
+  }
+  const out: MessageWithBinary = { message: decodeMessage(data) };
+  return out;
 }
 
 export function decodeMessage(data: Uint8Array): RemoteMessage {
-  const text = utf8Decode(data);
+  return parseRemoteMessageText(utf8Decode(data));
+}
+
+function parseRemoteMessageText(text: string): RemoteMessage {
   const message = JSON.parse(text) as RemoteMessage;
   if (message.v !== PROTOCOL_VERSION || typeof message.id !== 'string' || message.id.length === 0 ||
     typeof message.type !== 'string' || typeof message.timestamp !== 'number' ||
@@ -202,6 +347,81 @@ export function decodeMessage(data: Uint8Array): RemoteMessage {
     throw new FrameError('INVALID_MESSAGE', 'Remote message is invalid.');
   }
   return message;
+}
+
+function isBinaryMessage(frame: Uint8Array): boolean {
+  if (frame.byteLength < BINARY_MESSAGE_MAGIC.length) {
+    return false;
+  }
+  for (let i = 0; i < BINARY_MESSAGE_MAGIC.length; i += 1) {
+    if (frame[i] !== BINARY_MESSAGE_MAGIC[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Parses a canonical 36-char UUID into 16 raw bytes, or returns undefined if not a UUID. */
+export function uuidToBytes(uuid: string): Uint8Array | undefined {
+  if (!UUID_RE.test(uuid)) {
+    return undefined;
+  }
+  const hex = uuid.replace(/-/g, '');
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+/** Formats 16 raw UUID bytes as a 32-char lowercase hex lookup key. */
+export function uuidBytesToHex(bytes: Uint8Array, offset: number = 0): string {
+  let out = '';
+  for (let i = 0; i < 16; i += 1) {
+    const b = bytes[offset + i];
+    out += HEX_CHARS[b >> 4] + HEX_CHARS[b & 0x0f];
+  }
+  return out;
+}
+
+export function encodeBinaryRelayFrame(connectionIdBytes: Uint8Array, counter: number,
+  ciphertext: Uint8Array, maxRelay: number = MAX_RELAY_FRAME_BYTES): Uint8Array {
+  if (connectionIdBytes.byteLength !== 16) {
+    throw new FrameError('INVALID_FRAME', 'Binary relay connection id must be 16 bytes.');
+  }
+  if (!Number.isSafeInteger(counter) || counter < 0) {
+    throw new FrameError('INVALID_FRAME', 'Binary relay counter is invalid.');
+  }
+  const total = BINARY_RELAY_HEADER_BYTES + ciphertext.byteLength;
+  assertControlFrameSize(total, 'relay', MAX_CONTROL_FRAME_BYTES, maxRelay);
+  const frame = new Uint8Array(total);
+  frame[0] = BINARY_RELAY_VERSION;
+  frame[1] = 0;
+  frame.set(connectionIdBytes, 2);
+  const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  view.setUint32(18, Math.floor(counter / 0x100000000), false);
+  view.setUint32(22, counter >>> 0, false);
+  frame.set(ciphertext, BINARY_RELAY_HEADER_BYTES);
+  return frame;
+}
+
+export function decodeBinaryRelayFrame(data: Uint8Array,
+  maxRelay: number = MAX_RELAY_FRAME_BYTES): DecodedBinaryRelayFrame {
+  assertControlFrameSize(data.byteLength, 'relay', MAX_CONTROL_FRAME_BYTES, maxRelay);
+  if (data.byteLength < BINARY_RELAY_HEADER_BYTES || data[0] !== BINARY_RELAY_VERSION || data[1] !== 0) {
+    throw new FrameError('INVALID_FRAME', 'Binary relay frame header is invalid.');
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const counter = view.getUint32(18, false) * 0x100000000 + view.getUint32(22, false);
+  if (!Number.isSafeInteger(counter)) {
+    throw new FrameError('INVALID_FRAME', 'Binary relay counter is invalid.');
+  }
+  const out: DecodedBinaryRelayFrame = {
+    connectionIdHex: uuidBytesToHex(data, 2),
+    counter: counter,
+    ciphertext: data.subarray(BINARY_RELAY_HEADER_BYTES)
+  };
+  return out;
 }
 
 class FragmentAssembly {
