@@ -1891,3 +1891,31 @@ deepseek**。按「1:1 复刻」方针本轮取消灰度。
 所以同一台设备上，RN 与鸿蒙的「通知」右侧文案可能分别是「定时同步」与「开启」——属既定偏离。
 
 **验证**：真机截图 vs 安卓参考图逐项比对，分段控件零差异；`arkts_check` 0 error、build 成功。
+### D-087：ArkUI `Path` 三连坑 —— 收件箱图标变成小色块（D-080/D-082 图标修复）
+
+**现象**：抽屉头部「收件箱」圆钮与「收件箱」空态里的托盘图标，显示成**一个几 vp 的深色实心小块**。
+
+**根因**（三条，逐条实测确认）：
+
+1. **`Path.commands` 的坐标单位是 px，不是 vp**（最容易踩）。直接照抄 RN 的 viewBox 数字，
+   20 单位的路径在 3.5 密度屏上只有约 4.6vp —— 看上去就是个色点。必须按
+   `vp2px(目标尺寸) / viewBox` 缩放指令。
+2. **`Shape().viewPort()` 对没有显式尺寸的 `Path` 不生效**：原先的实现（`Shape` + `viewPort`
+   + 无尺寸 `Path`）完全不缩放，试着给 `Path` 补 `width/height` 也无效。已彻底放弃 viewPort。
+3. **`Path` 默认带黑色填充与黑色描边**：描边图标因此退化成实心块；实心图标（Google/GitHub/图钉/主 Bot 星）
+   又会多出一圈 1px 黑边。必须显式 `.fill(Color.Transparent)` / `.fill(color)` + `.strokeWidth(0)`。
+
+**修法**（`view/Icons.ets` 重写）：
+
+- 新增 `scalePathCommands(cmds, k)`：把 viewBox 指令按 k 搬到 px（`A` 命令的 `rot`/两个 flag 不缩放）；
+- 新增两个内部组件 `StrokeIcon` / `FillIcon` 收口「缩放 + 填充/描边」；
+- 多子路径合并成**同一条** `commands`（否则各自按外接框居中会错位）；多色徽标（Google 四块）
+  与「描边 + 实心」组合（主 Bot 星）用 `Stack` 重叠，**不能用 `Column`**（会竖排）；
+- 主 Bot 星改为 RN 的**单条 path**：`fill` 橙 + `stroke` ring 色（2.6@20、round join），
+  拆成两条 path 会因填充关不掉而多出黑边。
+
+**验证**（模拟器截图逐项核对）：抽屉收件箱 🗂 正常、空态托盘正常、主 Bot 星白描边 + 橙星正常、
+Google 四色徽标无黑边、GitHub 图标正常。`arkts_check` 130 文件 0 error、构建与 `aa test` 125/125 全绿。
+
+> 横向提示：**任何从 RN `react-native-svg` 搬来的图标**都按本条目三条坑处理，
+> 不要再走 `Shape + viewPort` 的写法（本项目 `view/CharacterMark.ets` 等自绘 Canvas 不受影响）。
