@@ -40,6 +40,16 @@ export class Hello {
   capabilities: string[] = [];
   boot: string = '';
   seq: number = 0;
+  /**
+   * v0.4.14 新增（`mobile/src/team/link.ts:59`）：电脑端当前 `state.revision`。
+   * 手机侧重连时用它判断「新 boot 是否带回了更低的 revision」，避免旧修订号比较
+   * 把新状态拒之门外。老主机不带 → undefined。
+   */
+  revision?: number;
+  /** v0.4.14 `hello.readOnly`：主机只读态（`null` → false）。T031 起用于 UI 置灰。 */
+  readOnly: boolean = false;
+  /** v0.4.14 `hello.memory`：电脑端是否启用记忆。 */
+  memory: boolean = true;
 }
 
 // ---------------------------------------------------------------- 值对象
@@ -422,6 +432,8 @@ export class WorkBot {
   switching: boolean = false;
   folder: boolean = false;
   roomId: string = '';
+  /** v0.4.14 实况归约用：本轮开始时刻（`work.bots[id].since`）。 */
+  since?: number;
 }
 
 /** `work.rooms[roomId][]` 的一行。 */
@@ -431,6 +443,10 @@ export class WorkRoom {
   said: string = '';
   note: string = '';
   target: string = '';
+  /** 该成员开始本步的时刻（`work.rooms[id].since`）。 */
+  since?: number;
+  /** 群里当前发言人（`work.rooms[id].speaking === true`）。 */
+  speaking: boolean = false;
 }
 
 export class WaitingState {
@@ -728,11 +744,77 @@ export class BrowserFrame {
 export class EffortChoice {
   id: string = '';
   name: string = '';
+  /** v0.4.14 host 可带说明（可选，缺省不展示）。 */
+  description: string = '';
 }
 
 export class EffortsView {
   efforts: EffortChoice[] = [];
   defaultEffort: string = '';
+}
+
+// ---------------------------------------------------------------- 本机 CLI agent（v0.4.14）
+//
+// 权威源：`mobile/src/team/model-picker.ts:37-77`。
+// `local-agents` 回包 = `{ detected[], profiles[], custom[] }`；
+// `local-agent-models` 回包 = 该 route 下的模型数组（元素与 `state.models` 同形）。
+
+/** `local-agents.detected[]`：自动扫描到的本机 CLI agent。 */
+export class LocalAgentDetected {
+  route: string = '';
+  name: string = '';
+  version: string = '';
+  /** 登录方式描述（如 `oauth` / `api-key`）。 */
+  signIn: string = '';
+  /** 是否已登录；`undefined` = 主机没给（不要当成未登录）。 */
+  signedIn?: boolean;
+  /** 该 agent 是否可用（主机可选）。 */
+  available?: boolean;
+}
+
+/** `local-agents.profiles[]`：同一 CLI 的多个具名配置（如 work / personal）。 */
+export class LocalAgentProfile {
+  id: string = '';
+  route: string = '';
+  baseRoute: string = '';
+  name: string = '';
+  displayName: string = '';
+  version: string = '';
+  signIn: string = '';
+  signedIn?: boolean;
+  available?: boolean;
+}
+
+/** `local-agents.custom[]`：用户手工登记的可执行文件。 */
+export class LocalAgentCustom {
+  route: string = '';
+  name: string = '';
+  command: string = '';
+  args: string[] = [];
+  available?: boolean;
+}
+
+/** `local-agents` 回包。 */
+export class LocalAgentsView {
+  detected: LocalAgentDetected[] = [];
+  profiles: LocalAgentProfile[] = [];
+  custom: LocalAgentCustom[] = [];
+}
+
+/** `local-agent-models` 的一个模型（与 `ModelRef` 同形，保留本机 agent 专用字段）。 */
+export class LocalAgentModel {
+  ref: string = '';
+  name: string = '';
+  id: string = '';
+  provider: string = '';
+  providerName: string = '';
+  needsKey: boolean = false;
+}
+
+/** `local-agent-models` 回包（端点本身返回数组，这里包一层便于调用方携带 route）。 */
+export class LocalAgentModels {
+  route: string = '';
+  models: LocalAgentModel[] = [];
 }
 
 // ---------------------------------------------------------------- 记忆（`memory-view`）
@@ -1112,6 +1194,13 @@ export class ChatRouteParam {
 export class PermissionOption {
   value: string = '';
   name: string = '';
+  /** host 目录可带说明（`permissions.js:19` 的 `description?`）。 */
+  description: string = '';
+  /**
+   * 只读态下该档位不可选。v0.4.14 的只读保护在 UI 层统一置灰，
+   * 目录若显式标记 `readOnly` / `disabled` 则透传到这里。
+   */
+  readOnly: boolean = false;
 }
 
 /** 权限三档目录：`options` 是可选档位（如 `read-only` / `workspace-write` / `review`），`defaultPreset` 是默认档。 */

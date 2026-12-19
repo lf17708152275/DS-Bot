@@ -34,6 +34,13 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DeviceIdentity, SavedComputer } from '../data/Models';
 import { loadActiveComputer, loadIdentity } from '../data/Store';
 import { TeamStore } from '../data/TeamStore';
+import {
+  emptyLiveSnapshot, LiveChatTarget, LiveOptions, LivePrefs, LiveResult, LiveSnapshot,
+  LIVE_DEBOUNCE_MS, LIVE_MIN_INTERVAL_MS, liveRefreshDelay, reduceLiveActivity, settleRemainingMs
+} from '../data/LiveActivity';
+import { NoticeCenter } from './NoticeCenter';
+import { LiveView } from './LiveView';
+import { AppState } from '../common/AppState';
 
 const DOMAIN: number = 0x4453;
 const TAG: string = 'BackgroundPolicy';
@@ -81,15 +88,39 @@ export class BackgroundPolicy {
   /** 退后台宽限期的断链定时器（`-1` = 没有）。 */
   private disconnectTimer: number = -1;
 
+  // ------------------------------------------------------------ 实况（US1）
+  private live: LiveView = LiveView.instance();
+  /** 上一次归约的快照（settle 停留 / steps 累积都靠它）。 */
+  private liveSnapshot: LiveSnapshot = emptyLiveSnapshot();
+  /** 800ms 去抖定时器。 */
+  private liveTimer: number = -1;
+  /** 结算到点清除的定时器。 */
+  private settleTimer: number = -1;
+  private lastPushAt: number = 0;
+  /** 归约在途：避免并发 start/update。 */
+  private pushing: boolean = false;
+
+  private constructor() {
+    // 通知偏好与实况共用同一份状态：设置页改开关时由 NoticeCenter 直接驱动这里
+    // 的归约（单一来源），关闭总开关则立刻清实况，不需要第二套判定。
+    NoticeCenter.instance.setLiveHooks(
+      (): void => this.requestLiveRefresh(),
+      (): void => this.clearLiveNow());
+  }
+
   // ------------------------------------------------------------ 生命周期入口
 
-  /** 由 `EntryAbility.onForeground()` 调用：取消宽限期、回收短时任务、重连。 */
+  /** 由 `EntryAbility.onForeground()` 调用：取消宽限期、回收短时任务、重连、清实况。 */
   onAppForeground(): void {
     this.foreground = true;
     this.clearDisconnectTimer();
     this.cancelShortLived();
+    // FR-003 / Acceptance 4：回到前台立即清掉实况（用户已能看页面）。
+    this.clearLiveNow();
     hilog.info(DOMAIN, TAG, 'foreground: grace timer cleared, transient task released');
     this.reconnectIfNeeded();
+    // 若仍有在跑的任务，稍后再按当前状态重建（不残留旧实况）。
+    this.requestLiveRefresh();
   }
 
   /** 由 `EntryAbility.onBackground()` 调用：申请短时任务收尾，宽限期后断链。 */
@@ -102,7 +133,120 @@ export class BackgroundPolicy {
       }
     });
     this.scheduleDisconnect();
+    // 退后台后按当前状态更新实况（系统限制只能更新、不能新建）。
+    this.requestLiveRefresh();
   }
+
+  // ------------------------------------------------------------ 实况驱动
+
+  /**
+   * 状态变化时调用（ChatPage 的 `@Monitor` 与前台/后台切换都会进来）。
+   * 800ms 去抖 + 1s 最小间隔，失败静默。
+   */
+  requestLiveRefresh(): void {
+    if (this.liveTimer !== -1) {
+      return;
+    }
+    const elapsed = Date.now() - this.lastPushAt;
+    const wait = liveRefreshDelay(elapsed, LIVE_MIN_INTERVAL_MS, LIVE_DEBOUNCE_MS);
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = -1;
+      void this.reduceAndPush();
+    }, wait);
+  }
+
+  /** 主动结束实况（回前台 / 登出 / 换电脑）。 */
+  clearLiveNow(): void {
+    if (this.liveTimer !== -1) {
+      clearTimeout(this.liveTimer);
+      this.liveTimer = -1;
+    }
+    if (this.settleTimer !== -1) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = -1;
+    }
+    this.liveSnapshot = emptyLiveSnapshot();
+    this.live.clear();
+  }
+
+  /** 当前实况快照（诊断/测试用）。 */
+  snapshot(): LiveSnapshot {
+    return this.liveSnapshot;
+  }
+
+  private async reduceAndPush(): Promise<void> {
+    if (this.pushing) {
+      return;
+    }
+    this.pushing = true;
+    this.lastPushAt = Date.now();
+    const prefs = NoticeCenter.instance.snapshot();
+    const options = new LiveOptions();
+    options.prefs = this.livePrefsOf(prefs.enabled, prefs.liveActivity, prefs.preview);
+    options.locale = AppState.instance.lang === 'en' ? 'en' : 'zh';
+    options.isForeground = this.foreground;
+    options.activeChat = this.activeChatOf();
+    options.prev = this.liveSnapshot;
+    options.nowMs = Date.now();
+    const team = this.store.team;
+    try {
+      const result: LiveResult = reduceLiveActivity(team, options);
+      this.liveSnapshot = result.snapshot;
+      await this.live.push(result.payload);
+      this.armSettleTimer(result);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'reduce live activity failed');
+    } finally {
+      this.pushing = false;
+    }
+  }
+
+  /** 完成/失败停留到点后清除（15s；停留期内状态变化会重置）。 */
+  private armSettleTimer(result: LiveResult): void {
+    if (this.settleTimer !== -1) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = -1;
+    }
+    const delay = result.settleDelayMs > 0 ? result.settleDelayMs : settleRemainingMs(result.snapshot, Date.now());
+    if (delay <= 0) {
+      return;
+    }
+    const target = result.snapshot.settle;
+    if (target === undefined) {
+      return;
+    }
+    const until = target.untilMs;
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = -1;
+      // 只有当快照仍是同一条结算（未被新状态替换）时才清。
+      const current = this.liveSnapshot.settle;
+      if (current !== undefined && current.untilMs === until) {
+        this.liveSnapshot = emptyLiveSnapshot();
+        this.live.clear().catch((): void => undefined);
+      }
+    }, delay);
+  }
+
+  private livePrefsOf(enabled: boolean, liveActivity: boolean, preview: boolean): LivePrefs {
+    const prefs = new LivePrefs();
+    prefs.enabled = enabled;
+    prefs.liveActivity = liveActivity;
+    prefs.preview = preview;
+    return prefs;
+  }
+
+  private activeChatOf(): LiveChatTarget | undefined {
+    const key = AppState.instance.activeChatId;
+    const at = key.indexOf(':');
+    if (at <= 0) {
+      return undefined;
+    }
+    const target = new LiveChatTarget();
+    target.kind = key.substring(0, at);
+    target.id = key.substring(at + 1);
+    return target;
+  }
+
 
   // ------------------------------------------------------------ 短时任务
 

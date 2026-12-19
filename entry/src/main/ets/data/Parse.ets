@@ -19,7 +19,8 @@ import {
   ScheduleTaskView, SchedulesView, UpdateCheck, UpdateInfo,
   ProviderItemView, ProviderModelView, ProviderOptionView, ProvidersView,
   UsageModelRef, UsageModelTotals, UsageOwner, UsageRow, UsageSummary, UsageTotals, UsageView, WaitingState, WorkBot,
-  WorkRoom, WorkState, TeamPrefs, TeamState, Section
+  WorkRoom, WorkState, TeamPrefs, TeamState, Section,
+  LocalAgentsView, LocalAgentDetected, LocalAgentProfile, LocalAgentCustom, LocalAgentModels, LocalAgentModel
 } from './Models';
 
 // ---------------------------------------------------------------- Raw 形状
@@ -194,6 +195,15 @@ export function parseHello(raw: Object): Hello {
   hello.capabilities = readStrList(at(r, 'capabilities'));
   hello.boot = readStr(at(r, 'boot'));
   hello.seq = readNum(at(r, 'seq'));
+  const revision = at(r, 'revision');
+  if (typeof revision === 'number') {
+    hello.revision = revision as number;
+  }
+  // `readOnly` 在 host 上可为 `null`（非只读），`null` 一律折成 false。
+  hello.readOnly = readBool(at(r, 'readOnly'));
+  // `memory` 缺省视为启用（老主机不带该字段）。
+  const memory = at(r, 'memory');
+  hello.memory = typeof memory === 'boolean' ? (memory as boolean) : true;
   return hello;
 }
 
@@ -433,6 +443,9 @@ export function parsePermissionPreset(raw: Object): PermissionPreset {
     const option = new PermissionOption();
     option.value = readStr(at(item, 'value'));
     option.name = readStr(at(item, 'name'));
+    option.description = readStr(at(item, 'description'));
+    // 目录层可能显式标记不可选（`readOnly` 或 `disabled` 两种写法都收）。
+    option.readOnly = readBool(at(item, 'readOnly')) || readBool(at(item, 'disabled'));
     preset.options.push(option);
   }
   preset.defaultPreset = readStr(at(r, 'defaultPreset'));
@@ -734,6 +747,10 @@ function parseWorkBot(raw: Object): WorkBot {
   work.switching = readBool(at(r, 'switching'));
   work.folder = readBool(at(r, 'folder'));
   work.roomId = readStr(at(r, 'roomId'));
+  const since = at(r, 'since');
+  if (typeof since === 'number' && Number.isFinite(since) && (since as number) > 0) {
+    work.since = Math.trunc(since as number);
+  }
   return work;
 }
 
@@ -745,6 +762,11 @@ function parseWorkRoom(raw: Object): WorkRoom {
   work.said = readStr(at(r, 'said'));
   work.note = readStr(at(r, 'note'));
   work.target = readStr(at(r, 'target'));
+  work.speaking = readBool(at(r, 'speaking'));
+  const since = at(r, 'since');
+  if (typeof since === 'number' && Number.isFinite(since) && (since as number) > 0) {
+    work.since = Math.trunc(since as number);
+  }
   return work;
 }
 
@@ -1292,10 +1314,122 @@ export function parseEfforts(raw: Object): EffortsView {
     const choice = new EffortChoice();
     choice.id = readStr(at(e, 'id'));
     choice.name = readStr(at(e, 'name'));
+    choice.description = readStr(at(e, 'description'));
     list.push(choice);
   }
   view.efforts = list;
   view.defaultEffort = readStr(at(r, 'defaultEffort'));
+  return view;
+}
+
+// ---------------------------------------------------------------- 本机 CLI agent（v0.4.14）
+
+/** `local-agents`：`{ detected[], profiles[], custom[] }`（`model-picker.ts:51`）。 */
+export function parseLocalAgents(raw: Object): LocalAgentsView {
+  const view = new LocalAgentsView();
+  if (!isRecord(raw)) {
+    return view;
+  }
+  const r = asRecord(raw);
+  const detected = readObjectList(at(r, 'detected'));
+  for (let i = 0; i < detected.length; i += 1) {
+    const d = asRecord(detected[i]);
+    const entry = new LocalAgentDetected();
+    entry.route = readStr(at(d, 'route'));
+    entry.name = readStr(at(d, 'name'));
+    entry.version = readStr(at(d, 'version'));
+    entry.signIn = readStr(at(d, 'signIn'));
+    const signedIn = at(d, 'signedIn');
+    if (typeof signedIn === 'boolean') {
+      entry.signedIn = signedIn as boolean;
+    }
+    const available = at(d, 'available');
+    if (typeof available === 'boolean') {
+      entry.available = available as boolean;
+    }
+    view.detected.push(entry);
+  }
+  const profiles = readObjectList(at(r, 'profiles'));
+  for (let i = 0; i < profiles.length; i += 1) {
+    const p = asRecord(profiles[i]);
+    const entry = new LocalAgentProfile();
+    entry.id = readStr(at(p, 'id'));
+    entry.route = readStr(at(p, 'route'));
+    entry.baseRoute = readStr(at(p, 'baseRoute'));
+    entry.name = readStr(at(p, 'name'));
+    entry.displayName = readStr(at(p, 'displayName'));
+    entry.version = readStr(at(p, 'version'));
+    entry.signIn = readStr(at(p, 'signIn'));
+    const signedIn = at(p, 'signedIn');
+    if (typeof signedIn === 'boolean') {
+      entry.signedIn = signedIn as boolean;
+    }
+    const available = at(p, 'available');
+    if (typeof available === 'boolean') {
+      entry.available = available as boolean;
+    }
+    view.profiles.push(entry);
+  }
+  const custom = readObjectList(at(r, 'custom'));
+  for (let i = 0; i < custom.length; i += 1) {
+    const c = asRecord(custom[i]);
+    const entry = new LocalAgentCustom();
+    entry.route = readStr(at(c, 'route'));
+    entry.name = readStr(at(c, 'name'));
+    entry.command = readStr(at(c, 'command'));
+    entry.args = readStrList(at(c, 'args'));
+    const available = at(c, 'available');
+    if (typeof available === 'boolean') {
+      entry.available = available as boolean;
+    }
+    view.custom.push(entry);
+  }
+  return view;
+}
+
+/**
+ * `local-agent-models`：主机直接回模型数组；也兼容 `{ models: [...] }`。
+ * 坏包/空包一律回空列表（调用方按「无本机模型」渲染，不报错）。
+ */
+export function parseLocalAgentModels(raw: Object | undefined, route: string): LocalAgentModels {
+  const view = new LocalAgentModels();
+  view.route = route;
+  if (raw === undefined || raw === null) {
+    return view;
+  }
+  let entries: Object[] = [];
+  if (Array.isArray(raw)) {
+    entries = raw as Object[];
+  } else if (isRecord(raw)) {
+    entries = readObjectList(at(asRecord(raw), 'models'));
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const model = new LocalAgentModel();
+    if (typeof entry === 'string') {
+      model.ref = entry as string;
+      model.id = model.ref;
+      model.name = model.ref;
+      view.models.push(model);
+      continue;
+    }
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const m = asRecord(entry);
+    model.ref = readStr(at(m, 'ref'));
+    model.name = readStr(at(m, 'name'));
+    if (model.name.length === 0) {
+      model.name = model.ref;
+    }
+    model.id = readStr(at(m, 'id'));
+    model.provider = readStr(at(m, 'provider'));
+    model.providerName = readStr(at(m, 'providerName'));
+    model.needsKey = readBool(at(m, 'needsKey'));
+    if (model.ref.length > 0) {
+      view.models.push(model);
+    }
+  }
   return view;
 }
 

@@ -30,6 +30,7 @@ import { probeDocumentStaging } from '../common/FilePick';
 import { clearAllImageCaches } from '../services/ImageCache';
 import { isAccountAuthError } from './CloudAuth';
 import { AppState } from '../common/AppState';
+import { AskedRead, SyncGeneration } from './SyncGeneration';
 
 const POLL_MS: number = 15000;
 const RETRY_MS: number = 2000;
@@ -71,6 +72,12 @@ export class TeamStore {
   @Trace heartbeatMs: number = POLL_MS;
   /** 已应用的最新 revision（`-1` = 从来没读到过）。 */
   @Trace revision: number = -1;
+  /**
+   * 最近一次握手的电脑端 `boot`（v0.4.14 `hello.boot`）。
+   * 断链/重建时清空；`boot` 变化意味着电脑端重启过，其磁盘上的 revision 可能比
+   * 手机内存里的低，不能按旧修订号比较（T021 的全量重建依据）。
+   */
+  @Trace hostBoot: string = '';
 
   private client: RpcClient | undefined = undefined;
   private computer: SavedComputer | undefined = undefined;
@@ -90,6 +97,12 @@ export class TeamStore {
   private avatarCache: Map<string, string> = new Map<string, string>();
   private sessions: Map<string, string> = new Map<string, string>();
   private requestSeq: number = 0;
+  /** T021：读/写代际的唯一判定源（纯函数，已由 T020 对拍覆盖）。 */
+  private sync: SyncGeneration = new SyncGeneration();
+  /** T022：写请求按端点串行（同端点不并发；`finally` 释放，失败不吞后续）。 */
+  private writeQueues: Map<string, Promise<void>> = new Map<string, Promise<void>>();
+  /** 在途写数量：断链时 >0 说明可能显示过主机没接受的猜测 → 下次全量。 */
+  private inFlightWrites: number = 0;
 
   // api 域客户端：只持有 ApiEnv，不持有 RpcClient。
   // 字段初始化顺序保证 `env` 先于各 client 建立；构造函数只负责把函数注入 env。
@@ -109,7 +122,16 @@ export class TeamStore {
       signal: LinkAbortSignal | undefined): Promise<BinaryAnswer> =>
       this.callRawBinary(endpoint, payload, binary, signal);
     this.env.stateProvider = (): Object => this.statePayload();
-    this.env.onState = (state: TeamState): void => this.applyState(state);
+    this.env.onState = (state: TeamState, askedGen: number, askedSince: number): boolean =>
+      this.applyState(state, askedGen, askedSince);
+    this.env.onStateRejected = (): void => {
+      // 旧代际 / 更低 revision 的写回包不被采用：下一次读拿全量。
+      this.sync.requireFull();
+      this.poll();
+    };
+    this.env.onWriteNoState = (endpoint: string): void => {
+      this.poll();
+    };
   }
 
   /** 各域 api（页面/Batch 2+ 通过 `TeamStore.instance.mgmt` 取用，仍然只有一条出口）。 */
@@ -339,14 +361,43 @@ export class TeamStore {
     if (client === undefined) {
       throw new ApiError('link/offline', 'Not connected to the computer yet.');
     }
+    // T022：同一端点的写串行（前一个结束才发下一个）；`finally` 释放，
+    // 前一个失败不会吞掉后续（队列尾 never rejects）。
+    const key = endpoint;
+    const prev = this.writeQueues.get(key);
+    let release: () => void = (): void => undefined;
+    const tail = new Promise<void>((resolve: () => void): void => {
+      release = resolve;
+    });
+    this.writeQueues.set(key, tail);
+    if (prev !== undefined) {
+      try {
+        await prev;
+      } catch (error) {
+        // 队列尾永远 resolve；这里仅兜底。
+      }
+    }
+    this.inFlightWrites += 1;
+    const asked: AskedRead = this.sync.ask();
+    // 排队期间代际可能变化（如前面的写被拒触发 forceFull）：按排到时的 `since` 发。
+    const typedState = state as StatePayload;
+    typedState.since = asked.since;
     const t0: number = Date.now();
     try {
       const answer = await callBotState(client, endpoint, payload, state);
+      answer.askedGen = asked.gen;
+      answer.askedSince = asked.since;
       this.lastRttMs = Date.now() - t0;
       return answer;
     } catch (error) {
       this.lastRttMs = Date.now() - t0;
       throw asApiError(error as Object);
+    } finally {
+      this.inFlightWrites = Math.max(0, this.inFlightWrites - 1);
+      release();
+      if (this.writeQueues.get(key) === tail) {
+        this.writeQueues.delete(key);
+      }
     }
   }
 
@@ -373,10 +424,10 @@ export class TeamStore {
     }
   }
 
-  /** 写操作带上的 state 入参（与 RN `link.ts:145` 一致）。 */
+  /** 写操作带上的 state 入参（与 RN `link.ts:275` 一致：`since` 来自 `ask()`）。 */
   private statePayload(): Object {
     const params = new StatePayload();
-    params.since = this.revision;
+    params.since = this.sync.ask().since;
     params.avatars = 'ref';
     params.live = this.liveKey;
     return params;
@@ -385,28 +436,35 @@ export class TeamStore {
   // ------------------------------------------------------------ 状态落地
 
   private resetState(): void {
+    this.sync.reset();
     this.revision = -1;
     this.liveKey = undefined;
+    this.hostBoot = '';
     this.online = false;
     this.linked = false;
     this.error = '';
     this.hello = undefined;
     this.team = undefined;
+    this.writeQueues.clear();
+    this.inFlightWrites = 0;
     AppState.instance.clearTeamTheme();
   }
 
   /**
    * 所有 state 回包的唯一入口（轮询回包与写回包共用）。
-   * 旧实现（`mergeTeam`）在 unchanged 时丢块，这里改成 `mergeTeamState` 逐块合并。
+   * T021：带代际判定——旧代际应答作废；只有「进入 forceFull 后发出的 -1 全量应答」
+   * 能把手机带到更低 revision。返回是否采用（未采用时调用方重读）。
    */
-  private applyState(next: TeamState | undefined): void {
+  private applyState(next: TeamState | undefined, askedGen: number = this.sync.gen,
+    askedSince: number = this.sync.ask().since): boolean {
     if (next === undefined) {
-      return;
+      return false;
     }
-    if (next.revision < this.revision && next.unchanged !== true) {
-      return;
+    const applied = this.sync.apply(next.revision, next.unchanged === true, askedGen, askedSince);
+    if (!applied) {
+      return false;
     }
-    this.revision = next.revision;
+    this.revision = this.sync.revision;
     if (typeof next.liveKey === 'string') {
       this.liveKey = next.liveKey;
     }
@@ -416,6 +474,7 @@ export class TeamStore {
     if (prefs !== undefined) {
       AppState.instance.setTeamTheme(prefs.theme, prefs.accent, prefs.themes);
     }
+    return true;
   }
 
   /** 兼容旧入口：直接给一份原始 state JSON。 */
@@ -485,6 +544,9 @@ export class TeamStore {
       this.unsubscribeEvent = connected.onEvent((event: EventPayload) => {
         this.handleEvent(event);
       });
+      // 首读与握手并行（RN `link.ts:575-580`）：读发出时的 revision 是判断
+      // 「握手带回更低 revision」的基线。
+      const revisionBeforeHello = this.revision;
       this.poll();
       const hello = await this.teamApi.hello();
       if (this.stopped || this.client !== connected) {
@@ -502,6 +564,14 @@ export class TeamStore {
         return;
       }
       this.hello = hello;
+      // v0.4.14：记录电脑端启动标识并判定重建（`mobile/src/team/link.ts:596-610`）。
+      // 电脑端重启 / 换机 / 同 boot 但磁盘回到更低 revision → 作废旧代际并读全量。
+      const helloRevision = hello.revision !== undefined ? hello.revision : -1;
+      const rebuild = this.sync.handshake(hello.boot, helloRevision, revisionBeforeHello);
+      this.hostBoot = this.sync.hostBoot;
+      if (rebuild) {
+        this.poll();
+      }
       // RN `link.ts:444-451`：老 host 不报 `stage-file` 能力位，用缺文件名的
       // `stage-file` 探测是否真的支持文档暂存（探到 = 支持）；探到且链路未断/未换
       // 就给 hello 补上能力位。RN 的 `Platform.OS === 'android'` 门不设 —— 鸿蒙侧
@@ -515,6 +585,9 @@ export class TeamStore {
             patched.api = hello.api;
             patched.boot = hello.boot;
             patched.seq = hello.seq;
+            patched.revision = hello.revision;
+            patched.readOnly = hello.readOnly;
+            patched.memory = hello.memory;
             patched.capabilities = hello.capabilities.concat(['stage-file']);
             this.hello = patched;
           }
@@ -568,16 +641,30 @@ export class TeamStore {
     this.unsubscribeEvent?.();
     this.unsubscribeClose = undefined;
     this.unsubscribeEvent = undefined;
+    // T021：断链时记录「boot 未知」与在途写；下次握手/读按需全量重建。
+    this.sync.detach(this.inFlightWrites > 0);
     this.scheduleRetry();
   }
 
   private handleEvent(event: EventPayload): void {
+    if (event.event === 'revision') {
+      // T021：同/低 revision 事件说明电脑端采用了磁盘快照 → 作废旧代际并重建。
+      const revision = this.revisionOfEvent(event.data);
+      if (revision >= 0 && this.sync.onRevisionEvent(revision)) {
+        this.poll();
+      }
+    }
     if (event.event === 'revision' || event.event === 'live') {
       this.poll();
     }
     this.feedListeners.forEach((listener: FeedListener) => {
       listener(event.event, event.data);
     });
+  }
+
+  private revisionOfEvent(data: Object): number {
+    const raw = (data as Record<string, Object>).revision;
+    return typeof raw === 'number' ? raw as number : -1;
   }
 
   private async poll(): Promise<void> {
@@ -591,11 +678,16 @@ export class TeamStore {
     }
     this.reading = true;
     try {
-      const next = await this.teamApi.state(this.revision, this.liveKey);
+      const asked: AskedRead = this.sync.ask();
+      const next = await this.teamApi.state(asked.since, this.liveKey);
       if (this.stopped || this.client !== client) {
         return;
       }
-      this.applyState(next);
+      const applied = this.applyState(next, asked.gen, asked.since);
+      if (!applied) {
+        // 旧代际 / 更低 revision 的读应答被作废：立刻按新代际重读。
+        this.again = true;
+      }
       this.error = '';
       hilog.info(0x4453, 'DSBot', 'poll apply rev=%{public}d bots=%{public}d',
         this.revision, this.team === undefined ? -1 : this.team.bots.length);

@@ -24,6 +24,10 @@ export class ApiError extends Error {
 export class StateAnswer {
   value: Object = new Object();
   state: TeamState | undefined = undefined;
+  /** 这次写发出时读用的代际（T022：旧代际应答作废）。 */
+  askedGen: number = -1;
+  /** 这次写发出时读用的 `since`（`-1` = 全量）。 */
+  askedSince: number = -1;
 }
 
 /** 二进制调用的强类型回包（RN `link.ts` `callBinary` 的 `{ value, binary? }`）：
@@ -52,8 +56,12 @@ export class ApiEnv {
   callBinary: RawBinaryCaller | undefined = undefined;
   /** 写操作要给 host 带的 state 载荷（`since/avatars/live`），由 TeamStore 决定。 */
   stateProvider: (() => Object) | undefined = undefined;
-  /** 写回包带了 state 时的落点（= `TeamStore.applyState`），省一次 15s 轮询。 */
-  onState: ((state: TeamState) => void) | undefined = undefined;
+  /** 写回包带了 state 时的落点（= `TeamStore.applyState`），返回是否采用。 */
+  onState: ((state: TeamState, askedGen: number, askedSince: number) => boolean) | undefined = undefined;
+  /** 写回包的 state 未被采用（旧代际 / 更低 revision）→ 触发一次全量重读。 */
+  onStateRejected: (() => void) | undefined = undefined;
+  /** 写回包没带 state → 仍需一次重读（对齐上游 PENDING_MUTATING / 乐观写）。 */
+  onWriteNoState: ((endpoint: string) => void) | undefined = undefined;
 }
 
 /** 只读调用：`(endpoint, payload) => value`。 */
@@ -67,8 +75,22 @@ export async function callWrite(env: ApiEnv, endpoint: string, payload: Object):
   const callState = requireStateCaller(env);
   const answer = await callState(endpoint, payload, statePayloadOf(env));
   const apply = env.onState;
-  if (apply !== undefined && answer.state !== undefined) {
-    apply(answer.state);
+  if (answer.state !== undefined) {
+    const applied = apply !== undefined
+      ? apply(answer.state, answer.askedGen, answer.askedSince)
+      : true;
+    if (!applied) {
+      const rejected = env.onStateRejected;
+      if (rejected !== undefined) {
+        rejected();
+      }
+    }
+  } else {
+    // 主机没顺带 state（写只改 pending 卡片等）：仍需一次重读。
+    const noState = env.onWriteNoState;
+    if (noState !== undefined) {
+      noState(endpoint);
+    }
   }
   return answer;
 }

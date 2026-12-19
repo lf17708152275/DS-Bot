@@ -66,6 +66,13 @@ class SideAskParams {
   text: string = '';
 }
 
+/** `side-ask` 不带 chatId 的版本（`chatId` 字段缺省，JSON 序列化时省略）。 */
+class SideAskRecentParams {
+  sessionId: string = '';
+  recent: boolean = true;
+  text: string = '';
+}
+
 class SideCancelParams {
   chatId: string = '';
   entryId: string = '';
@@ -198,6 +205,19 @@ export class ChatApi {
     params.recent = true;
     params.text = text;
     await callWrite(this.env, 'side-ask', params);
+  }
+
+  /**
+   * `side-ask`（不带 chatId）：host 把问题归入当前会话的旁聊并回 `chatId`
+   * （RN `client/side-model.js:136` 的 `submitSide`）。`/side` 本地指令用这条。
+   */
+  async sideAskRecent(sessionId: string, text: string): Promise<string> {
+    const params = new SideAskRecentParams();
+    params.sessionId = sessionId;
+    params.recent = true;
+    params.text = text;
+    const raw = await callWrite(this.env, 'side-ask', params);
+    return fieldStr(raw, 'chatId');
   }
 
   async sideCancel(chatId: string, entryId: string): Promise<void> {

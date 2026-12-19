@@ -853,6 +853,8 @@ export class NoticePrefs {
   replies: boolean = true;
   groups: boolean = true;
   preview: boolean = true;
+  /** v0.4.14：实况窗总开关（上游 `NotifyPrefs.liveActivity`）。 */
+  liveActivity: boolean = true;
 }
 
 class StoredNoticePrefs {
@@ -861,6 +863,7 @@ class StoredNoticePrefs {
   replies?: boolean;
   groups?: boolean;
   preview?: boolean;
+  liveActivity?: boolean;
 }
 
 /** `StoredNoticePrefs` 的读法：字段缺失时沿用默认值。 */
@@ -923,6 +926,19 @@ export class NoticeCenter {
   private prefsPromise: Promise<void> | undefined = undefined;
   private deliveredKeys: Set<string> = new Set<string>();
   private nextId: number = 1000;
+  /**
+   * 实况驱动钩子（由 `BackgroundPolicy` 注册）。通知中心**不自己**归约实况：
+   * 状态只有 `data/LiveActivity` 一处归约、`BackgroundPolicy` 一处 800ms 节流，
+   * 这里只在偏好变化时通知它刷新/清除，避免通知与实况各算一遍（双源）。
+   */
+  private liveRefreshHook: (() => void) | undefined = undefined;
+  private liveClearHook: (() => void) | undefined = undefined;
+
+  /** 注册实况刷新/清除入口（`BackgroundPolicy` 构造时调用一次）。 */
+  setLiveHooks(refresh: () => void, clear: () => void): void {
+    this.liveRefreshHook = refresh;
+    this.liveClearHook = clear;
+  }
 
   /**
    * 幂等启动。**需要在应用启动时调一次**（本批只能由设置页调，见交付报告：
@@ -956,6 +972,11 @@ export class NoticeCenter {
     }
     this.unwatchForeground();
     this.started = false;
+    // 通知中心停下时实况也不该继续挂着（回前台/登出路径同样走这里）。
+    const clear = this.liveClearHook;
+    if (clear !== undefined) {
+      clear();
+    }
   }
 
   // ------------------------------------------------------------ 偏好
@@ -968,10 +989,11 @@ export class NoticeCenter {
     copy.replies = this.prefs.replies;
     copy.groups = this.prefs.groups;
     copy.preview = this.prefs.preview;
+    copy.liveActivity = this.prefs.liveActivity;
     return copy;
   }
 
-  /** `key` 取 `enabled` / `needsYou` / `replies` / `groups` / `preview`。 */
+  /** `key` 取 `enabled` / `needsYou` / `replies` / `groups` / `preview` / `liveActivity`。 */
   setPref(key: string, value: boolean): void {
     if (key === 'enabled') {
       this.prefs.enabled = value;
@@ -983,10 +1005,34 @@ export class NoticeCenter {
       this.prefs.groups = value;
     } else if (key === 'preview') {
       this.prefs.preview = value;
+    } else if (key === 'liveActivity') {
+      this.prefs.liveActivity = value;
     } else {
       return;
     }
     this.savePrefs();
+    this.syncLiveAfterPrefChange(key);
+  }
+
+  /**
+   * 与实况共用一个开关来源：总开关或「实况窗」关掉即刻清除；否则请求一次刷新
+   * （刷新本身走 `BackgroundPolicy` 的 800ms 去抖 + 1s 最小间隔）。
+   */
+  private syncLiveAfterPrefChange(key: string): void {
+    if (key !== 'enabled' && key !== 'liveActivity' && key !== 'preview') {
+      return;
+    }
+    if (!this.prefs.enabled || !this.prefs.liveActivity) {
+      const clear = this.liveClearHook;
+      if (clear !== undefined) {
+        clear();
+      }
+      return;
+    }
+    const refresh = this.liveRefreshHook;
+    if (refresh !== undefined) {
+      refresh();
+    }
   }
 
   /** 等偏好读完再返回快照（页面初始化用，避免先渲染成默认值）。 */
@@ -1022,6 +1068,7 @@ export class NoticeCenter {
       this.prefs.replies = boolOr(stored['replies'], this.prefs.replies);
       this.prefs.groups = boolOr(stored['groups'], this.prefs.groups);
       this.prefs.preview = boolOr(stored['preview'], this.prefs.preview);
+      this.prefs.liveActivity = boolOr(stored['liveActivity'], this.prefs.liveActivity);
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'load notice prefs failed');
     }
@@ -1034,6 +1081,7 @@ export class NoticeCenter {
     stored.replies = this.prefs.replies;
     stored.groups = this.prefs.groups;
     stored.preview = this.prefs.preview;
+    stored.liveActivity = this.prefs.liveActivity;
     SecureStore.putString(NOTICE_PREFS_KEY, JSON.stringify(stored)).catch((): void => {
       hilog.warn(DOMAIN, TAG, 'save notice prefs failed');
     });

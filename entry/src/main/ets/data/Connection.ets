@@ -13,6 +13,17 @@
 //
 // Batch 0 收缩保持不变：`parseTeamState` 在 `data/Parse.ets`，本文件只留
 // `openLink` / `callBot` / `callBotBinary` / `callBotState` / `ConnectionError`。
+//
+// v0.4.14 握手补充（T007）：`hello` 的**回包**不在这里解析。电脑端在
+// `bot` 通道返回 `{ api, capabilities, boot, seq, revision?, readOnly?, memory? }`，
+// 由 `data/api/TeamApi.ets:hello()` → `data/Parse.ets:parseHello` 强类型化，
+// `data/TeamStore.ets` 记录 `hostBoot` / 最新 `revision`，断链时随 `resetState` 清理。
+// 本文件发出的 `HandshakeHello`（name / pairingCode）与 v0.4.12 一致，无需改动。
+//
+// T022（v0.4.14 同步可靠性）：写请求的**串行队列与代际**都在 `data/TeamStore.ets`
+// （`callRawState` 按端点排队、`Rpc.callWrite` 用 `askedGen/askedSince` 决定是否采用）。
+// 本文件仍是「一封信 = 一次 `bot` RPC」的纯传输，`callBotState` 负责把回包 `state`
+// 解析成强类型 `TeamState`；协议信封无字段变化。
 
 import { RpcClient, RpcOptions } from '../link/RpcClient';
 import { hilog } from '@kit.PerformanceAnalysisKit';

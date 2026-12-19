@@ -31,9 +31,7 @@ import {
   isInputNode,
   LAYOUT_TYPES,
   NEEDS_AUTO_ID,
-  PROPS,
-  REMOVED_CHART_KINDS,
-  REMOVED_COMPONENT_TYPES
+  PROPS
 } from './Registry';
 import {
   compileFormula,
