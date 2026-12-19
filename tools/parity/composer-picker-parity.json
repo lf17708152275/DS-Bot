@@ -1,0 +1,1310 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "generatedBy": "tools/parity/gen-composer-picker-parity.mjs",
+  "labels": {
+    "sideLabel": "旁聊",
+    "sideDesc": "Ask without interrupting",
+    "scheduleLabel": "定时任务",
+    "scheduleDesc": "打开当前对话的定时任务",
+    "detailsLabel": "详情",
+    "detailsDesc": "View conversation details",
+    "memoryLabel": "记忆",
+    "memoryDesc": "查看和编辑已保存的记忆",
+    "skillBadge": "技能"
+  },
+  "errors": {
+    "sidePrivateOnly": "旁聊仅支持在 Bot 私聊中使用。",
+    "sideNoAttachments": "/side 不支持发送附件。",
+    "sideNeedsQuestion": "请在 /side 后面输入问题。"
+  },
+  "botSeeds": [
+    {
+      "id": "b1",
+      "name": "Coder",
+      "role": "Writes code",
+      "hidden": false,
+      "capabilitiesCsv": "review,deploy"
+    },
+    {
+      "id": "b2",
+      "name": "Alice Smith",
+      "role": "Reviews",
+      "hidden": false,
+      "capabilitiesCsv": ""
+    },
+    {
+      "id": "b3",
+      "name": "Alice",
+      "role": "",
+      "hidden": false,
+      "capabilitiesCsv": ""
+    },
+    {
+      "id": "b4",
+      "name": "Writer",
+      "role": "",
+      "hidden": true,
+      "capabilitiesCsv": ""
+    },
+    {
+      "id": "b5",
+      "name": "小王",
+      "role": "助理",
+      "hidden": false,
+      "capabilitiesCsv": ""
+    }
+  ],
+  "capSeeds": [
+    {
+      "name": "review",
+      "kind": "skill",
+      "approved": true,
+      "status": "approved",
+      "description": "Review the diff"
+    },
+    {
+      "name": "deploy",
+      "kind": "skill",
+      "approved": true,
+      "status": "approved",
+      "description": "Ship it"
+    },
+    {
+      "name": "secret",
+      "kind": "skill",
+      "approved": false,
+      "status": "approved",
+      "description": "Not approved"
+    },
+    {
+      "name": "waiting",
+      "kind": "skill",
+      "approved": true,
+      "status": "needs-approval",
+      "description": "Needs approval"
+    },
+    {
+      "name": "pack",
+      "kind": "pack",
+      "approved": true,
+      "status": "approved",
+      "description": "Pack",
+      "itemsCsv": "review,deploy"
+    }
+  ],
+  "triggerCases": [
+    {
+      "scene": {
+        "name": "slash-empty",
+        "text": "/",
+        "caret": 1,
+        "mentionNamesCsv": "Coder,Alice"
+      },
+      "expected": {
+        "kind": "command",
+        "start": 0,
+        "end": 1,
+        "query": ""
+      },
+      "expectedKey": "command:0"
+    },
+    {
+      "scene": {
+        "name": "slash-token",
+        "text": "/sch",
+        "caret": 4,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "command",
+        "start": 0,
+        "end": 4,
+        "query": "sch"
+      },
+      "expectedKey": "command:0"
+    },
+    {
+      "scene": {
+        "name": "slash-space-closes",
+        "text": "/side hi",
+        "caret": 8,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "",
+        "start": 0,
+        "end": 0,
+        "query": ""
+      },
+      "expectedKey": ""
+    },
+    {
+      "scene": {
+        "name": "slash-completes-ascii",
+        "text": "/sch",
+        "caret": 3,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "command",
+        "start": 0,
+        "end": 4,
+        "query": "sc"
+      },
+      "expectedKey": "command:0"
+    },
+    {
+      "scene": {
+        "name": "mention-at",
+        "text": "@",
+        "caret": 1,
+        "mentionNamesCsv": "Coder,Alice Smith,Alice"
+      },
+      "expected": {
+        "kind": "mention",
+        "start": 0,
+        "end": 1,
+        "query": ""
+      },
+      "expectedKey": "mention:0"
+    },
+    {
+      "scene": {
+        "name": "mention-prefix",
+        "text": "@Ali",
+        "caret": 4,
+        "mentionNamesCsv": "Coder,Alice Smith,Alice"
+      },
+      "expected": {
+        "kind": "mention",
+        "start": 0,
+        "end": 4,
+        "query": "Ali"
+      },
+      "expectedKey": "mention:0"
+    },
+    {
+      "scene": {
+        "name": "mention-midword-negated",
+        "text": "mail me@home",
+        "caret": 12,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "",
+        "start": 0,
+        "end": 0,
+        "query": ""
+      },
+      "expectedKey": ""
+    },
+    {
+      "scene": {
+        "name": "mention-space-bound",
+        "text": "hi @Cod",
+        "caret": 7,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "mention",
+        "start": 3,
+        "end": 7,
+        "query": "Cod"
+      },
+      "expectedKey": "mention:3"
+    },
+    {
+      "scene": {
+        "name": "mention-multiworld-span",
+        "text": "@Alice Smith please",
+        "caret": 12,
+        "mentionNamesCsv": "Alice Smith,Alice"
+      },
+      "expected": {
+        "kind": "mention",
+        "start": 0,
+        "end": 12,
+        "query": "Alice Smith"
+      },
+      "expectedKey": "mention:0"
+    },
+    {
+      "scene": {
+        "name": "mention-inside-code",
+        "text": "`@Cod`",
+        "caret": 5,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "",
+        "start": 0,
+        "end": 0,
+        "query": ""
+      },
+      "expectedKey": ""
+    },
+    {
+      "scene": {
+        "name": "mention-other-bot-prefix",
+        "text": "@Alic",
+        "caret": 5,
+        "mentionNamesCsv": "Alice Smith,Alice"
+      },
+      "expected": {
+        "kind": "mention",
+        "start": 0,
+        "end": 5,
+        "query": "Alic"
+      },
+      "expectedKey": "mention:0"
+    },
+    {
+      "scene": {
+        "name": "mention-after-comma",
+        "text": "hello,@Cod",
+        "caret": 11,
+        "mentionNamesCsv": "Coder"
+      },
+      "expected": {
+        "kind": "",
+        "start": 0,
+        "end": 0,
+        "query": ""
+      },
+      "expectedKey": ""
+    },
+    {
+      "scene": {
+        "name": "mention-cjk-no-space",
+        "text": "请@小王看看",
+        "caret": 5,
+        "mentionNamesCsv": "小王"
+      },
+      "expected": {
+        "kind": "",
+        "start": 0,
+        "end": 0,
+        "query": ""
+      },
+      "expectedKey": ""
+    }
+  ],
+  "mentionCases": [
+    {
+      "scene": {
+        "name": "room-all",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1,b2,b3",
+        "query": ""
+      },
+      "expected": [
+        {
+          "key": "bot:b1",
+          "kind": "mention",
+          "label": "Coder",
+          "description": "Writes code",
+          "insertText": "@Coder ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b2",
+          "kind": "mention",
+          "label": "Alice Smith",
+          "description": "Reviews",
+          "insertText": "@Alice Smith ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b3",
+          "kind": "mention",
+          "label": "Alice",
+          "description": "",
+          "insertText": "@Alice ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "everyone",
+          "kind": "mention",
+          "label": "所有人",
+          "description": "3 members",
+          "insertText": "@所有人 ",
+          "command": "",
+          "badge": "",
+          "everyone": true,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "room-filter",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1,b2,b3",
+        "query": "ali"
+      },
+      "expected": [
+        {
+          "key": "bot:b2",
+          "kind": "mention",
+          "label": "Alice Smith",
+          "description": "Reviews",
+          "insertText": "@Alice Smith ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b3",
+          "kind": "mention",
+          "label": "Alice",
+          "description": "",
+          "insertText": "@Alice ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "room-everyone-filter",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1,b2,b3",
+        "query": "所"
+      },
+      "expected": [
+        {
+          "key": "everyone",
+          "kind": "mention",
+          "label": "所有人",
+          "description": "3 members",
+          "insertText": "@所有人 ",
+          "command": "",
+          "badge": "",
+          "everyone": true,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "room-single-member-no-everyone",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1",
+        "query": ""
+      },
+      "expected": [
+        {
+          "key": "bot:b1",
+          "kind": "mention",
+          "label": "Coder",
+          "description": "Writes code",
+          "insertText": "@Coder ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "bot-others-visible",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "query": ""
+      },
+      "expected": [
+        {
+          "key": "bot:b2",
+          "kind": "mention",
+          "label": "Alice Smith",
+          "description": "Reviews",
+          "insertText": "@Alice Smith ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b3",
+          "kind": "mention",
+          "label": "Alice",
+          "description": "",
+          "insertText": "@Alice ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b5",
+          "kind": "mention",
+          "label": "小王",
+          "description": "助理",
+          "insertText": "@小王 ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "bot-filter-exact-rank",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "query": "alice"
+      },
+      "expected": [
+        {
+          "key": "bot:b3",
+          "kind": "mention",
+          "label": "Alice",
+          "description": "",
+          "insertText": "@Alice ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "bot:b2",
+          "kind": "mention",
+          "label": "Alice Smith",
+          "description": "Reviews",
+          "insertText": "@Alice Smith ",
+          "command": "",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "agent-none",
+        "chatKind": "agent",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "query": ""
+      },
+      "expected": []
+    }
+  ],
+  "slashCases": [
+    {
+      "scene": {
+        "name": "bot-all-commands",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": ""
+      },
+      "expected": [
+        {
+          "key": "cmd:side",
+          "kind": "command",
+          "label": "旁聊",
+          "description": "Ask without interrupting",
+          "insertText": "/side ",
+          "command": "/side",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "side"
+        },
+        {
+          "key": "cmd:scheduled-task",
+          "kind": "command",
+          "label": "定时任务",
+          "description": "打开当前对话的定时任务",
+          "insertText": "/scheduled-task ",
+          "command": "/scheduled-task",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "schedule,scheduled-task,cron"
+        },
+        {
+          "key": "cmd:details",
+          "kind": "command",
+          "label": "详情",
+          "description": "View conversation details",
+          "insertText": "/details ",
+          "command": "/details",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "details,info"
+        },
+        {
+          "key": "cmd:memory",
+          "kind": "command",
+          "label": "记忆",
+          "description": "查看和编辑已保存的记忆",
+          "insertText": "/memory ",
+          "command": "/memory",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "memory"
+        },
+        {
+          "key": "skill:review",
+          "kind": "command",
+          "label": "review",
+          "description": "Review the diff",
+          "insertText": "/review ",
+          "command": "/review",
+          "badge": "技能",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "skill:deploy",
+          "kind": "command",
+          "label": "deploy",
+          "description": "Ship it",
+          "insertText": "/deploy ",
+          "command": "/deploy",
+          "badge": "技能",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "room-commands",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": ""
+      },
+      "expected": [
+        {
+          "key": "cmd:details",
+          "kind": "command",
+          "label": "详情",
+          "description": "View conversation details",
+          "insertText": "/details ",
+          "command": "/details",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "details,info"
+        },
+        {
+          "key": "cmd:memory",
+          "kind": "command",
+          "label": "记忆",
+          "description": "查看和编辑已保存的记忆",
+          "insertText": "/memory ",
+          "command": "/memory",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "memory"
+        },
+        {
+          "key": "skill:review",
+          "kind": "command",
+          "label": "review",
+          "description": "Review the diff",
+          "insertText": "/review ",
+          "command": "/review",
+          "badge": "技能",
+          "everyone": false,
+          "aliasesCsv": ""
+        },
+        {
+          "key": "skill:deploy",
+          "kind": "command",
+          "label": "deploy",
+          "description": "Ship it",
+          "insertText": "/deploy ",
+          "command": "/deploy",
+          "badge": "技能",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "agent-none",
+        "chatKind": "agent",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": ""
+      },
+      "expected": []
+    },
+    {
+      "scene": {
+        "name": "filter-prefix",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": "sch"
+      },
+      "expected": [
+        {
+          "key": "cmd:scheduled-task",
+          "kind": "command",
+          "label": "定时任务",
+          "description": "打开当前对话的定时任务",
+          "insertText": "/scheduled-task ",
+          "command": "/scheduled-task",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "schedule,scheduled-task,cron"
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "filter-alias-cron",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": "cron"
+      },
+      "expected": [
+        {
+          "key": "cmd:scheduled-task",
+          "kind": "command",
+          "label": "定时任务",
+          "description": "打开当前对话的定时任务",
+          "insertText": "/scheduled-task ",
+          "command": "/scheduled-task",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "schedule,scheduled-task,cron"
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "filter-description",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": "memory"
+      },
+      "expected": [
+        {
+          "key": "cmd:memory",
+          "kind": "command",
+          "label": "记忆",
+          "description": "查看和编辑已保存的记忆",
+          "insertText": "/memory ",
+          "command": "/memory",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "memory"
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "skills-enabled",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": "rev"
+      },
+      "expected": [
+        {
+          "key": "skill:review",
+          "kind": "command",
+          "label": "review",
+          "description": "Review the diff",
+          "insertText": "/review ",
+          "command": "/review",
+          "badge": "技能",
+          "everyone": false,
+          "aliasesCsv": ""
+        }
+      ]
+    },
+    {
+      "scene": {
+        "name": "no-capabilities",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "query": "",
+        "capabilities": false
+      },
+      "expected": [
+        {
+          "key": "cmd:side",
+          "kind": "command",
+          "label": "旁聊",
+          "description": "Ask without interrupting",
+          "insertText": "/side ",
+          "command": "/side",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "side"
+        },
+        {
+          "key": "cmd:scheduled-task",
+          "kind": "command",
+          "label": "定时任务",
+          "description": "打开当前对话的定时任务",
+          "insertText": "/scheduled-task ",
+          "command": "/scheduled-task",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "schedule,scheduled-task,cron"
+        },
+        {
+          "key": "cmd:details",
+          "kind": "command",
+          "label": "详情",
+          "description": "View conversation details",
+          "insertText": "/details ",
+          "command": "/details",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "details,info"
+        },
+        {
+          "key": "cmd:memory",
+          "kind": "command",
+          "label": "记忆",
+          "description": "查看和编辑已保存的记忆",
+          "insertText": "/memory ",
+          "command": "/memory",
+          "badge": "",
+          "everyone": false,
+          "aliasesCsv": "memory"
+        }
+      ]
+    }
+  ],
+  "insertCases": [
+    {
+      "scene": {
+        "name": "trigger-plain",
+        "mode": "trigger",
+        "text": "/sch",
+        "start": 0,
+        "end": 4,
+        "insertText": "/scheduled-task ",
+        "mentionNamesCsv": ""
+      },
+      "expected": {
+        "text": "/scheduled-task ",
+        "caret": 16
+      }
+    },
+    {
+      "scene": {
+        "name": "trigger-collapse-space",
+        "mode": "trigger",
+        "text": "/details next",
+        "start": 0,
+        "end": 8,
+        "insertText": "/details ",
+        "mentionNamesCsv": ""
+      },
+      "expected": {
+        "text": "/details next",
+        "caret": 9
+      }
+    },
+    {
+      "scene": {
+        "name": "mention-basic",
+        "mode": "mention",
+        "text": "@Ali please",
+        "start": 0,
+        "end": 4,
+        "insertText": "@Alice Smith ",
+        "mentionNamesCsv": "Coder,Alice Smith,Alice"
+      },
+      "expected": {
+        "text": "@Alice Smith please",
+        "caret": 13
+      }
+    },
+    {
+      "scene": {
+        "name": "mention-keeps-tail-word",
+        "mode": "mention",
+        "text": "@Ali Smith hi",
+        "start": 0,
+        "end": 4,
+        "insertText": "@Alice Smith ",
+        "mentionNamesCsv": "Coder,Alice Smith,Alice"
+      },
+      "expected": {
+        "text": "@Alice Smith Smith hi",
+        "caret": 13
+      }
+    },
+    {
+      "scene": {
+        "name": "mention-room-all",
+        "mode": "mention",
+        "text": "@all please",
+        "start": 0,
+        "end": 4,
+        "insertText": "@所有人 ",
+        "mentionNamesCsv": "Coder,Alice"
+      },
+      "expected": {
+        "text": "@所有人 please",
+        "caret": 5
+      }
+    },
+    {
+      "scene": {
+        "name": "mention-inside-code",
+        "mode": "mention",
+        "text": "`@Ali`",
+        "start": 1,
+        "end": 5,
+        "insertText": "@Alice ",
+        "mentionNamesCsv": "Alice"
+      },
+      "expected": {
+        "text": "`@Ali`",
+        "caret": 5
+      }
+    },
+    {
+      "scene": {
+        "name": "mention-cjk-tail",
+        "mode": "mention",
+        "text": "@小王请检查",
+        "start": 0,
+        "end": 3,
+        "insertText": "@小王 ",
+        "mentionNamesCsv": "小王"
+      },
+      "expected": {
+        "text": "@小王 请检查",
+        "caret": 4
+      }
+    }
+  ],
+  "caretCases": [
+    {
+      "scene": {
+        "name": "append",
+        "prev": "ab",
+        "next": "abc",
+        "prevCaret": 2
+      },
+      "expected": 3
+    },
+    {
+      "scene": {
+        "name": "insert-middle",
+        "prev": "ab",
+        "next": "axb",
+        "prevCaret": 1
+      },
+      "expected": 2
+    },
+    {
+      "scene": {
+        "name": "delete-middle",
+        "prev": "axb",
+        "next": "ab",
+        "prevCaret": 2
+      },
+      "expected": 1
+    },
+    {
+      "scene": {
+        "name": "replace-selection",
+        "prev": "hello",
+        "next": "heyo",
+        "prevCaret": 2
+      },
+      "expected": 3
+    },
+    {
+      "scene": {
+        "name": "clamped-prev",
+        "prev": "ab",
+        "next": "ab!",
+        "prevCaret": 9
+      },
+      "expected": 3
+    }
+  ],
+  "localCases": [
+    {
+      "scene": {
+        "name": "side-ok",
+        "raw": "/side 看一下进展",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "side",
+        "text": "看一下进展",
+        "message": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "side-no-question",
+        "raw": "/side",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "请在 /side 后面输入问题。"
+      }
+    },
+    {
+      "scene": {
+        "name": "side-room-refused",
+        "raw": "/side hi",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "旁聊仅支持在 Bot 私聊中使用。"
+      }
+    },
+    {
+      "scene": {
+        "name": "side-attachments",
+        "raw": "/side hi",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": true
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "/side 不支持发送附件。"
+      }
+    },
+    {
+      "scene": {
+        "name": "schedules-ok",
+        "raw": "/scheduled-task",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "schedules",
+        "text": "",
+        "message": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "schedules-unavailable",
+        "raw": "/scheduled-task",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": false,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "/scheduled-task 在当前对话中不可用。"
+      }
+    },
+    {
+      "scene": {
+        "name": "details-ok",
+        "raw": "/details",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "details",
+        "text": "",
+        "message": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "details-no-args",
+        "raw": "/details x",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "/details 不接受额外参数。"
+      }
+    },
+    {
+      "scene": {
+        "name": "memory-attachments",
+        "raw": "/memory",
+        "chatKind": "room",
+        "botId": "",
+        "roomMembersCsv": "b1",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": true
+      },
+      "expected": {
+        "kind": "error",
+        "text": "",
+        "message": "/memory 不支持发送附件。"
+      }
+    },
+    {
+      "scene": {
+        "name": "agent-passthrough",
+        "raw": "/side hi",
+        "chatKind": "agent",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "",
+        "text": "",
+        "message": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "host-command-passthrough",
+        "raw": "/help me",
+        "chatKind": "bot",
+        "botId": "b1",
+        "roomMembersCsv": "",
+        "canSide": true,
+        "canSchedules": true,
+        "canDetails": true,
+        "canMemory": true,
+        "hasAttachments": false
+      },
+      "expected": {
+        "kind": "",
+        "text": "",
+        "message": ""
+      }
+    }
+  ],
+  "draftCases": [
+    {
+      "scene": {
+        "name": "mounted-clear",
+        "mounted": true,
+        "submitted": "/details",
+        "submittedVersion": 2,
+        "currentText": "/details",
+        "currentVersion": 2,
+        "storedDraft": "",
+        "storedVersion": -1
+      },
+      "expected": {
+        "result": "cleared-mounted",
+        "mountedCleared": true,
+        "storedCleared": false
+      }
+    },
+    {
+      "scene": {
+        "name": "mounted-edited",
+        "mounted": true,
+        "submitted": "/details",
+        "submittedVersion": 2,
+        "currentText": "/details plus",
+        "currentVersion": 3,
+        "storedDraft": "",
+        "storedVersion": -1
+      },
+      "expected": {
+        "result": "kept",
+        "mountedCleared": false,
+        "storedCleared": false
+      }
+    },
+    {
+      "scene": {
+        "name": "unmounted-clear",
+        "mounted": false,
+        "submitted": "/side hi",
+        "submittedVersion": 4,
+        "currentText": "",
+        "currentVersion": 0,
+        "storedDraft": "/side hi",
+        "storedVersion": 4
+      },
+      "expected": {
+        "result": "cleared-stored",
+        "mountedCleared": false,
+        "storedCleared": true
+      }
+    },
+    {
+      "scene": {
+        "name": "unmounted-edited",
+        "mounted": false,
+        "submitted": "/side hi",
+        "submittedVersion": 4,
+        "currentText": "",
+        "currentVersion": 0,
+        "storedDraft": "/side hi more",
+        "storedVersion": 5
+      },
+      "expected": {
+        "result": "kept",
+        "mountedCleared": false,
+        "storedCleared": false
+      }
+    }
+  ],
+  "sideOpenCases": [
+    {
+      "scene": {
+        "name": "open-now",
+        "mounted": true,
+        "focused": true,
+        "activeKey": "bot:b1",
+        "latestKey": "bot:b1"
+      },
+      "expected": true
+    },
+    {
+      "scene": {
+        "name": "switched-chat",
+        "mounted": true,
+        "focused": true,
+        "activeKey": "bot:b1",
+        "latestKey": "bot:b2"
+      },
+      "expected": false
+    },
+    {
+      "scene": {
+        "name": "unmounted",
+        "mounted": false,
+        "focused": true,
+        "activeKey": "bot:b1",
+        "latestKey": "bot:b1"
+      },
+      "expected": false
+    },
+    {
+      "scene": {
+        "name": "unfocused",
+        "mounted": true,
+        "focused": false,
+        "activeKey": "bot:b1",
+        "latestKey": "bot:b1"
+      },
+      "expected": false
+    }
+  ]
+}

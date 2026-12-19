@@ -1,0 +1,668 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "generatedBy": "tools/parity/gen-sync-parity.mjs",
+  "scenarios": [
+    {
+      "name": "old-generation-answer-voided",
+      "steps": [
+        {
+          "step": {
+            "op": "ask"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 0,
+            "revision": -1,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "rebuild"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 6,
+            "unchanged": false,
+            "since": 5,
+            "gen": 0
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "ask"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 6,
+            "unchanged": false,
+            "since": -1,
+            "gen": 1
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 6,
+            "gen": 1,
+            "revision": 6,
+            "forceFull": false,
+            "baselineGen": 1,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "refused-write-rolls-back-at-lower-revision",
+      "steps": [
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "requireFull"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 4,
+            "unchanged": false,
+            "since": -1,
+            "gen": 1
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 4,
+            "gen": 2,
+            "revision": 4,
+            "forceFull": false,
+            "baselineGen": 2,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 3,
+            "unchanged": false,
+            "since": 4,
+            "gen": 2
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": 4,
+            "gen": 2,
+            "revision": 4,
+            "forceFull": false,
+            "baselineGen": 2,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "boot-change-rebuilds",
+      "steps": [
+        {
+          "step": {
+            "op": "handshake",
+            "boot": "boot-1",
+            "helloRevision": 5,
+            "revisionBeforeHello": -1
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 0,
+            "revision": -1,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "detach",
+            "hadWrites": false
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "handshake",
+            "boot": "boot-2",
+            "helloRevision": 3,
+            "revisionBeforeHello": 5
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": true,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "boot-2",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "boot-unknown-rebuilds",
+      "steps": [
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 7,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 7,
+            "gen": 0,
+            "revision": 7,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "detach",
+            "hadWrites": false
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": 7,
+            "gen": 0,
+            "revision": 7,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": true
+          }
+        },
+        {
+          "step": {
+            "op": "handshake",
+            "boot": "boot-2",
+            "helloRevision": 7,
+            "revisionBeforeHello": 7
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": true,
+            "since": -1,
+            "gen": 1,
+            "revision": 7,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "boot-2",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "same-boot-hello-rollback",
+      "steps": [
+        {
+          "step": {
+            "op": "handshake",
+            "boot": "boot-1",
+            "helloRevision": 9,
+            "revisionBeforeHello": -1
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 0,
+            "revision": -1,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 9,
+            "unchanged": false,
+            "since": 9,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 9,
+            "gen": 0,
+            "revision": 9,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "handshake",
+            "boot": "boot-1",
+            "helloRevision": 6,
+            "revisionBeforeHello": 9
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": true,
+            "since": -1,
+            "gen": 1,
+            "revision": 9,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "boot-1",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "revision-event-low-rebuilds",
+      "steps": [
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 6,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 6,
+            "gen": 0,
+            "revision": 6,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "revisionEvent",
+            "revision": 7
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": 6,
+            "gen": 0,
+            "revision": 6,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "revisionEvent",
+            "revision": 6
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": true,
+            "since": -1,
+            "gen": 1,
+            "revision": 6,
+            "forceFull": true,
+            "baselineGen": 1,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "forcefull-exits-only-on-full-answer",
+      "steps": [
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "requireFull"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": true,
+            "since": -1,
+            "gen": 1
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "ask"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 1
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "ask"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": 5,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "drop-with-write-in-flight-requires-full",
+      "steps": [
+        {
+          "step": {
+            "op": "apply",
+            "nextRevision": 5,
+            "unchanged": false,
+            "since": -1,
+            "gen": 0
+          },
+          "expected": {
+            "applied": true,
+            "boolResult": true,
+            "since": 5,
+            "gen": 0,
+            "revision": 5,
+            "forceFull": false,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": false
+          }
+        },
+        {
+          "step": {
+            "op": "detach",
+            "hadWrites": true
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": true
+          }
+        },
+        {
+          "step": {
+            "op": "ask"
+          },
+          "expected": {
+            "applied": false,
+            "boolResult": false,
+            "since": -1,
+            "gen": 1,
+            "revision": 5,
+            "forceFull": true,
+            "baselineGen": 0,
+            "hostBoot": "",
+            "bootUnknown": true
+          }
+        }
+      ]
+    }
+  ],
+  "serialCases": [
+    {
+      "scene": {
+        "name": "same-endpoint-serial",
+        "keysCsv": "side-ask,side-ask,memory-view"
+      },
+      "startOrderCsv": "0,2,1",
+      "maxPerKey": 2
+    },
+    {
+      "scene": {
+        "name": "three-same-target",
+        "keysCsv": "update-room:r1,update-room:r1,update-room:r1"
+      },
+      "startOrderCsv": "0,1,2",
+      "maxPerKey": 3
+    },
+    {
+      "scene": {
+        "name": "different-endpoints-parallel",
+        "keysCsv": "a,b,c"
+      },
+      "startOrderCsv": "0,1,2",
+      "maxPerKey": 1
+    },
+    {
+      "scene": {
+        "name": "failure-still-releases",
+        "keysCsv": "update-room:r1,update-room:r1,mark-now"
+      },
+      "startOrderCsv": "0,2,1",
+      "maxPerKey": 2
+    }
+  ]
+}

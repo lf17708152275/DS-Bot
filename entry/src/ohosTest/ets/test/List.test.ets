@@ -11,6 +11,14 @@ import sidebarOrderParityTest from './SidebarOrderParity.test';
 import us9ParityTest from './US9Parity.test';
 import followupParityTest from './FollowupParity.test';
 import deepViewParityTest from './DeepViewParity.test';
+import liveActivityParityTest from './LiveActivityParity.test';
+import composerPickerParityTest from './ComposerPickerParity.test';
+import syncGenerationParityTest from './SyncGenerationParity.test';
+import modelPickerParityTest from './ModelPickerParity.test';
+import permissionGuardParityTest from './PermissionGuardParity.test';
+import failureCopyParityTest from './FailureCopyParity.test';
+import draftSideSendParityTest from './DraftSideSendParity.test';
+import noticeLiveParityTest from './NoticeLiveParity.test';
 
 export default function testsuite() {
   linkCryptoTest();
@@ -26,4 +34,12 @@ export default function testsuite() {
   us9ParityTest();
   followupParityTest();
   deepViewParityTest();
+  liveActivityParityTest();
+  composerPickerParityTest();
+  syncGenerationParityTest();
+  modelPickerParityTest();
+  permissionGuardParityTest();
+  failureCopyParityTest();
+  draftSideSendParityTest();
+  noticeLiveParityTest();
 }

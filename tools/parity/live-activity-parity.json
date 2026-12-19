@@ -1,0 +1,1004 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "generatedBy": "tools/parity/gen-live-activity-parity.mjs",
+  "constants": {
+    "liveSettleMs": 15000
+  },
+  "cases": [
+    {
+      "scene": {
+        "name": "prefs-off",
+        "enabled": false,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 1000,
+            "tool": "bash",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "prefs-off",
+        "active": false,
+        "enabled": false,
+        "kind": "",
+        "title": "",
+        "badgeCount": 0,
+        "stage": "",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "no-team",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null,
+        "noTeam": true
+      },
+      "expected": {
+        "name": "no-team",
+        "active": false,
+        "enabled": true,
+        "kind": "",
+        "title": "",
+        "badgeCount": 0,
+        "stage": "",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "bot-working",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 1000,
+            "tool": "bash",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "bot-working",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "command",
+        "stepsCsv": "command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "two-bots",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          },
+          {
+            "id": "b2",
+            "name": "Writer",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 2000,
+            "tool": "bash",
+            "said": "",
+            "switching": false
+          },
+          {
+            "botId": "b2",
+            "roomId": "",
+            "since": 1000,
+            "tool": "web_search",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "two-bots",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 1,
+        "stage": "command",
+        "stepsCsv": "command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "room-working",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          },
+          {
+            "id": "b2",
+            "name": "Writer",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [
+          {
+            "id": "r1",
+            "name": "You, Team",
+            "named": false
+          }
+        ],
+        "workBots": [],
+        "roomWorks": [
+          {
+            "roomId": "r1",
+            "members": [
+              {
+                "botId": "b2",
+                "since": 3000,
+                "speaking": true,
+                "tool": "bash",
+                "said": ""
+              }
+            ]
+          }
+        ],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "room-working",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "你, Team",
+        "badgeCount": 0,
+        "stage": "command",
+        "stepsCsv": "command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "Writer · 运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "steps-accumulate",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 1000,
+            "tool": "bash",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "search",
+            "stepsCsv": "thinking,search"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "steps-accumulate",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "command",
+        "stepsCsv": "thinking,search,command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "steps-new-turn",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 2000,
+            "tool": "read",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "thinking",
+            "stepsCsv": "thinking"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "steps-new-turn",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "read",
+        "stepsCsv": "read",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "打开文件",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "steps-cap-four",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [
+          {
+            "botId": "b1",
+            "roomId": "",
+            "since": 1000,
+            "tool": "bash",
+            "said": "",
+            "switching": false
+          }
+        ],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "write",
+            "stepsCsv": "thinking,search,browse,write,memory"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "steps-cap-four",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "command",
+        "stepsCsv": "browse,write,memory,command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "waiting-one",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [
+          {
+            "id": "i1",
+            "kind": "approval",
+            "group": "decide",
+            "at": 9000,
+            "botId": "b1",
+            "summary": "run_command: deploy"
+          }
+        ],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "waiting-one",
+        "active": true,
+        "enabled": true,
+        "kind": "waiting",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "waiting",
+        "stepsCsv": "",
+        "waitKindsCsv": "approval",
+        "waitCountsCsv": "1",
+        "settleDelayMs": 0,
+        "text": "等待你的批准",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "waiting-many",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [
+          {
+            "id": "i1",
+            "kind": "approval",
+            "group": "decide",
+            "at": 9000,
+            "botId": "b1",
+            "summary": "deploy"
+          },
+          {
+            "id": "i2",
+            "kind": "question",
+            "group": "decide",
+            "at": 8000,
+            "botId": "b1",
+            "summary": "Which env?"
+          },
+          {
+            "id": "i3",
+            "kind": "secret",
+            "group": "decide",
+            "at": 7000,
+            "botId": "b1",
+            "summary": "TOKEN"
+          },
+          {
+            "id": "i4",
+            "kind": "connector",
+            "group": "decide",
+            "at": 6000,
+            "botId": "b1",
+            "summary": "GitHub"
+          },
+          {
+            "id": "i5",
+            "kind": "view",
+            "group": "decide",
+            "at": 5000,
+            "botId": "b1",
+            "summary": "Form"
+          }
+        ],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "waiting-many",
+        "active": true,
+        "enabled": true,
+        "kind": "waiting",
+        "title": "等你处理",
+        "badgeCount": 4,
+        "stage": "waiting",
+        "stepsCsv": "",
+        "waitKindsCsv": "approval,question,secret,other",
+        "waitCountsCsv": "1,1,1,2",
+        "settleDelayMs": 0,
+        "text": "5 项等待你处理",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "settle-done",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {},
+            "preview": "Deployed to staging"
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "command",
+            "stepsCsv": "command"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "settle-done",
+        "active": true,
+        "enabled": true,
+        "kind": "done",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "done",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 15000,
+        "text": "Deployed to staging",
+        "settleKind": "done"
+      }
+    },
+    {
+      "scene": {
+        "name": "settle-failed",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {},
+            "blocked": {
+              "code": "rate_limited"
+            }
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "command",
+            "stepsCsv": "command"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "settle-failed",
+        "active": true,
+        "enabled": true,
+        "kind": "failed",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "failed",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 15000,
+        "text": "rate_limited",
+        "settleKind": "failed"
+      }
+    },
+    {
+      "scene": {
+        "name": "settle-expired",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": {
+          "kind": "done",
+          "targetKey": "bot:b1",
+          "targetKind": "bot",
+          "targetId": "b1",
+          "title": "Coder",
+          "character": "bot",
+          "detailText": "Done",
+          "publicText": "已完成",
+          "untilMs": 9000
+        }
+      },
+      "expected": {
+        "name": "settle-expired",
+        "active": false,
+        "enabled": true,
+        "kind": "",
+        "title": "",
+        "badgeCount": 0,
+        "stage": "",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "activity-fallback",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [
+          {
+            "botId": "b1",
+            "word": "searching"
+          }
+        ],
+        "inbox": [],
+        "tasks": [],
+        "prev": [],
+        "settle": null
+      },
+      "expected": {
+        "name": "activity-fallback",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Coder",
+        "badgeCount": 0,
+        "stage": "search",
+        "stepsCsv": "search",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "上网搜索",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "round-since-kept",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "",
+        "activeChatId": "",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          },
+          {
+            "id": "b2",
+            "name": "Writer",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [
+          {
+            "id": "r1",
+            "name": "Squad",
+            "named": false
+          }
+        ],
+        "workBots": [],
+        "roomWorks": [
+          {
+            "roomId": "r1",
+            "members": [
+              {
+                "botId": "b2",
+                "since": 9000,
+                "speaking": true,
+                "tool": "bash",
+                "said": ""
+              }
+            ]
+          }
+        ],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "room:r1",
+            "targetKind": "room",
+            "targetId": "r1",
+            "name": "Squad",
+            "character": "room",
+            "sinceMs": 1000,
+            "roundSinceMs": 500,
+            "stage": "command",
+            "stepsCsv": "command"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "round-since-kept",
+        "active": true,
+        "enabled": true,
+        "kind": "running",
+        "title": "Squad",
+        "badgeCount": 0,
+        "stage": "command",
+        "stepsCsv": "command",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "Writer · 运行命令",
+        "settleKind": ""
+      }
+    },
+    {
+      "scene": {
+        "name": "foreground-suppress-settle",
+        "enabled": true,
+        "liveActivity": true,
+        "preview": true,
+        "locale": "zh",
+        "isForeground": true,
+        "nowMs": 10000,
+        "activeChatKind": "bot",
+        "activeChatId": "b1",
+        "hostId": "",
+        "bots": [
+          {
+            "id": "b1",
+            "name": "Coder",
+            "tasks": [],
+            "failures": {}
+          }
+        ],
+        "rooms": [],
+        "workBots": [],
+        "roomWorks": [],
+        "turns": [],
+        "activities": [],
+        "inbox": [],
+        "tasks": [],
+        "prev": [
+          {
+            "key": "bot:b1",
+            "targetKind": "bot",
+            "targetId": "b1",
+            "name": "Coder",
+            "character": "bot",
+            "sinceMs": 1000,
+            "stage": "command",
+            "stepsCsv": "command"
+          }
+        ],
+        "settle": null
+      },
+      "expected": {
+        "name": "foreground-suppress-settle",
+        "active": false,
+        "enabled": true,
+        "kind": "",
+        "title": "",
+        "badgeCount": 0,
+        "stage": "",
+        "stepsCsv": "",
+        "waitKindsCsv": "",
+        "waitCountsCsv": "",
+        "settleDelayMs": 0,
+        "text": "",
+        "settleKind": ""
+      }
+    }
+  ]
+}
