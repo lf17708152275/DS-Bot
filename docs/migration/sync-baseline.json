@@ -1,15 +1,15 @@
 {
-  "rnCommit": "f45bf59c9820616ed0d774d96eb2dc28f51a9288",
-  "rnCommitDate": "2026-12-11",
-  "rnTag": "v0.4.12",
-  "date": "2026-12-17",
-  "endpointCount": 88,
-  "rnFileCount": 195,
-  "demoEtsCount": 130,
-  "demoEtsLines": 58071,
+  "rnCommit": "473d9381a4c32d4b1a3bec792da1d54aae2a21b5",
+  "rnCommitDate": "2026-12-19",
+  "rnTag": "v0.4.14",
+  "date": "2026-12-20",
+  "endpointCount": 91,
+  "rnFileCount": 212,
+  "demoEtsCount": 140,
+  "demoEtsLines": 64160,
   "routeCount": 28,
-  "testCaseCount": 125,
-  "appVersion": "0.4.11",
-  "appVersionCode": 401199,
-  "notes": "v0.4.12 同步 + 缺口补齐批次收口（2026-12-17）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets（130 文件 / 58071 行，含 deepview/ 13 文件约 8100 行）。testCaseCount = ohosTest 静态 hypium it() 数（125，16 个文件；设备 aa test 实测 125 run / 0 Failure / 0 Error。分布：Parity 28 / LinkParity 20 / US1Parity 15 / US3Parity 12 / US9Parity 12 / CloudAuthParity 11 / CryptoKAT 7 / FollowupParity 6 / LinkCrypto 4 / US2Parity 4 / SidebarOrderParity 4 / DeepViewParity 2 / AlgorithmProbe 1 等）。rnFileCount = git ls-tree v0.4.12 mobile/src 全文件数（195）。routeCount 实测 router_map.json 条目（28）。appVersion/appVersionCode = 0.4.11 / 401199 —— 跟随手机 App 实际构建点（安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK；v0.4.11→v0.4.12→v0.4.13 手机端零变更，线上 APK 仍是 v0.4.11 构建的那个），不是仓库 tag；详见 04 §D-085。endpointCount 沿用 88，待下一轮盘点校正（见 03-contract-map §D-1）。旧基线：v0.4.7 / 75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104 / 2026-12-06。"
+  "testCaseCount": 160,
+  "appVersion": "0.4.14",
+  "appVersionCode": 401499,
+  "notes": "v0.4.12 → v0.4.14 同步批次收口（2026-12-20）。rnCommit/rnTag = 上游 v0.4.14（473d9381a，2026-12-19）；rnFileCount = git ls-tree v0.4.14 mobile/src 全文件数（212）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets（实测 140 文件 / 64160 行，含 deepview/ 13 文件）。testCaseCount = ohosTest 静态 hypium it() 数（160，21 个套件；新增 DraftSideSendParity 4 / NoticeLiveParity 3 等；设备实测数以 aa test 为准）。routeCount 实测 router_map.json 条目（28）。appVersion/appVersionCode = 0.4.14 / 401499 —— 跟随**手机 App 实际 APK 构建点**，不是仓库 tag：安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK（release.yml 的 Decide Android APK build scope），v0.4.12→v0.4.13 手机端零变更（v0.4.13 是桌面端版本），v0.4.14 命中 95 个手机相关文件才重打，因此线上 APK 为 0.4.14 / 401499；详见 04 §D-085。endpointCount 91 为 03-contract-map 现有端点条目（含本轮 local-agents / local-agent-models / local-agent-refresh）；旧基线：v0.4.12 / f45bf59c9 / 2026-12-11。"
 }

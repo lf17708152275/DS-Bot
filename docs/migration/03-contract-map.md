@@ -117,6 +117,11 @@
 | L1-33 | L1 | `team/app-update-store.ts` v0.4.12（semver 状态机/通道/节流） | `services/UpdateService.ets`（扩写） | 替换 | 本轮 | — | v4.0 | 单测对拍 |
 | L1-34 | L1 | `ui/tokens-core.ts`（0.4.10 新，87 行）+ `tokens.ts`（palette 新签名） | `common/Theme.ets` | 替换 | 本轮 | — | v4.0 | 单测对拍 |
 | L1-35 | L1 | `team/release-notes.ts` v0.4.12（赞助块/Alpha 预发布） | `services/UpdateService.ets` 及弹层 | 扩写 | 本轮 | — | v4.0 | 单测对拍 |
+| L1-36 | L1 | `team/live-activity.ts` v0.4.14（1203 行：四态归约 / settle 15s / tracked / steps≤4 / waitGroups） | `data/LiveActivity.ets` | 新建 | 已完成（T009~T014：16 场景 Node 直跑上游对拍；四态/settle/steps/roundSince/waitGroups/单实况；`arkts_check` 0 error） | — | v0.4.14 | 单测对拍 + 真机-系统通知 |
+| L1-37 | L1 | `team/model-picker.ts` v0.4.14（分组 / 过滤 / 当前组展开 / 本机 agent 合并 / 档位） | `data/ModelPicker.ets` | 新建 | 未开始（J-04 / T026） | `local-agents` 系 | v0.4.14 | 单测对拍 |
+| L1-38 | L1 | `screens/chat/composer-picker.ts` v0.4.14（`@` 触发 / `/` 指令 / 插入与光标） | `data/ComposerPicker.ets` | 新建 | 未开始（J-02/J-03 / T016） | — | v0.4.14 | 单测对拍 + 真机-页面 |
+| L1-39 | L1 | `screens/chat/failure-copy.ts` v0.4.14（错误码 → 文案 / 动作） | `data/FailureCopy.ets` | 新建 | 未开始（J-06 / T035） | `resume` 等 | v0.4.14 | 单测对拍 |
+| L1-40 | L1 | `screens/chat/side-send.ts` v0.4.14（侧边发送计划 / 会话消失判定） | `data/SideSend.ets` | 新建 | 未开始（J-07 / T040） | — | v0.4.14 | 单测对拍 |
 
 ### A.2 L2 · 能力调用
 
@@ -142,6 +147,8 @@
 | L2-18 | L2 | `link/src/upgrade-reject.ts`（0.4.8 新，109 行）+ `socket-close.ts`（关闭码归一化） | `link/UpgradeReject.ets` + 并入 `link/Transport.ets` | 新建 | 本轮 | — | v4.0 | 单测对拍 |
 | L2-19 | L2 | `team/upload.ts` v0.4.12（238 行：`stage-upload-*` 分块、`bot/conflict`+`expectedOffset` 续传、旧主机回退）+ `photo-bytes.ts`（39 行） | `data/api/FileApi.ets` | 替换 | 本轮 | `stage-upload-start/chunk/finish/abort`、`stage-image`/`stage-file`（回退） | v4.0 | 单测对拍 |
 | L2-20 | L2 | `team/save-image.ts` + `save-image-core.ts`（0.4.10：存系统相册） | `services/ImageSave.ets` | 新建 | 本轮（平台映射 photoAccessHelper，优先安全组件） | — | v4.0 | 真机-页面 |
+| L2-21 | L2 | `team/link.ts` v0.4.14（hello `boot/seq/revision`；`state` 代际 + forceFull） | `data/Connection.ets`、`data/api/TeamApi.ets`、`data/TeamStore.ets` | 扩写 | 进行中（T005~T007：`hello.revision` + `hostBoot` 已落；代际/forceFull 随 T021） | `hello` / `state` | v0.4.14 | 单测对拍 + 真机-链路 |
+| L2-22 | L2 | `mobile/src/team/model-picker.ts` 的本机 agent 读取（`local-agents` / `local-agent-models` / `local-agent-refresh`） | `data/api/TeamApi.ets` | 扩写 | 已完成（编译 T005：三端点 + 不支持/`bot/not-found` → 空列表归一） | `local-agents` 系 | v0.4.14 | 编译 |
 
 ### A.3 L3 · UI / 导航 / 动效
 
@@ -205,6 +212,7 @@
 | L4-13 | L4 | `PairCamera.tsx`（expo-camera） | ScanKit（`@kit.ScanKit`） | 新建 | 未开始（配对页只支持手输） | — | 0 | 真机-页面 |
 | L4-14 | L4 | `composer.tsx`、`manage.tsx`（expo-image-picker/manipulator） | `common/FilePick.ets` + ImageKit | 新建 | 已完成（真机；v2.9 起是 `DocumentViewPicker` 选 9 个任意文件，`mime/base64/name` 回传，图片走 `ImageKit` 最长边 2048 压 JPEG；**注意**：`manage.tsx` 的头像选图仍用 `photoAccessHelper`，两处入口不同是有意的） | `stage-image` / `stage-file` | 2 | 真机-页面 |
 | L4-15 | L4 | `items.tsx`（Clipboard/Haptics）· `app-version.ts` | pasteboard / vibrator / bundleManager | 新建 | 进行中（编译；`bundleManager` 已用，剪贴板/振动未接） | — | 1 | 真机-页面 |
+| L4-16 | L4 | `team/live-activity-bridge.ts`、`live-activity-native.ts`（Android 16 Live Updates / iOS ActivityKit / 小米 Focus 的**上层状态语义**） | `services/LiveView.ets`（Live View Kit：`liveViewManager`，`SystemCapability.LiveView.LiveViewService`，API 11+） | 新建 | 已完成（编译 T011：创建/更新/结束 + 能力/开关双判定 + wantAgent 深链 + 失败静默；仅前台可创建，D-088） | — | v0.4.14 | 真机-系统通知 |
 
 ---
 
@@ -232,9 +240,15 @@
 
 | 端点 | 状态 | 备注 |
 |---|---|---|
-| `hello` | ✅ | |
-| `state` | ✅ | 32 字段全解析；`mergeTeamState` 按块合并 |
+| `hello` | ✅ | v0.4.14 起回包多 `revision?`（`mobile/src/team/link.ts:59`）；手机侧同时记录 `boot` 与最新 `revision`，`boot` 变化 → 全量重建（T007/T021） |
+| `state` | ✅ | 32 字段全解析；`mergeTeamState` 按块合并。**v0.4.14 代际语义**：读请求携带「代际」（`since + gen`），旧代际的应答直接丢弃并触发重读；`forceFull`（写被拒 / 在途断链后）期间 `since=-1` 取全量，直到该时间点之后发出的读拿到全量应答才清除（T021） |
 | `avatar` | ✅ | `avatars:'ref'` 第二跳 |
+| `local-agents` | 本轮 | `{}` → `{ detected[], profiles[], custom[] }`（`model-picker.ts:51` `LocalAgentsResponse`）；能力缺失 / 未知端点 → 按「不支持」返回空列表，不报错（T005） |
+| `local-agent-models` | 本轮 | `{route}` → 本机 agent 可用模型数组（`state.models` 的 `route/...` 子集）；同上归一 |
+| `local-agent-refresh` | 本轮 | `{route?}` → 重扫本机 agent 清单并回最新 roster（同 `local-agents` 形状） |
+
+> 只读门槛：`local-agents` 系在 host 侧属于 `TEAM_ENDPOINTS`（可被配对手机调用），浏览器端由 `BROWSER_ALLOWED` fail-closed 拒绝；
+> 鸿蒙的 `common/Permissions.ets:canCallEndpoint` 照此语义实现，未知/不支持时降级为空而不是抛错。
 
 ### B.3 `data/api/NoticeApi.ets`（A 组 3）
 
@@ -278,6 +292,10 @@
 > **二进制 RPC 帧**（v0.4.10）：`stage-upload-start/chunk` 为二进制分块端点 —— RPC 帧载荷携带原始字节而非 base64 文本（`frames.ts` 帧上限/计数器对齐 v0.4.12；`data/api/Rpc.ets` 增加 `callBinary` 语义）。旧主机无这些端点时回退整段 `stage-image` / `stage-file`。
 
 ### B.7 Relay / 云端 HTTP 与深链（本轮 v0.4.12 新增）
+
+> **v0.4.14 协议层变更：无。** `link/` 目录相对 v0.4.12 只改了 `README.md`（+39/−23），
+> 传输 / 帧 / 握手 / 加密代码零变更，因此 `link/*.ets` 不需要跟随；本轮同步只动手机侧 `mobile/`
+> 与 host 的读接口语义（`hello.revision`、`state` 代际）。若后续发现确需协议调整，先登记 `04-divergence-log.md` 再改。
 
 | 契约 | 方向 | 说明 |
 |---|---|---|

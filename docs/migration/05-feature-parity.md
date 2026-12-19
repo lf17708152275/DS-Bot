@@ -30,6 +30,19 @@
 |---|---|---|---|---|---|
 | 2026-12-06 | `v0.4.7` | `75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104` | 2026-12-04 | `0.4.7 / 400799` | 当前功能台账基线；工作区干净 |
 | 2026-12-15 | `v0.4.12` | `f45bf59c9820616ed0d774d96eb2dc28f51a9288` | 2026-12-11 | `0.4.12 / 401299` | 新基线；工作区干净；`git describe --tags HEAD` = `v0.4.12`；2026-12-16 对齐完成（T040，pack.info 实查） |
+| 2026-12-20 | `v0.4.14` | `473d9381a4c32d4b1a3bec792da1d54aae2a21b5` | 2026-12-19 | `0.4.14 / 401499`（T046 落盘） | 本轮新基线；`git describe --tags --exact-match HEAD` = `v0.4.14`；765 提交 / 653 文件 / +164198 −19896；手机相关 95 文件（spec 盘点口径），实测 `mobile/` 80（+14615/−596）、`ds-bot/src/shared` 6（+894/−9）、`ds-bot/src/deep-view` 5（+608/−18）、`ds-bot/src/client` 83（含桌面共用）；`link/` 仅 `README.md`（+39/−23，无代码变更） |
+
+**APK 构建点判定（D-085）**：本轮按「是否重打手机 APK」决定对齐版本，而不是按 tag 序号。
+
+| tag | `mobile/` 相对 v0.4.12 的差异 | 判定 |
+|---|---|---|
+| `v0.4.12` | 0 文件 | 上一次实际对齐基线 |
+| `v0.4.13` | 0 文件（桌面端版本） | **未重打手机 APK**，跳过 |
+| `v0.4.14` | 80 文件（+14615/−596） | **重打手机 APK** → 手机版本 `0.4.14 / 401499` |
+
+> 依据：`v0.4.13` 的 `mobile/` 相对 `v0.4.12` 零差异（`git diff --name-only v0.4.12..v0.4.13 -- mobile/` 为空），
+> `v0.4.14` 才命中手机源码；版本源仍是 `ds-bot/package.json` 的 `version`（`0.4.14`），
+> 鸿蒙按同一 `versionCode` 算法得 `((0*1000+4)*1000+14)*100+99 = 401499`。
 
 **v0.4.7 → v0.4.12 diff 统计**（2026-12-15 实测）：
 
@@ -270,6 +283,23 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | I-03 | 纯函数对拍单测 | RN Node 测试 | `ohosTest/Parity.test.ets` | ✅ | 51/51；角色/墨色/深链/Markdown/docx | 0.4.7 | v2.8 |
 | I-04 | 版本号与安卓同步 | `mobile/app.config.js` | `AppScope/app.json5` | ✅ | `0.4.12` / `401299`（T040；版本源 `ds-bot/package.json`，pack.info 实查落包） | 0.4.12 | v0.4.12 批 |
 | I-05 | 功能复刻清单 | 本文 | 本文 | ✅ | 新建；后续安卓迭代按 §6 维护 | 0.4.7 | v3.1 |
+
+### J. v0.4.14 手机端新能力（本轮登记，未实现标 ⬜）
+
+> 本节只登记 `v0.4.12 → v0.4.14` 新增/重做的九个手机端功能域。实现完成后在本行补证据并把状态改为 ✅/🟡；
+> 平台差异（实况窗 vs 灵动岛）另见 `04-divergence-log.md`。
+
+| ID | 功能点 | 安卓 RN 源 | 鸿蒙落点 | 状态 | 证据 / 缺口 | 安卓引入 | 鸿蒙对齐 |
+|---|---|---|---|---|---|---|---|
+| J-01 | 锁屏实况（四态 / settle 15s / 单实况 / 节流） | `team/live-activity.ts`、`live-activity-bridge.ts`、`live-activity-native.ts` | `data/LiveActivity.ets`、`services/LiveView.ets`、`services/BackgroundPolicy.ets` | ✅ | T009~T014：归约纯函数（16 场景 Node 直跑上游对拍）+ Live View Kit 封装（能力缺失静默降级）+ 800ms 去抖 + ChatPage `@Monitor` 接线；`arkts_check` 0 error、build SUCCESS；真机四态待验证（D-088、T052 清单） | 0.4.14 | v0.4.14 批 |
+| J-02 | `@` 提及与成员候选 | `screens/chat/composer-picker.ts`（0.4.14 新增） | `data/ComposerPicker.ets`、`view/Composer.ets` | ✅ | T015~T019：触发/过滤/插入/光标纯函数（13 触发 / 7 提及 / 8 指令，Node 直跑对拍）；`Composer` 卡内候选面板（maxHeight 204、44 行高、28 图标）；群聊含 all/everyone/所有人/全体，单聊规则不同；`ComposerPickerParity` 6 用例 | 0.4.14 | v0.4.14 批 |
+| J-03 | `/` 指令候选与本地指令 | `screens/chat/composer-picker.ts` | `data/ComposerPicker.ets`、`pages/ChatPage.ets` | ✅ | T016~T019：`/side`（异步开旁聊）、日程、详情、记忆本地执行不发网络请求；主机指令走普通发送；提交清草稿、`shouldOpenSide` 自动开侧栏；与 J-02 同套对拍 | 0.4.14 | v0.4.14 批 |
+| J-04 | 模型选择菜单（分组/搜索/本机 agent/思考档位） | `team/model-picker.ts`、`screens/model-menu.tsx` | `data/ModelPicker.ets`、`view/ModelMenu.ets` | ✅ | T025~T029：按供应商分组、当前组展开、跨组搜索、同名供应商消歧、本机 CLI agent 合并与「未登录」标识、档位排序/停点、只读 0.45 置灰；`ModelPickerParity` 5 用例 | 0.4.14 | v0.4.14 批 |
+| J-05 | 群权限只读保护 | `group-permissions.test.ts`、`screens/manage.tsx` | `view/MgmtUI.ets`、`pages/mgmt/GroupSettingsPage.ets` | ✅ | T030~T033：`MgmtUI` 四类控件统一 `disabled`（0.45 + 点击无效）；只读透传；危险确认执行前重读只读态，只读则仅失效不关窗（plan D6）；`PermissionGuardParity` 4 用例 | 0.4.14 | v0.4.14 批 |
+| J-06 | 失败说明与损坏会话恢复 | `screens/chat/failure-copy.ts` | `data/FailureCopy.ets`、`view/ChatItems.ets` | ✅ | T034~T038：21 文案 + blockedActions + offersModelFix + 18 卡动作 + blocked/current 判定（Node 直跑对拍）；失败卡按钮（换密钥/充值/继续/换模型）上抛 ChatPage 执行；错误空态含恢复引导且不删原始数据；差 `cardFailureReasonText` 抑制规则（D-095） | 0.4.14 | v0.4.14 批 |
+| J-07 | 侧边发送与草稿隔离 | `screens/chat/side-send.ts`、`chat/draft-text.ts` | `data/SideSend.ets`、`data/DraftState.ets`、`pages/ChatPage.ets` | ✅ | T039~T042：草稿版本号/订阅/`clearDraftTextIfUnchanged`/按会话键隔离；`/side` 在途锁（同会话仅一提交、迟到释放无效）；`SidePage` 按旁聊键隔离 + `sideSendPlan`（new/ask/loading/gone）与消失判定保留草稿；`DraftSideSendParity` 4 用例 | 0.4.14 | v0.4.14 批 |
+| J-08 | 状态同步可靠性（代际 / forceFull / boot 重建 / 写队列） | `team/link.ts`（+194/−26） | `data/TeamStore.ets`、`data/Connection.ets` | ✅ | T020~T024：`data/SyncGeneration.ets` 完整移植 ask/apply/requireFull/rebuild/handshake/detach/onRevisionEvent；写按端点串行；旧代际作废、boot 变化重建、`bootUnknown` 兜底；`SyncGenerationParity` 2 用例（8 场景 + 4 组写队列）；乐观回滚缺口 D-091 | 0.4.14 | v0.4.14 批 |
+| J-09 | 长历史会话性能 | `screens/chat/rows.ts`、`team/link.ts` | `pages/ChatPage.ets` | ✅ | T023：`ChatWindowCache`（older/pageItems/cursor/sessionId，上限 8、NRU）增量合并、空页不吞已显示尾部、切会话恢复窗口不重置；≥1 万条首屏/掉帧待真机（T052/NFR-001） | 0.4.14 | v0.4.14 批 |
 
 ---
 

@@ -1919,3 +1919,177 @@ Google 四色徽标无黑边、GitHub 图标正常。`arkts_check` 130 文件 0 
 
 > 横向提示：**任何从 RN `react-native-svg` 搬来的图标**都按本条目三条坑处理，
 > 不要再走 `Shape + viewPort` 的写法（本项目 `view/CharacterMark.ets` 等自绘 Canvas 不受影响）。
+
+### D-088：实况窗（Live View Kit）承载「灵动岛 / Live Activity」的映射与缺口
+
+**背景**：v0.4.14 上游把锁屏实况抽象成纯状态语义（`team/live-activity.ts`：四态 / settle 15s /
+单实况 / steps / 等待分组），平台原生实现分三套（iOS ActivityKit、Android 16 Live Updates、小米 Focus）。
+鸿蒙用 **Live View Kit 的本地实况窗**（`liveViewManager`，`SystemCapability.LiveView.LiveViewService`）承载。
+
+**映射（已实现，T010~T013）**：
+
+| 上游字段 | 鸿蒙落点 | 说明 |
+|---|---|---|
+| `kind` 四态 | `LiveView` 卡片标题 + 胶囊文案 | running/waiting/done/failed 的 chip 取上游 zh 实际渲染值 |
+| `title` / `text` / `publicText` | `PrimaryData.title` / `content[0].text` | 预览关闭时只出 `publicText`（不泄露会话内容） |
+| `chip` / `accentHex` | `TextCapsule.title` / `backgroundColor` | 颜色转 `#AARRGGBB`（系统要求 alpha） |
+| `deepLink` | `PrimaryData.clickAction`（WantAgent → EntryAbility，uri=`dsbot://open?...`） | 创建时 clickAction 必填，拿不到就静默不出实况 |
+| `badgeCount` / `waitGroups` / `stage` / `steps` | 保留在 `LivePayload`，**暂不呈现** | 系统模板没有等价「步进条 / 多格统计」，只做文字摘要 |
+| `character` / `avatarColor` | 保留在模型，**暂不呈现** | Live View Kit 图标只能取 rawfile/应用 icon，不能按会话动态换剪影 |
+| settle 15s | `keepTime=15` + `BackgroundPolicy.armSettleTimer` | 到点 `stopLiveView` |
+
+**平台差异（登记，不当作 bug）**：
+
+1. **创建只能在前台**：系统要求应用在前台产生服务合约才能 `startLiveView`；退后台后只能
+   `updateLiveView`。因此「用户一开始就在后台、Bot 才开跑」不会新建实况（与上游 iOS 的
+   `ActivityKit` 也要求前台启动一致）。
+2. **场景权益**：`LiveView.event` 取 `PROGRESS`（进度类）。正式上架前需按华为「实况窗权益说明」
+   申请对应场景权益；未获权益时 `startLiveView` 返回错误 → 已按 D1 静默降级，不影响主流程。
+3. **文字头像/角标**：系统模板不支持动态角色剪影与多格角标，按上表只保留在模型里。
+4. **语言**：`workPhrase`（`data/WorkMarks.ets`）按既有口径固定 zh（D-076）；`LiveActivity` 的
+   标题/阶段/等待分组有 zh/en 两套，但步骤短语在 en 下仍是 zh。属既定偏离，待 `common/I18n` 统一。
+5. **头像墨色**：上游用 `lookOf(bot).color`（含渐变取中停靠点）；鸿蒙只接受 `Bot.color` 的 6 位 hex，
+   非 hex 时不出 `avatarColor`（呈现层回退）。避免为了一个不呈现的字段引入整套 ink 计算。
+
+**验证**：`tools/parity/gen-live-activity-parity.mjs` 直跑上游 16 场景；`LiveActivityParity.test.ets`
+逐字段对拍；`arkts_check` 0 error；`devecocli build` 与 `devecocli build --modules entry@ohosTest` 均 BUILD SUCCESSFUL。
+真机实况展示（锁屏四态、15s 消失）列入 `07-device-checklist-v0.4.14.md`（T052）。
+
+### D-089：`literalSpans` 只移植「选择器相关」的代码/围栏/链接规则
+**背景**：上游 `shared/mentions.js` 的 `literalSpans` 是给 host 路由 + 手机气泡共用的完整
+CommonMark 扫描器（含引用标签 `references`、反引号 run 索引、围栏列表/引用前缀）。手机
+`composer-picker.ts` 只用它判断「光标是否落在代码/围栏/Markdown 链接里」。
+**实现**：`data/ComposerPicker.ets` 移植了围栏（含 `>`/列表前缀）、行内代码（同长度反引号匹配）、
+`[...](...)` / `[...][ref]` 链接、转义跳过；**不移植** `referenceSpans`（composer 不传 references）
+与反引号 run 索引优化（改为线性查找，输入为单行输入框文本，规模可忽略）。
+**影响**：`activeComposerTrigger` / `applyMentionInsert` 在代码/围栏/链接内的行为与上游一致；
+引用标签不在输入框路径上，无差异。若后续在气泡渲染复用它，需要补 `referenceSpans`。
+
+### D-090：`/side` 提交在鸿蒙端即时清空输入框，不等异步建旁聊
+**背景**：上游 `composer.tsx:544-567` 先 `acquireSideSubmitLock`，`await onSlashAction` 成功后
+用 `reconcileSubmittedSlashDraft` 只在「内容未被改动」时清空；失败保留草稿。
+**实现**：ArkTS 的 `@Event onSlashAction` 是同步回调，`ChatPage.runSideQuestion` 异步执行
+`side-ask`；`Composer.submit()` 在本地指令（含 `/side`）命中时立即清空输入框，
+`reconcileSubmittedSlashDraft` 仍以纯函数形式提供（T019 对拍覆盖），但当前 UI 路径未接
+「失败回填草稿」。失败通过 `ChatPage.fileError` 显示，草稿已清空。
+**影响**：提交成功体验与上游一致（清空 + 自动开侧栏）；`/side` 网络失败时需要用户重输。
+待 US7（草稿版本/侧边发送）接入草稿存储后，改为「成功才清、未改动才清」的完整流程。
+
+### D-091：同步代际用纯模型承载，写失败不做本地乐观回滚
+**背景**：上游 `link.ts` 在 `call()` 里对 `OPTIMISTIC` 端点先 `optimistic(prev, …)` 显示猜测，
+失败时回滚到 `confirmed` 并 `requireFull()`。鸿蒙端各管理动作目前都是「等 host 回包再刷新」，
+没有本地乐观猜测层。
+**实现**：`data/SyncGeneration.ets` 完整移植 `ask/apply/requireFull/rebuild/handshake/detach/
+onRevisionEvent` 的判定（T020 对拍 8 场景）。写入路径 `TeamStore.callRawState` 按端点串行，
+写回包带 `askedGen/askedSince`；未被采用的 state 触发 `requireFull + poll`，没带 state 也触发重读。
+由于没有乐观猜测，`detach(hadWrites)` 只在确有在途写时要求全量（防止「写可能已到/未到」）。
+**影响**：断链/降级 revision/重启/并发写的收敛与上游一致；差别仅在于写失败时不会先显示再回滚
+（用户看到的是 host 的最终真相，表现为「慢一拍」而不是「闪回」）。
+
+### D-092：`TextAreaController.caretPosition` 的机型能力提示
+**背景**：`Composer` 选中候选后要把光标落到插入文本末尾。ArkUI 用 `TextAreaController`
+的 `caretPosition`；构建提示「not supported on all devices」。
+**实现**：保留 `TextAreaController`（无替代 API；`TextArea` 的 `text` 绑定已负责内容）。
+能力缺失的机型上插入文本仍正确，只是光标可能留在末尾/原处；`estimateCaretAfterEdit`
+仍用于触发检测。待真机清单（T052）覆盖一次。
+
+### D-093：实况对拍 harness 补 inbox 空块与单实况断言（X1 修复）
+**背景**：设备实测 `LiveActivityParity` 两处失败——`scenesMatchRn`（settle-failed 得到 `waiting` 期望 `failed`）
+与 `oneLiveActivityAtATime`。
+**根因**：
+1. `scenesMatchRn`：测试构造 `TeamState` 时**只在有 inbox 项时**才设 `team.inbox`；生成器
+   `toUpstreamTeam` 恒带 `inbox: { items: [] }`。不带 inbox 时 `pendingItemsOf` 走 `fromTeam`，
+   把 `bot.blocked` 变成一条 `fix` 待办 → 归约按「优先等待」出 `waiting`；带空 inbox 则空 → 走 settle `failed`。
+2. `oneLiveActivityAtATime`：断言 `snapshot.tracked.length <= 1`，但上游 running/waiting 分支
+   `nextSnapshot.tracked = activeEntries.map(...)` 本就可多条（用于下一回合 steps 追踪）。
+   「只保留一条实况」指的是**呈现层单一 payload**，不是 snapshot 追踪表。
+**修法**：`LiveActivityParity.test.ets` 恒构造 `team.inbox`（对齐生成器）；单实况断言改为
+「settle 与 tracked 互斥、`payload.active` ⇔ 有其一」。`data/LiveActivity.ets` 无改动——有无 inbox
+两种模式都与上游一致，缺陷只在 harness 构造。
+**验证**：重跑 `gen-live-activity-parity.mjs` 后 `aa test -s class LiveActivityParity` 全绿（详见提交说明）。
+
+### D-094：模型菜单复用 `state.models`，档位由 `efforts` 端点单独取
+**背景**：上游 `ModelItem` 带 `id / providerName / needsKey / reasoning`；鸿蒙 `Parse` 的 `state.models`
+只保留 `ref / name / provider / providerName`（`ModelRef`）。
+**实现**：`data/ModelPicker.ets` 定义纯 `ModelItem`；菜单从 `ModelRef` 补 `id=ref 末段`、
+`provider=ref 前缀`、`efforts/defaultEffort` 由 `mgmt.efforts(currentRef)` 单独取；本机 agent 模型经
+`local-agent-models` 并入 `extraModels`。`isLocalRoute` 按 `agent-routes.js` 的 `AGENT_BADGES` 搬（含 `local-acp-*`
+与 `@profile`）。
+**影响**：分组/过滤/当前组/档位排序/本机 agent 合并与上游一致（T025/T029 对拍）；差别仅是
+reasoning 不内嵌在 roster，而是按当前模型单独查询（上游同一时刻也只展示当前档位）。
+
+### D-095：失败卡「原因行」直接取上游 message，未移植 `cardFailureReasonText`
+**背景**：上游 `FailureBody` 用 `cardFailureReasonText(message, code, status)` 决定是否把 message
+当作原因行展示；鸿蒙未移植该纯函数。
+**实现**：`view/ChatItems.ets:FailureCard` 的 `reason` 直接取 `currentChatFailure(...).message`
+（空则不显示）；标题仍由 `data/FailureCopy.failureText` 按 code/status 生成。另：`blockedActions(code, provider)`
+以 `provider` 入参参与 topUp 判定（上游用 `blocked.provider`），调用方（含对拍）传同一值，语义等价。
+**影响**：原因行在「message 是本地化 detail」时与上游一致；若上游在个别 code 下抑制 message，
+鸿蒙会多显示一行原始 message。待补 `cardFailureReasonText` 后 1:1。
+
+### D-096：草稿 store 由 Composer 驱动，`/side` 锁跨异步持锁
+**背景**：RN `composer.tsx` 用 `useEffect + subscribeDraftText` 订阅共享 store，`changeText`
+每次写 `keepDraftText`；`/side` 的 `acquireSideSubmitLock` 持有到 `await onSlashAction` 完成，
+成功后用 `reconcileSubmittedSlashDraft` 仅在「内容/版本未变」时清草稿。
+**实现**：ArkTS 没有 hook：`Composer` 在 `aboutToAppear` 显式 `bindDraft`（读快照 + 订阅），
+`@Monitor('chatKey')` 换会话时先退订再绑新键；`changeText()` 统一写穿（含 `estimateCaretAfterEdit`）。
+`onSlashAction` 回调类型由 `void` 改为 `Promise<void>`，`/side` 分支在 `.then/.catch/.finally` 中持锁、
+补 `clearDraftTextIfUnchanged`。`SidePage` 用同一 store，键为 `side:<botId>:<chatId|new>`，切旁聊
+即换草稿；发送走 `sideSendPlan`（new/ask/loading/gone），`sideChatGone` 以 `seenIds` 为证据，
+已关闭时保留草稿并提示。
+**影响**：主会话与侧栏、以及侧栏内多个旁聊的草稿互不串台；同一会话连点 `/side` 只发一次。
+与 RN 的差异仅在「订阅是显式绑定而非 hook 自动清理」，语义一致。
+
+### D-097：通知与实况共用一份归约，节流窗口 = 上游 800ms + FR-003 1s 下限
+**背景**：RN 前台由 `syncLiveActivityFromTeam` 归约，后台 keepalive 路径用 `BG_LIVE_DEBOUNCE_MS = 800`
+去抖后轮询 `state` 再归约；通知（`deliverSystemNotice`）与实况共享同一份 `NotifyPrefs`。
+**实现**：鸿蒙只有 `BackgroundPolicy` 一处归约 + 一处节流；`data/LiveActivity` 新增
+`LIVE_DEBOUNCE_MS = 800`、`LIVE_MIN_INTERVAL_MS = 1000` 与纯函数 `liveRefreshDelay`，
+`NoticeCenter.setPref(enabled/liveActivity/preview)` 通过 `setLiveHooks` 请求刷新或立即清除，
+自己不再另算实况。800ms 取自上游后台去抖；1s 下限是 spec FR-003（「不超过约 1 秒一次」）的
+补充约束，属既定偏离（上游前台没有显式最小间隔）。
+**影响**：后台状态变化不会高频刷新；关闭总开关/实况开关立即无实况，无第二条判定源。
+
+### D-098：通知设置页保留鸿蒙专属行与「实时活动」开关映射
+**背景**：上游 `NotificationsSettings.tsx` 分 iOS/Android 两套：iOS 是「动态岛与实时活动」，
+Android 是「实时更新与灵动岛」；另有通知渠道/UnifiedPush/后台模式等平台专属行。
+**实现**：鸿蒙页保留「系统权限（系统通知 + 投递情况）」与「静默规则」两块平台专属说明，
+提醒类型逐项对齐上游键值（通知 / 等你处理 / 回复与任务完成 / 群聊消息 / 显示消息预览 / 应用内横幅），
+实时活动段用上游 iOS 分支的 `Live Activities`（zh=实时活动）；打开实时活动会顺带打开通知总开关
+（对齐上游 `notifyEnabled:'on'`）。文案由 `tr(zh,en)` 取上游 `ui/i18n.ts` 的实际渲染值。
+**影响**：`Off` 的 zh 取上游实际值「关」（而非「关闭」）；「投递情况」是鸿蒙自有用例行，
+上游无对应键，保留中文描述。渠道/UnifiedPush/后台模式按既有 D-015/10-*.md 决策不迁移。
+
+### D-099：v0.4.14 残留清理（T049）
+**背景**：沿 D-041 的审计方式扫描未使用 import / 死导出。脚本命中项分两类：
+路由 `@Builder`（由 `router_map.json` 的 `buildMethod` 字符串引用）与单测专用导出，均保留。
+**删除**（主模块内确认零引用）：`common/Permissions.ets` 的 `LOCAL_AGENT_ENDPOINTS`、
+`isLocalAgentEndpoint`、`canReadLocalAgents`；`data/ComposerPicker.ets` 的 `ComposerPickerResult`、
+`pickerFor`；`data/LiveActivity.ets` 的 `primaryTracked`、`snapshotActive`、`lastStepOf` 与私有
+`lastString`；另删除未使用 import：`data/ModelPicker.ets:EffortChoice`、`view/SignalDot.ets` 的
+`FontSize/Space`、`deepview/core/Views.ets` 的 `REMOVED_CHART_KINDS/REMOVED_COMPONENT_TYPES`。
+**未动**：其余历史死导出（`data/Activity`、`Pending`、`WorkMarks`、`FileApi`、`deepview`、`link/Frames`
+等）不属本轮改造路径，留待独立清理批次，避免扩大回归面。
+**验证**：`devecocli build` 与 `--modules entry@ohosTest` 均 BUILD SUCCESSFUL；`arkts_check` 0 error。
+
+### D-100：`sideChatGone` 在全量状态缺该 bot 列表时判定为「已消失」（T056 单测修复）
+**背景**：设备运行 `aa test` 全量单测时 `DraftSideSendParity.sideChatGoneTruthTable` 失败：上游
+`side-send.ts` 的判定是 `!(Array.isArray(list) && list.some(...))`，即**全量状态里该 bot 的
+`sideChats[botId]` 缺失或不是数组时也视为「消失」**；鸿蒙早期实现把这两种情况当「列表还没追上」
+返回 `false`（不消失）。
+**实现**：`data/SideSend.ets:sideChatGone` 将 `list` 为 `null/undefined/非数组` 的分支由 `return false`
+改为 `return true`，与上游 `!(Array.isArray(list) && list.some(...))` 语义完全对齐；其余分支
+（列表里有它→false、本次见过→true、数组内逐个比对）不变。
+**影响**：旁聊被移除且全量状态已确认不含它时，`SidePage` 能正确进入 `gone` 态并保留草稿提示，
+不再误判为 loading/继续发送。修复后重装重跑 `aa test`：Tests run 160 / Failure 0 / Error 0。
+
+### D-101：Live View Kit 创建实况的必填参数（T057 US1 修复，401 错误）
+**背景**：设备日志中 `startLiveView` 连续返回 401 系列错误，实况无法创建。对照
+`@hms.core.liveview.liveViewManager.d.ts`，`LAYOUT_TYPE_PROGRESS` 场景对若干字段有强制约束。
+**实现**（`services/LiveView.ets`）：补齐系统必填字段——`layoutData` 必须是
+`ProgressLayout`（`layoutType: LAYOUT_TYPE_PROGRESS`）；`nodeIcons` 必须为 2~5 个节点图标，
+缺省补 `[NODE_ICON, NODE_ICON]`；`capsule.icon` 缺失补 `NODE_ICON`；空串字段用 `safeText`/`safeChip`
+回退到标题。新增 `resources/rawfile/liveview_node.png` 作为节点/胶囊图标。
+**影响**：实况创建成功（日志 `LiveView: startLiveView ok id=4101`），通知中心可见实况卡片
+（Bot 名 + 当前阶段），能力不可用或用户关闭时仍按既有逻辑静默降级。
+
