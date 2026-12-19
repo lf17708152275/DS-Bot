@@ -1,4 +1,4 @@
-﻿import { Palette, FontSize, Space } from '../common/Theme';
+﻿import { Palette } from '../common/Theme';
 
 @ComponentV2
 export struct SignalDot {

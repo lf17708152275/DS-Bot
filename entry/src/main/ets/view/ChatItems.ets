@@ -1299,3 +1299,118 @@ struct ChatPhotoViewer {
     .backgroundColor(Color.Black)
   }
 }
+
+/**
+ * 失败卡片（RN `chat/pending-cards.tsx:FailureBody`）：一段失败的原因 + 可执行按钮。
+ * 按钮按上游 `failureCardActions` 决定（换模型 / 继续）；充值 / 换密钥用于卡死卡复用。
+ */
+@ComponentV2
+export struct FailureCard {
+  @Param palette: Palette = new Palette();
+  @Param title: string = '';
+  @Param reason: string = '';
+  @Param modelFix: boolean = false;
+  @Param resume: boolean = false;
+  @Param topUp: boolean = false;
+  @Param showKey: boolean = false;
+  @Param keyLabel: string = '';
+  @Param busy: boolean = false;
+  @Event onModelFix: () => void = () => undefined;
+  @Event onResume: () => void = () => undefined;
+  @Event onTopUp: () => void = () => undefined;
+  @Event onKey: () => void = () => undefined;
+
+  @Builder
+  actionButton(label: string, primary: boolean) {
+    Text(label)
+      .fontSize(FontSize.small)
+      .fontColor(primary ? this.palette.card : this.palette.ink)
+      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+      .backgroundColor(primary ? this.palette.accent : this.palette.hover)
+      .borderRadius(8)
+      .opacity(this.busy ? 0.5 : 1)
+  }
+
+  build() {
+    Column({ space: Space.xs }) {
+      Text(this.title)
+        .fontSize(FontSize.body)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.danger)
+        .width('100%')
+      if (this.reason.length > 0) {
+        Text(this.reason)
+          .fontSize(FontSize.small)
+          .fontColor(this.palette.ink2)
+          .width('100%')
+      }
+      Row({ space: Space.sm }) {
+        if (this.showKey) {
+          Text(this.keyLabel.length > 0 ? this.keyLabel : '换密钥')
+            .fontSize(FontSize.small)
+            .fontColor(this.palette.card)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor(this.palette.accent)
+            .borderRadius(8)
+            .opacity(this.busy ? 0.5 : 1)
+            .onClick(() => {
+              if (!this.busy) {
+                this.onKey();
+              }
+            })
+        }
+        if (this.topUp) {
+          Text('去充值 ↗')
+            .fontSize(FontSize.small)
+            .fontColor(this.palette.card)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor(this.palette.accent)
+            .borderRadius(8)
+            .opacity(this.busy ? 0.5 : 1)
+            .onClick(() => {
+              if (!this.busy) {
+                this.onTopUp();
+              }
+            })
+        }
+        if (this.resume) {
+          Text(this.busy ? '继续中…' : '继续')
+            .fontSize(FontSize.small)
+            .fontColor(!this.modelFix && !this.showKey && !this.topUp ? this.palette.card : this.palette.ink)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor(!this.modelFix && !this.showKey && !this.topUp ? this.palette.accent : this.palette.hover)
+            .borderRadius(8)
+            .opacity(this.busy ? 0.5 : 1)
+            .onClick(() => {
+              if (!this.busy) {
+                this.onResume();
+              }
+            })
+        }
+        if (this.modelFix) {
+          Text('换个模型')
+            .fontSize(FontSize.small)
+            .fontColor(this.palette.ink)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor(this.palette.hover)
+            .borderRadius(8)
+            .opacity(this.busy ? 0.5 : 1)
+            .onClick(() => {
+              if (!this.busy) {
+                this.onModelFix();
+              }
+            })
+        }
+      }
+      .width('100%')
+      .margin({ top: Space.xs })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: Space.md, right: Space.md, top: Space.sm, bottom: Space.sm })
+    .backgroundColor(this.palette.card)
+    .borderRadius(12)
+    .border({ width: 0.5, color: this.palette.line })
+    .margin({ left: Space.lg, right: Space.lg, top: Space.xs, bottom: Space.xs })
+  }
+}

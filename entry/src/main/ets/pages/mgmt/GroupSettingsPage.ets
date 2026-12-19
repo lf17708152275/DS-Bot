@@ -65,6 +65,11 @@ export struct GroupSettingsPage {
     return this.app.colors();
   }
 
+  /** 主机只读态（`hello.readOnly`）：透传 disabled 到全部权限项与危险确认。 */
+  private isReadOnly(): boolean {
+    return this.store.hello !== undefined && this.store.hello.readOnly;
+  }
+
   private roomOrUndefined(): Room | undefined {
     const team = this.store.team;
     if (team === undefined || team.rooms === undefined) {
@@ -163,7 +168,7 @@ export struct GroupSettingsPage {
   }
 
   private async runWrite(work: () => Promise<void>): Promise<void> {
-    if (this.busy) {
+    if (this.busy || this.isReadOnly()) {
       return;
     }
     this.busy = true;
@@ -265,7 +270,7 @@ export struct GroupSettingsPage {
 
   /** 上传群头像（RN `manage.tsx:650-659` 的 `upload()`）。取消选择 = 什么都不做。 */
   private async uploadAvatar(): Promise<void> {
-    if (this.busy || !this.canSetAvatar()) {
+    if (this.busy || this.isReadOnly() || !this.canSetAvatar()) {
       return;
     }
     this.photoError = '';
@@ -337,9 +342,9 @@ export struct GroupSettingsPage {
           ring: this.colors().bg
         })
       }
-      .opacity(this.canSetAvatar() ? 1 : 0.45)
+      .opacity(this.canSetAvatar() && !this.isReadOnly() ? 1 : 0.45)
       .onClick(() => {
-        if (this.canSetAvatar()) {
+        if (this.canSetAvatar() && !this.isReadOnly()) {
           this.uploadAvatar();
         }
       })
@@ -377,14 +382,16 @@ export struct GroupSettingsPage {
           } })
         if (this.canSetAvatar()) {
           MgmtDivider({ app: this.app })
-          MgmtRow({ app: this.app, label: '上传群头像', showChevron: true, onTap: () => {
-            this.uploadAvatar();
-          } })
+          MgmtRow({ app: this.app, label: '上传群头像', showChevron: true, disabled: this.isReadOnly(),
+            onTap: () => {
+              this.uploadAvatar();
+            } })
           if (this.hasAvatar(room)) {
             MgmtDivider({ app: this.app })
-            MgmtRow({ app: this.app, label: '移除群头像', showChevron: true, onTap: () => {
-              this.removeAvatar(room);
-            } })
+            MgmtRow({ app: this.app, label: '移除群头像', showChevron: true, disabled: this.isReadOnly(),
+              onTap: () => {
+                this.removeAvatar(room);
+              } })
           }
         }
         MgmtDivider({ app: this.app })
@@ -402,6 +409,7 @@ export struct GroupSettingsPage {
     MgmtSectionTitle({ app: this.app, label: '谁会回答' })
     MgmtCard() {
       MgmtSegmented({ app: this.app, options: MODE_OPTIONS, value: this.currentMode(room),
+        disabled: this.isReadOnly(),
         onPick: (id: string) => {
           this.pickMode(id);
         } })
@@ -413,7 +421,8 @@ export struct GroupSettingsPage {
     MgmtSectionTitle({ app: this.app, label: '工作目录' })
     MgmtCard() {
       MgmtRow({ app: this.app, label: '工作目录',
-        value: room.workDir.length > 0 ? room.workDir : '每个成员各自的目录', showChevron: true, onTap: () => {
+        value: room.workDir.length > 0 ? room.workDir : '每个成员各自的目录', showChevron: true,
+        disabled: this.isReadOnly(), onTap: () => {
           this.openFolder(room);
         } })
     }
@@ -489,6 +498,7 @@ export struct GroupSettingsPage {
             .width('100%')
             .constraintSize({ minHeight: 52 })
             .padding({ left: Space.lg, right: Space.lg, top: Space.xs, bottom: Space.xs })
+            .opacity(this.isReadOnly() ? 0.45 : 1)
           }
           .width('100%')
         }, (bot: Bot) => 'gs-member:' + bot.id)
@@ -515,9 +525,12 @@ export struct GroupSettingsPage {
 
       MgmtSectionTitle({ app: this.app, label: '危险操作' })
       MgmtCard() {
-        MgmtDangerRow({ app: this.app, label: '删除群', busy: this.busy, onConfirm: () => {
-          this.deleteRoom(room);
-        } })
+        MgmtDangerRow({ app: this.app, label: '删除群', busy: this.busy,
+          disabled: this.isReadOnly(),
+          guard: (): boolean => this.isReadOnly(),
+          onConfirm: () => {
+            this.deleteRoom(room);
+          } })
       }
       Column().height(40)
     }

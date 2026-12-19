@@ -27,6 +27,17 @@ import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, PickedAttachment,
 import { LinkAbortSignal } from '../link/Abort';
 import { TeamStore } from '../data/TeamStore';
 import { IconClose, IconFile } from './Icons';
+import { AvatarView } from './Avatar';
+import {
+  ComposerContext, ComposerPickerItem, ComposerTrigger, EditResult, LocalSlashAction, LocalSlashErrors,
+  activeComposerTrigger, applyMentionInsert, applyTriggerText, buildMentionItems, buildSlashItems,
+  composerTriggerKey, estimateCaretAfterEdit, mentionCandidates, parseLocalSlashSubmit,
+  reconcileSubmittedSlashDraft
+} from '../data/ComposerPicker';
+import {
+  DraftSnapshot, acquireSideSubmitLock, clearDraftTextIfUnchanged,
+  draftSnapshotOf, draftTextOf, draftVersionOf, keepDraftText, subscribeDraftText
+} from '../data/DraftState';
 
 /** RN `DEFAULT_MAX_IMAGE_BYTES`：host 没给 `imageLimits` 时的图片上限。 */
 export const DEFAULT_MAX_IMAGE_BYTES: number = 16 * 1024 * 1024;
@@ -57,9 +68,21 @@ export struct Composer {
   /** host 给的上限（`team.imageLimits`）；调用方已回退默认值。 */
   @Param maxImageBytes: number = DEFAULT_MAX_IMAGE_BYTES;
   @Param maxFileBytes: number = DEFAULT_MAX_FILE_BYTES;
+  /** 选择器上下文（@ 提及 / `/` 指令的候选来源由 ChatPage 从 TeamState 算好）。 */
+  @Param pickerCtx: ComposerContext = new ComposerContext();
+  @Param dark: boolean = false;
   @Event onSend: (text: string, attachments: DraftAttachment[]) => void =
     (text: string, attachments: DraftAttachment[]): void => undefined;
+  /** 本地 `/` 指令（侧栏/日程/详情/记忆）；由 ChatPage 执行，返回 Promise 以便 `/side` 锁跨异步。 */
+  @Event onSlashAction: (action: LocalSlashAction) => Promise<void> =
+    (action: LocalSlashAction): Promise<void> => Promise.resolve();
   @Local value: string = '';
+  /** 光标（`onTextSelectionChange` 更新；同步编辑时由 diff 估算）。 */
+  @Local caret: number = 0;
+  @Local pickerTrigger: ComposerTrigger | undefined = undefined;
+  @Local pickerItems: ComposerPickerItem[] = [];
+  /** 已 Esc 关闭的 token（新 token 自动重开）。 */
+  @Local dismissedTrigger: string = '';
   @Local attaches: DraftAttachment[] = [];
   /** 选取/压缩进行中（RN `preparing`）：条带尾部的加载格。 */
   @Local preparing: boolean = false;
@@ -68,27 +91,168 @@ export struct Composer {
 
   /** RN `mountedRef`：卸载后不再写状态，但清理照跑。 */
   private mounted: boolean = true;
+  private controller: TextAreaController = new TextAreaController();
   /** RN `activeUploadsRef`：在途预暂存路数（≤2）。 */
   private activeUploads: number = 0;
   /** RN `pendingQueueRef`：排队等预暂存的条目 id。 */
   private pendingQueue: string[] = [];
   /** RN `transferredIdsRef`：已随发送移交 outbox 的条目 id，卸载清理时跳过。 */
   private transferredIds: Set<string> = new Set<string>();
+  /** 当前绑定的草稿版本（RN `draftVersionRef`），用于判定订阅快照是否本机已写。 */
+  private draftVersion: number = 0;
+  /** 上一个绑定的会话键：`@Monitor('chatKey')` 后据此换草稿。 */
+  private boundChatKey: string = '';
+  /** 草稿订阅退订闭包。 */
+  private draftUnsubscribe: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
     this.mounted = true;
+    this.bindDraft(this.chatKey);
   }
 
   aboutToDisappear(): void {
     // RN composer.tsx:92-109：卸载时中止并清掉一切未移交的草稿附件。
     this.mounted = false;
     this.discardAttachments();
+    this.unbindDraft();
   }
 
-  /** RN `key={chatKey}` 的重挂语义：换会话 = 卸载旧的（丢弃草稿）。 */
+  /** RN `key={chatKey}` 的重挂语义：换会话 = 卸载旧的（丢弃附件草稿），换成新会话草稿。 */
   @Monitor('chatKey')
   onChatKeyChange(): void {
     this.discardAttachments();
+    this.dismissAllPicker();
+    this.unbindDraft();
+    this.bindDraft(this.chatKey);
+  }
+
+  // ------------------------------------------------------------ 草稿 store（v0.4.14）
+
+  /** 绑定某会话的草稿：读初始值 + 订阅（RN composer.tsx:366-386）。 */
+  private bindDraft(chatKey: string): void {
+    this.boundChatKey = chatKey;
+    const initial: DraftSnapshot = draftSnapshotOf(chatKey);
+    this.value = initial.text;
+    this.caret = initial.text.length;
+    this.draftVersion = initial.version;
+    this.draftUnsubscribe = subscribeDraftText(chatKey,
+      (snapshot: DraftSnapshot, expectedText: string | undefined): void => {
+        this.syncFromDraft(snapshot, expectedText);
+      });
+    if (this.value.length > 0) {
+      this.refreshPicker();
+    }
+  }
+
+  private unbindDraft(): void {
+    const off = this.draftUnsubscribe;
+    this.draftUnsubscribe = undefined;
+    if (off !== undefined) {
+      off();
+    }
+  }
+
+  /**
+   * 存储里的草稿变了（RN `syncFromStore`）：本机写过的版本直接追上；文本一致只更版本；
+   * 清理回调带了「期望文本」时，本机内容已被改过就不覆盖。
+   */
+  private syncFromDraft(snapshot: DraftSnapshot, expectedText: string | undefined): void {
+    if (snapshot.version === this.draftVersion) {
+      return;
+    }
+    if (snapshot.text === this.value) {
+      this.draftVersion = snapshot.version;
+      return;
+    }
+    if (expectedText !== undefined && this.value !== expectedText) {
+      return;
+    }
+    this.draftVersion = snapshot.version;
+    this.value = snapshot.text;
+    this.caret = snapshot.text.length;
+    this.refreshPicker();
+  }
+
+  /** 改文本 + 写穿到草稿 store（RN `changeText`）。 */
+  private changeText(value: string, nextCaret: number | undefined): void {
+    const caret = nextCaret !== undefined
+      ? nextCaret
+      : estimateCaretAfterEdit(this.value, value, this.caret);
+    this.value = value;
+    this.caret = caret;
+    this.draftVersion = keepDraftText(this.boundChatKey, value);
+    this.refreshPicker();
+  }
+
+  // ------------------------------------------------------------ 选择器（@ /）
+
+  private mentionNames(): string[] {
+    const candidates = mentionCandidates(this.pickerCtx.chatKind, this.pickerCtx.botId,
+      this.pickerCtx.roomMembers, this.pickerCtx.bots);
+    const names: string[] = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      names.push(candidates[i].name);
+    }
+    return names;
+  }
+
+  /** 由当前文本与光标重算触发与候选（RN `pickerItemsFor` 的同步版）。 */
+  private refreshPicker(): void {
+    const trigger = activeComposerTrigger(this.value, this.caret, this.mentionNames());
+    this.pickerTrigger = trigger;
+    if (trigger === undefined) {
+      this.pickerItems = [];
+      return;
+    }
+    if (trigger.kind === 'mention') {
+      this.pickerItems = buildMentionItems(this.pickerCtx, trigger.query);
+    } else {
+      this.pickerItems = buildSlashItems(this.pickerCtx, trigger.query);
+    }
+  }
+
+  private pickerOpen(): boolean {
+    if (this.pickerItems.length === 0) {
+      return false;
+    }
+    const key = composerTriggerKey(this.pickerTrigger);
+    return this.dismissedTrigger.length === 0 || key !== this.dismissedTrigger;
+  }
+
+  private dismissAllPicker(): void {
+    this.pickerTrigger = undefined;
+    this.pickerItems = [];
+    this.dismissedTrigger = '';
+  }
+
+  /** 选中候选：提及走 `applyMentionInsert`，指令走 `applyTriggerText`。 */
+  private pickCandidate(item: ComposerPickerItem): void {
+    const trigger = this.pickerTrigger;
+    if (trigger === undefined) {
+      return;
+    }
+    let applied: EditResult;
+    if (item.kind === 'mention') {
+      applied = applyMentionInsert(this.value, trigger.start, trigger.end, item.insertText, this.mentionNames());
+    } else {
+      applied = applyTriggerText(this.value, trigger.start, trigger.end, item.insertText);
+    }
+    this.changeText(applied.text, applied.caret);
+    this.dismissAllPicker();
+    this.controller.caretPosition(applied.caret);
+  }
+
+  private onValueChange(next: string): void {
+    const estimated = estimateCaretAfterEdit(this.value, next, this.caret);
+    this.value = next;
+    this.caret = estimated;
+    this.draftVersion = keepDraftText(this.boundChatKey, next);
+    // Esc 过的 token 换了位置或类型就重新打开（RN 的 `dismissedTrigger` effect）。
+    this.refreshPicker();
+    const key = composerTriggerKey(this.pickerTrigger);
+    if (this.dismissedTrigger.length > 0 && key !== this.dismissedTrigger) {
+      this.dismissedTrigger = '';
+    }
   }
 
   // ------------------------------------------------------------ 状态辅助
@@ -98,9 +262,10 @@ export struct Composer {
     return (hasText || this.attaches.length > 0) && !this.disabled && !this.preparing;
   }
 
-  /** RN 用 `multi` 切换圆角：一旦换行（或带附件）就从 22 收到 18。 */
+  /** RN 用 `multi` 切换圆角：换行/带附件/候选面板/错误提示时从 22 收到 18。 */
   private multi(): boolean {
-    return this.value.indexOf('\n') >= 0 || this.attaches.length > 0;
+    return this.value.indexOf('\n') >= 0 || this.attaches.length > 0
+      || this.pickerOpen() || this.pickError.length > 0;
   }
 
   /** 上传中（含排队）：条目显示进度条（RN `uploading`）。 */
@@ -469,13 +634,62 @@ export struct Composer {
     if (!this.ready()) {
       return;
     }
+    // `/` 本地指令：错误留在输入框；本地动作执行后清空；主机指令按普通消息发送。
+    const action = parseLocalSlashSubmit(this.value.trim(), this.pickerCtx, this.attaches.length > 0,
+      new LocalSlashErrors());
+    if (action !== undefined) {
+      if (action.kind === 'error') {
+        this.pickError = action.message;
+        return;
+      }
+      this.pickError = '';
+      if (action.kind === 'side') {
+        // 在途锁放在共享草稿 store 里、按 chatKey：切走再回来重建的输入框也必须
+        // 尊重上一个实例已经发出的 side-ask（RN composer.tsx:536-568）。
+        const lock = acquireSideSubmitLock(this.boundChatKey);
+        if (lock === undefined) {
+          return;
+        }
+        this.dismissAllPicker();
+        const submitted = this.value;
+        const submittedVersion = this.draftVersion;
+        const boundKey = this.boundChatKey;
+        this.onSlashAction(action).then((): void => {
+          // 成功且内容未变才清（用户在等待期间改了草稿就保留）。
+          reconcileSubmittedSlashDraft(this.mounted, submitted, submittedVersion,
+            this.value, this.draftVersion, draftTextOf(boundKey), draftVersionOf(boundKey),
+            (): void => {
+              this.changeText('', 0);
+            },
+            (): void => {
+              clearDraftTextIfUnchanged(boundKey, submitted, submittedVersion);
+            });
+        }).catch((failure: Object): void => {
+          if (this.mounted) {
+            this.pickError = failure instanceof Error ? failure.message : '/side 失败';
+          }
+        }).finally((): void => {
+          lock.release();
+        });
+        return;
+      }
+      this.changeText('', 0);
+      this.dismissAllPicker();
+      this.onSlashAction(action).catch((failure: Object): void => {
+        if (this.mounted) {
+          this.pickError = failure instanceof Error ? failure.message : '指令执行失败';
+        }
+      });
+      return;
+    }
     const text = this.value.trim();
     const sending = this.attaches;
     for (let i = 0; i < sending.length; i += 1) {
       this.transferredIds.add(sending[i].item.id);
     }
     this.pendingQueue = [];
-    this.value = '';
+    this.changeText('', 0);
+    this.dismissAllPicker();
     this.attaches = [];
     this.onSend(text, sending);
   }
@@ -643,6 +857,100 @@ export struct Composer {
     .scrollBar(BarState.Off)
   }
 
+  @Builder
+  pickerPanel() {
+    Scroll() {
+      Column() {
+        ForEach(this.pickerItems, (item: ComposerPickerItem) => {
+          Row({ space: 10 }) {
+            if (item.kind === 'mention') {
+              if (item.everyone) {
+                Row() {
+                  SymbolGlyph($r('sys.symbol.person_2'))
+                    .fontSize(15)
+                    .fontColor([this.palette.ink2])
+                }
+                .width(28)
+                .height(28)
+                .borderRadius(14)
+                .backgroundColor(this.palette.hover)
+                .justifyContent(FlexAlign.Center)
+              } else {
+                AvatarView({
+                  palette: this.palette,
+                  name: item.botName,
+                  image: item.botImage,
+                  shape: item.botShape,
+                  color: item.botColor,
+                  avatarSize: 28,
+                  dark: this.dark
+                })
+              }
+            } else {
+              Row() {
+                Text('/')
+                  .fontSize(FontSize.small)
+                  .fontColor(this.palette.accent)
+                  .fontWeight(FontWeight.Bold)
+              }
+              .width(28)
+              .height(28)
+              .borderRadius(14)
+              .backgroundColor(this.palette.hover)
+              .justifyContent(FlexAlign.Center)
+            }
+
+            Column({ space: 1 }) {
+              Row({ space: 6 }) {
+                Text(item.kind === 'command' ? item.command : item.label)
+                  .fontSize(FontSize.small)
+                  .fontColor(this.palette.ink)
+                  .fontWeight(FontWeight.Medium)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .constraintSize({ maxWidth: '90%' })
+                if (item.kind === 'command' && item.badge.length > 0) {
+                  Text(item.badge)
+                    .fontSize(FontSize.caption)
+                    .fontColor(this.palette.sub)
+                    .padding({ left: 6, right: 6, top: 1, bottom: 1 })
+                    .borderRadius(6)
+                    .backgroundColor(this.palette.hover)
+                }
+              }
+              if (item.description.length > 0) {
+                Text(item.description)
+                  .fontSize(FontSize.caption)
+                  .fontColor(this.palette.sub)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 44 })
+          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+          .borderRadius(10)
+          .alignItems(VerticalAlign.Center)
+          .accessibilityText(item.kind === 'command' ? item.command + ' ' + item.label : '@' + item.label)
+          .onClick(() => {
+            this.pickCandidate(item);
+          })
+        }, (item: ComposerPickerItem) => item.key)
+      }
+      .width('100%')
+      .padding({ top: 2, bottom: 2 })
+    }
+    .scrollable(ScrollDirection.Vertical)
+    .width('100%')
+    .constraintSize({ maxHeight: 204 })
+    .scrollBar(BarState.Off)
+    .border({ width: { bottom: 0.5 }, color: this.palette.line })
+    .margin({ bottom: 4 })
+  }
+
   build() {
     Column() {
       if (this.pickError.length > 0) {
@@ -659,7 +967,11 @@ export struct Composer {
         this.attachStrip()
       }
 
-      Row({ space: Space.xs }) {
+      Column() {
+        if (this.pickerOpen()) {
+          this.pickerPanel()
+        }
+        Row({ space: Space.xs }) {
         if (this.canAttachImages || this.canAttachFiles) {
           Row() {
             SymbolGlyph($r('sys.symbol.plus'))
@@ -676,7 +988,7 @@ export struct Composer {
           })
         }
 
-        TextArea({ text: this.value, placeholder: this.placeholder })
+        TextArea({ text: this.value, placeholder: this.placeholder, controller: this.controller })
           .layoutWeight(1)
           .maxLines(5)
           .fontSize(16)
@@ -687,7 +999,11 @@ export struct Composer {
           .borderRadius(0)
           .constraintSize({ minHeight: 30, maxHeight: 130 })
           .onChange((value: string) => {
-            this.value = value;
+            this.onValueChange(value);
+          })
+          .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
+            this.caret = selectionEnd;
+            this.refreshPicker();
           })
           .onSubmit((enterKey: EnterKeyType) => {
             if (this.sendsOnEnter) {
@@ -712,11 +1028,14 @@ export struct Composer {
           this.submit();
         })
         .accessibilityText(this.disabled ? '忙线中' : '发送消息')
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 44 })
+        .alignItems(VerticalAlign.Bottom)
+        .padding(7.5)
       }
       .width('100%')
-      .constraintSize({ minHeight: 44 })
-      .alignItems(VerticalAlign.Bottom)
-      .padding(7.5)
+      .clip(true)
       .backgroundColor(this.palette.card)
       .borderRadius(this.multi() ? 18 : 22)
       .border({ width: 0.5, color: this.palette.line })

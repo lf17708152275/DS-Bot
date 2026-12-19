@@ -46,7 +46,7 @@ import { Bot, Room, TeamState, WorkBot, WorkRoom, ChatItem, ChatImageRef, ChatFi
   ChatPage as ChatPageModel, ChatRouteParam, ChatItemDataSource, Approval, BtwCard,
   ConnectorRequest, MailRequest, SecretRequest, Hello } from '../data/Models';
 import { parseChatItem, at, asRecord } from '../data/Parse';
-import { ChatBubble } from '../view/ChatItems';
+import { ChatBubble, FailureCard } from '../view/ChatItems';
 import { MarkdownView } from '../view/Markdown';
 import { fileTargetOf } from '../data/LongFile';
 import { display } from '@kit.ArkUI';
@@ -56,6 +56,7 @@ import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, FileDownloadParams,
 import { FileFetcher, FetchProgress } from '../services/FileFetcher';
 import { isDocxName, readDocxMarkdown } from '../services/DocxPreview';
 import { Composer, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_IMAGE_BYTES } from '../view/Composer';
+import { ModelMenu } from '../view/ModelMenu';
 import { errorText } from '../common/Errors';
 import { Globals } from '../common/Globals';
 import { markSeen } from '../data/Seen';
@@ -71,6 +72,8 @@ import { pendingCountOf, questionsForChat, viewsForChat, computerAsksForChat,
   isComputerHandoff } from '../data/Pending';
 import { enterMode, sendsOnEnter } from '../common/EnterKey';
 import { SideRouteParam } from './SidePage';
+import { MemoryRouteParam, ScheduleRouteParam } from './mgmt/BotDetailsPage';
+import { ComposerContext, LocalSlashAction } from '../data/ComposerPicker';
 import { FontSize, Space } from '../common/Theme';
 import { DraftAttachment } from '../common/FilePick';
 import { keysOf, pageWindowOf, sendBaseline, reconcileOutbox, cleanupSettled, outboxOf,
@@ -82,7 +85,10 @@ import { botMarkState, ownWorkOf, workPhrase, workMarkState } from '../data/Work
 import { keepDrafts } from '../data/DraftState';
 import { StreamingStore, streamingStoreFor, feedStreamingStores, streamingFrameOf } from '../data/StreamingStore';
 import { ApiError } from '../data/api/Rpc';
-
+import { BackgroundPolicy } from '../services/BackgroundPolicy';
+import {
+  ChatFailure, currentChatFailure, failureCardActions, failureText
+} from '../data/FailureCopy';
 /** RN `Chat.tsx:46`：feed 事件驱动刷新，轮询只兜底丢掉的事件。 */
 const POLL_MS: number = 15000;
 
@@ -156,6 +162,45 @@ function keepSame(prev: ChatItem[], next: ChatItem[]): ChatItem[] {
     }
   }
   return same ? prev : merged;
+}
+
+/**
+ * T023 / RN `Chat.tsx:340-343` 的 `pages.keep(chatKey, …)`：每个会话的已加载窗口
+ * （older + 最新页 + cursor）在切走时缓存，切回来直接恢复，不重新从最新一页开始。
+ * 上限 8 个会话，超出按最久未用淘汰（NRU）。
+ */
+class ChatWindowCache {
+  older: ChatItem[] = [];
+  pageItems: ChatItem[] = [];
+  cursor: Object | undefined = undefined;
+  sessionId: string = '';
+  pageRead: number = 0;
+  pageLoaded: boolean = false;
+}
+
+const CHAT_WINDOWS: Map<string, ChatWindowCache> = new Map<string, ChatWindowCache>();
+const MAX_CHAT_WINDOWS: number = 8;
+
+function loadChatWindow(key: string): ChatWindowCache | undefined {
+  const cached = CHAT_WINDOWS.get(key);
+  if (cached !== undefined) {
+    // 触碰：重新插入到 Map 尾部（NRU）。
+    CHAT_WINDOWS.delete(key);
+    CHAT_WINDOWS.set(key, cached);
+  }
+  return cached;
+}
+
+function saveChatWindow(key: string, window: ChatWindowCache): void {
+  CHAT_WINDOWS.delete(key);
+  CHAT_WINDOWS.set(key, window);
+  while (CHAT_WINDOWS.size > MAX_CHAT_WINDOWS) {
+    const oldest = CHAT_WINDOWS.keys().next();
+    if (oldest.done === true) {
+      break;
+    }
+    CHAT_WINDOWS.delete(oldest.value);
+  }
 }
 
 /** 翻转 failed 标记时克隆行（保持其余字段与数组引用不变）。 */
@@ -301,6 +346,12 @@ class GroupDetailArg {
   roomId: string = '';
 }
 
+/** `resume` 端点入参（RN `pending-cards.tsx` 的 `${`{botId,sessionId}`}`）。 */
+class ResumeParams {
+  botId: string = '';
+  sessionId: string = '';
+}
+
 @ComponentV2
 export struct ChatPageInternal {
   @Param app: AppState = AppState.instance;
@@ -344,11 +395,13 @@ export struct ChatPageInternal {
   @Local activityOpacity: number = 0;
   /** 整页阅读器（RN `Chat.tsx:325-326` 的 `readerTitle` / `readerText`）。 */
   @Local readerOpen: boolean = false;
-  @Local readerTitle: string = '';
   @Local readerText: string = '';
+  @Local readerTitle: string = '';
   @Local readerBusy: boolean = false;
   /** 正文是 Markdown（docx 预览生成的那种）：交给 `MarkdownView` 排版。 */
   @Local readerMarkdown: boolean = false;
+  /** 模型菜单（T028）：`bindContentCover` 的全屏面板开关。 */
+  @Local modelMenuOpen: boolean = false;
   @Local dataSource: ChatItemDataSource = new ChatItemDataSource();
   /** 最新页（不含 older）；对账基线只看它（RN `visiblePending` 同口径）。 */
   private pageItems: ChatItem[] = [];
@@ -409,9 +462,13 @@ export struct ChatPageInternal {
         this.pendingItems = outboxOf(this.chatKey()).slice();
       });
     }
+    // US1：页面存活时把工作/等待状态喂给实况归约（去抖在 BackgroundPolicy 内）。
+    BackgroundPolicy.instance.requestLiveRefresh();
   }
 
   aboutToDisappear(): void {
+    // T023：离开页面前保留已加载窗口，回来直接恢复。
+    this.saveWindow();
     this.generation += 1;
     if (this.pollTimer >= 0) {
       clearTimeout(this.pollTimer);
@@ -442,6 +499,8 @@ export struct ChatPageInternal {
   @Monitor('kind', 'chatId')
   onChatChange(): void {
     this.startChat();
+    // 切会话：归约保持「单实况」，这里只触发一次重算，不叠加。
+    BackgroundPolicy.instance.requestLiveRefresh();
   }
 
   /**
@@ -475,15 +534,17 @@ export struct ChatPageInternal {
     const gen = this.generation;
     this.reading = false;
     this.again = false;
-    this.older = [];
-    this.pageItems = [];
-    this.pageSid = undefined;
-    this.setPageItems([]);
-    this.cursor = undefined;
-    this.pageRead = 0;
-    this.sessionId = '';
-    this.loading = true;
-    this.pageLoaded = false;
+    // T023：切回已加载过的会话 → 恢复 older/最新页/cursor，不重置窗口。
+    const cached = loadChatWindow(this.chatKey());
+    this.older = cached !== undefined ? cached.older.slice() : [];
+    this.pageItems = cached !== undefined ? cached.pageItems.slice() : [];
+    this.pageSid = cached !== undefined ? cached.sessionId : undefined;
+    this.setPageItems(this.pageItems);
+    this.cursor = cached !== undefined ? cached.cursor : undefined;
+    this.pageRead = cached !== undefined ? cached.pageRead : 0;
+    this.sessionId = cached !== undefined ? cached.sessionId : '';
+    this.loading = cached === undefined;
+    this.pageLoaded = cached !== undefined && cached.pageLoaded;
     this.errorCode = '';
     this.fileError = '';
     this.loadingOlder = false;
@@ -592,6 +653,10 @@ export struct ChatPageInternal {
         let merged = next.items;
         if (this.pageLoaded && this.pageSid === next.sessionId) {
           merged = keepSame(this.pageItems, next.items);
+          // T023：尾部必达——一次空/短页不能把已显示的尾巴吞掉（分页边界/缓存回退）。
+          if (next.items.length === 0 && this.pageItems.length > 0) {
+            merged = this.pageItems;
+          }
         }
         this.pageSid = next.sessionId;
         const wasLoaded = this.pageLoaded;
@@ -605,6 +670,7 @@ export struct ChatPageInternal {
         this.errorCode = '';
         this.loading = false;
         this.pageLoaded = true;
+        this.saveWindow();
         if (!wasLoaded) {
           this.scrollToBottom();
         }
@@ -681,6 +747,22 @@ export struct ChatPageInternal {
   private setPageItems(list: ChatItem[]): void {
     this.pageItems = list;
     this.rebuildItems();
+  }
+
+  /** T023：把当前会话的已加载窗口写进缓存（切走再回来不丢 older/cursor）。 */
+  private saveWindow(): void {
+    const key = this.chatKey();
+    if (key.length === 0) {
+      return;
+    }
+    const window = new ChatWindowCache();
+    window.older = this.older;
+    window.pageItems = this.pageItems;
+    window.cursor = this.cursor;
+    window.sessionId = this.sessionId;
+    window.pageRead = this.pageRead;
+    window.pageLoaded = this.pageLoaded;
+    saveChatWindow(key, window);
   }
 
   private rebuildItems(): void {
@@ -772,6 +854,7 @@ export struct ChatPageInternal {
       if (page.items.length > 0) {
         this.older = page.items.concat(this.older);
         this.rebuildItems();
+        this.saveWindow();
       }
       this.cursor = page.cursor;
     } catch (failure) {
@@ -1368,6 +1451,32 @@ export struct ChatPageInternal {
     if (!this.appForeground) {
       this.wipeRegistry.wipeAll();
     }
+    BackgroundPolicy.instance.requestLiveRefresh();
+  }
+
+  /**
+   * 实况信号：工作/等待/activity/inbox 任一变化都会改变这个串。
+   * 归约本身是纯函数，这里只负责「何时重算」（800ms 去抖在 service 里）。
+   */
+  @Computed
+  get liveSignal(): string {
+    const team = this.store.team;
+    const revision = this.store.revision;
+    if (team === undefined) {
+      return `n|${revision}`;
+    }
+    const work = team.work;
+    const bots = work !== undefined ? work.bots.size : 0;
+    const rooms = work !== undefined ? work.rooms.size : 0;
+    const agents = work !== undefined ? work.agents.size : 0;
+    const inbox = team.inbox !== undefined ? team.inbox.items.length : 0;
+    const activity = team.activity !== undefined ? team.activity.size : 0;
+    return `${revision}|${bots}|${rooms}|${agents}|${inbox}|${activity}|${this.chatId}`;
+  }
+
+  @Monitor('liveSignal')
+  onLiveSignalChange(): void {
+    BackgroundPolicy.instance.requestLiveRefresh();
   }
 
   /**
@@ -1713,8 +1822,7 @@ export struct ChatPageInternal {
   }
 
   /** 余额不足的「充值」：拉起系统浏览器开 DeepSeek 充值页（RN `Linking.openURL`）。 */
-  private openTopUp(): void {
-    const ctx = Globals.context;
+  private openTopUp(): void {    const ctx = Globals.context;
     if (ctx === undefined) {
       return;
     }
@@ -1724,6 +1832,117 @@ export struct ChatPageInternal {
       ctx.startAbility(want).catch((): void => undefined);
     } catch (error) {
       // 没有可拉起的应用：静默失败（RN Linking 同样只吞错）。
+    }
+  }
+
+  // ------------------------------------------------------------ 模型菜单（T028）
+
+  /** 头部模型胶囊的短名：直连 Bot 且选定模型时显示（用于打开模型菜单）。 */
+  private modelChipLabel(): string {
+    if (this.kind !== 'bot') {
+      return '';
+    }
+    const bot = findBot(this.store.team, this.chatId);
+    if (bot === undefined) {
+      return '';
+    }
+    const ref = bot.model.length > 0 ? bot.model : bot.appliedModel;
+    if (ref.length === 0) {
+      return '';
+    }
+    const team = this.store.team;
+    if (team !== undefined && team.models !== undefined) {
+      for (let i = 0; i < team.models.length; i += 1) {
+        if (team.models[i].ref === ref) {
+          return team.models[i].name;
+        }
+      }
+    }
+    const slash = ref.indexOf('/');
+    return slash >= 0 ? ref.substring(slash + 1) : ref;
+  }
+
+  private isReadOnly(): boolean {
+    return this.store.hello !== undefined && this.store.hello.readOnly;
+  }
+
+  @Builder
+  modelMenuOverlay() {
+    Column() {
+      ModelMenu({
+        app: this.app,
+        store: this.store,
+        botId: this.chatId,
+        readOnly: this.isReadOnly(),
+        onClose: () => {
+          this.modelMenuOpen = false;
+        }
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.app.colors().bg)
+  }
+
+  // ------------------------------------------------------------ 失败卡（T037）
+
+  /** 当前段未被取代的失败（`currentChatFailure`）：直连 Bot 才出卡，避开 `bot.blocked` 已报的那次。 */
+  private chatFailure(): ChatFailure | undefined {
+    if (this.kind !== 'bot') {
+      return undefined;
+    }
+    const bot = findBot(this.store.team, this.chatId);
+    if (bot === undefined) {
+      return undefined;
+    }
+    const blocked = bot.blocked !== undefined && bot.blocked.roomId === undefined ? bot.blocked : undefined;
+    let latestTurn = bot.latestTurn;
+    const team = this.store.team;
+    if (team !== undefined && team.botTails !== undefined) {
+      const tail = team.botTails.get(bot.id);
+      if (tail !== undefined && tail.latestTurn !== undefined) {
+        latestTurn = tail.latestTurn;
+      }
+    }
+    return currentChatFailure(bot.failures, this.sessionIdOf(), latestTurn, blocked, bot.sessionId);
+  }
+
+  private failureProvider(failure: ChatFailure): string {
+    const team = this.store.team;
+    if (failure.provider.length > 0 && team !== undefined && team.models !== undefined) {
+      for (let i = 0; i < team.models.length; i += 1) {
+        const ref = team.models[i].ref;
+        const slash = ref.indexOf('/');
+        const prefix = slash >= 0 ? ref.substring(0, slash) : ref;
+        if (prefix === failure.provider && team.models[i].providerName.length > 0) {
+          return team.models[i].providerName;
+        }
+      }
+    }
+    return failure.provider;
+  }
+
+  private failureTitle(failure: ChatFailure): string {
+    const bot = findBot(this.store.team, this.chatId);
+    const name = bot === undefined ? '' : bot.name;
+    const actions = failureCardActions(failure.code, 'harmony');
+    return failureText(failure.code, name, this.failureProvider(failure),
+      failure.hasStatus ? failure.status : undefined, actions.resume);
+  }
+
+  private async resumeTurn(): Promise<void> {
+    const bot = findBot(this.store.team, this.chatId);
+    if (bot === undefined) {
+      return;
+    }
+    const params = new ResumeParams();
+    params.botId = bot.id;
+    params.sessionId = bot.sessionId !== undefined && bot.sessionId.length > 0 ? bot.sessionId : this.sessionIdOf();
+    try {
+      await this.store.call<Object>('resume', params);
+      this.store.refresh();
+    } catch (err) {
+      this.fileError = err instanceof Error ? (err as Error).message : '继续失败';
     }
   }
 
@@ -2000,6 +2219,108 @@ export struct ChatPageInternal {
     return true;
   }
 
+  // ------------------------------------------------------------ 输入选择器（@ /）
+
+  /**
+   * `Composer` 的候选上下文（RN `Chat.tsx:753-756` 的 canSide/canSchedules/canDetails/canMemory）：
+   * Agent 会话不加载 Bot 能力，能力位在上下文层再判一次。
+   */
+  @Computed
+  get composerCtx(): ComposerContext {
+    const ctx = new ComposerContext();
+    const team = this.store.team;
+    ctx.chatKind = this.kind;
+    ctx.botId = this.kind === 'bot' ? this.chatId : '';
+    ctx.roomId = this.kind === 'room' ? this.chatId : '';
+    ctx.bots = team !== undefined ? team.bots : [];
+    ctx.capabilities = team !== undefined && team.capabilities !== undefined ? team.capabilities : [];
+    const bot = this.kind === 'bot' ? findBot(team, this.chatId) : undefined;
+    const room = this.kind === 'room' ? findRoom(team, this.chatId) : undefined;
+    if (room !== undefined && room.members !== undefined) {
+      ctx.roomMembers = room.members;
+    }
+    const hasSession = this.sessionIdOf().length > 0;
+    ctx.canSide = this.kind === 'bot' && bot !== undefined && hasSession;
+    ctx.canSchedules = this.kind === 'bot' && bot !== undefined;
+    ctx.canDetails = (this.kind === 'bot' && bot !== undefined) || (this.kind === 'room' && room !== undefined);
+    const memoryOn = team !== undefined ? team.memory : true;
+    ctx.canMemory = memoryOn !== false
+      && ((this.kind === 'bot' && bot !== undefined) || (this.kind === 'room' && room !== undefined));
+    return ctx;
+  }
+
+  /** 本地 `/` 指令执行（RN `Chat.tsx:727-748` 的 handleSlashAction）。 */
+  private async onSlashAction(action: LocalSlashAction): Promise<void> {
+    if (action.kind === 'schedules') {
+      const bot = findBot(this.store.team, this.chatId);
+      if (bot !== undefined) {
+        const param = new ScheduleRouteParam();
+        param.botId = bot.id;
+        param.name = bot.name;
+        param.sessionId = this.sessionIdOf();
+        this.nav.pushPathByName('Schedules', param);
+      }
+      return;
+    }
+    if (action.kind === 'details') {
+      this.openDetail();
+      return;
+    }
+    if (action.kind === 'memory') {
+      const team = this.store.team;
+      if (this.kind === 'bot') {
+        const bot = findBot(team, this.chatId);
+        if (bot !== undefined) {
+          const param = new MemoryRouteParam();
+          param.id = bot.id;
+          param.name = bot.name;
+          param.group = false;
+          this.nav.pushPathByName('Memory', param);
+        }
+      } else if (this.kind === 'room') {
+        const room = findRoom(team, this.chatId);
+        if (room !== undefined) {
+          const param = new MemoryRouteParam();
+          param.id = room.id;
+          param.name = room.name;
+          param.group = true;
+          this.nav.pushPathByName('Memory', param);
+        }
+      }
+      return;
+    }
+    if (action.kind === 'side') {
+      await this.runSideQuestion(action.text);
+    }
+  }
+
+  /**
+   * `/side`：先 `side-ask`（不带 chatId，由 host 归入当前会话的旁聊），
+   * 仍停留在同一会话时自动打开侧栏（RN `shouldOpenSideAfterSubmit`）。
+   */
+  private async runSideQuestion(question: string): Promise<void> {
+    const sessionId = this.sessionIdOf();
+    if (this.kind !== 'bot' || this.chatId.length === 0 || sessionId.length === 0) {
+      return;
+    }
+    const key = this.chatKey();
+    try {
+      const chatId = await this.store.chat.sideAskRecent(sessionId, question);
+      if (this.chatKey() !== key) {
+        return;
+      }
+      const param = new SideRouteParam();
+      param.botId = this.chatId;
+      param.sessionId = sessionId;
+      param.chatId = chatId;
+      this.nav.pushPathByName('Side', param);
+    } catch (failure) {
+      if (this.chatKey() === key) {
+        this.fileError = failure instanceof Error ? failure.message : '/side 失败';
+      }
+    }
+  }
+
   // ------------------------------------------------------------ UI
 
   /**
@@ -2144,6 +2465,22 @@ export struct ChatPageInternal {
             this.openDetail();
           })
         }
+        if (this.modelChipLabel().length > 0) {
+          Text(this.modelChipLabel())
+            .fontSize(11)
+            .fontColor(this.app.colors().ink2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 110, minHeight: 28 })
+            .padding({ left: 8, right: 8 })
+            .borderRadius(14)
+            .backgroundColor(this.app.colors().hover)
+            .margin({ left: 6 })
+            .accessibilityText('打开模型菜单')
+            .onClick(() => {
+              this.modelMenuOpen = true;
+            })
+        }
       }
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
@@ -2174,6 +2511,13 @@ export struct ChatPageInternal {
     .width('100%')
     .padding({ left: 10, right: 10, top: Space.xs, bottom: Space.sm })
     .backgroundColor(this.app.colors().bg)
+    .bindContentCover(this.modelMenuOpen, this.modelMenuOverlay(), {
+      modalTransition: ModalTransition.DEFAULT,
+      backgroundColor: this.app.colors().bg,
+      onDisappear: () => {
+        this.modelMenuOpen = false;
+      }
+    })
 
     if (this.store.team !== undefined && !this.store.online) {
       Row({ space: 6 }) {
@@ -2230,6 +2574,10 @@ export struct ChatPageInternal {
               .onClick(() => {
                 this.startChat();
               })
+            Text('恢复失败不会删除这段会话的原始数据；可稍后重试或换个网络再试。')
+              .fontSize(FontSize.caption)
+              .fontColor(this.app.colors().ink2)
+              .textAlign(TextAlign.Center)
           }
           .width('100%')
           .layoutWeight(1)
@@ -2330,6 +2678,25 @@ export struct ChatPageInternal {
                   } })
               }
             }, (card: TailCard) => card.id)
+            // 失败卡（T036/T037）：当前段未被取代的失败，带「换模型 / 继续」。
+            if (this.chatFailure() !== undefined) {
+              ListItem() {
+                FailureCard({
+                  palette: this.app.colors(),
+                  title: this.failureTitle(this.chatFailure() as ChatFailure),
+                  reason: (this.chatFailure() as ChatFailure).message,
+                  modelFix: failureCardActions((this.chatFailure() as ChatFailure).code, 'harmony').modelFix,
+                  resume: failureCardActions((this.chatFailure() as ChatFailure).code, 'harmony').resume,
+                  busy: false,
+                  onModelFix: () => {
+                    this.modelMenuOpen = true;
+                  },
+                  onResume: () => {
+                    this.resumeTurn();
+                  }
+                })
+              }
+            }
           }
           .cachedCount(5)
           .layoutWeight(1)
@@ -2375,8 +2742,12 @@ export struct ChatPageInternal {
           canChunkUpload: this.canChunkUpload,
           maxImageBytes: this.maxImageBytes,
           maxFileBytes: this.maxFileBytes,
+          pickerCtx: this.composerCtx,
+          dark: this.app.isDark(),
           placeholder: this.name.length > 0 ? '发消息给 ' + this.name : this.resStr($r('app.string.chat_say_something')), onSend: (text: string, drafts: DraftAttachment[]) => {
             this.send(text, drafts);
+          }, onSlashAction: (action: LocalSlashAction) => {
+            return this.onSlashAction(action);
           } })
           // 容器不再给水平留白（List 要贴边），输入栏自己补回 lg，保持原位。
           .padding({ left: Space.lg, right: Space.lg })

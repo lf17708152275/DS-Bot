@@ -34,6 +34,7 @@ export struct NoticeSettingsPage {
   @Local replies: boolean = true;
   @Local groups: boolean = true;
   @Local preview: boolean = true;
+  @Local liveActivity: boolean = true;
 
   aboutToAppear(): void {
     const center = NoticeCenter.instance;
@@ -46,6 +47,7 @@ export struct NoticeSettingsPage {
       this.replies = snapshot.replies;
       this.groups = snapshot.groups;
       this.preview = snapshot.preview;
+      this.liveActivity = snapshot.liveActivity;
     }).catch((): void => undefined);
     center.refreshPermission();
   }
@@ -85,7 +87,19 @@ export struct NoticeSettingsPage {
       this.groups = value;
     } else if (key === 'preview') {
       this.preview = value;
+    } else if (key === 'liveActivity') {
+      this.liveActivity = value;
+      // 上游：打开实况会顺带打开通知总开关（没有总开关就没有实况）。
+      if (value && !this.notifyEnabled) {
+        this.notifyEnabled = true;
+        NoticeCenter.instance.setPref('enabled', true);
+      }
     }
+  }
+
+  /** 文案：zh 用上游中文逐字值，en 用上游英文原文（`ui/i18n.ts` 键）。 */
+  private tr(zh: string, en: string): string {
+    return this.app.lang === 'en' ? en : zh;
   }
 
   private async askPermission(): Promise<void> {
@@ -101,51 +115,53 @@ export struct NoticeSettingsPage {
     if (this.notifyEnabled) {
       return base;
     }
-    return base + '；先开启上方「通知」总开关';
+    return base + this.tr('；先开启上方「通知」总开关', '; turn on Notifications above first');
   }
 
   private permissionText(): string {
     const permission = NoticeCenter.instance.permission;
     if (permission === PERM_GRANTED) {
-      return '已开启';
+      return this.tr('已允许', 'Allowed');
     }
     if (permission === PERM_DENIED) {
-      return '未开启';
+      return this.tr('关', 'Off');
     }
-    return '未申请';
+    return this.tr('未申请', 'Not asked');
   }
 
   private permissionHint(): string {
     const permission = NoticeCenter.instance.permission;
     if (permission === PERM_GRANTED) {
-      return '系统通知已开启，点这里可重新检查';
+      return this.tr('系统通知已开启，点这里可重新检查', 'System notifications are on; tap to check again');
     }
     if (permission === PERM_DENIED) {
-      return '系统通知权限未开启：本地通知不会弹出，点这里去开启（其余功能不受影响）';
+      return this.tr('系统通知权限未开启：本地通知不会弹出，点这里去开启（其余功能不受影响）',
+        'System notifications are off: local notices will not show. Tap to enable (everything else keeps working)');
     }
-    return '点这里申请系统通知权限';
+    return this.tr('点这里申请系统通知权限', 'Tap to ask for system notification permission');
   }
 
   private deliveredText(): string {
-    return '本次运行已投递 ' + NoticeCenter.instance.delivered + ' 条';
+    return this.tr('本次运行已投递 ' + NoticeCenter.instance.delivered + ' 条',
+      'Delivered this run: ' + NoticeCenter.instance.delivered);
   }
 
   build() {
     NavDestination() {
       Column() {
         MgmtHeader({
-          title: '通知', onBack: () => {
+          title: this.tr('通知', 'Notifications'), onBack: () => {
             this.nav.pop();
           }
         })
 
         Scroll() {
           Column() {
-            MgmtSectionTitle({ label: '系统通知' })
+            MgmtSectionTitle({ label: this.tr('系统权限', 'System permission') })
             MgmtCard() {
               Column() {
                 MgmtRow({
-                  label: '系统通知',
+                  label: this.tr('系统通知', 'System notifications'),
                   hint: this.permissionHint(),
                   value: this.permissionText(),
                   showChevron: true,
@@ -154,17 +170,21 @@ export struct NoticeSettingsPage {
                   }
                 })
                 MgmtDivider()
-                MgmtRow({ label: '投递情况', hint: '仅在应用后台或非会话页时弹出', value: this.deliveredText() })
+                MgmtRow({
+                  label: this.tr('投递情况', 'Delivery'),
+                  hint: this.tr('仅在应用后台或非会话页时弹出', 'Only while the app is in the background or away from the chat'),
+                  value: this.deliveredText()
+                })
               }
               .width('100%')
             }
 
-            MgmtSectionTitle({ label: '提醒' })
+            MgmtSectionTitle({ label: this.tr('提醒类型', 'Alerts') })
             MgmtCard() {
               Column() {
                 MgmtSwitchRow({
-                  label: '通知',
-                  hint: '总开关：关掉后不再弹出任何提醒',
+                  label: this.tr('通知', 'Notifications'),
+                  hint: this.tr('总开关：关掉后不再弹出任何提醒', 'Master switch: turns off every alert'),
                   on: this.notifyEnabled,
                   onChange: (next: boolean) => {
                     this.setPref('enabled', next);
@@ -175,8 +195,8 @@ export struct NoticeSettingsPage {
                 // 禁用态 + hint 说明才能表达「因为总开关关着」。
                 MgmtDivider()
                 MgmtSwitchRow({
-                  label: '需要你',
-                  hint: this.hintFor('审批、提问、密钥、连接器等需要你处理的待办'),
+                  label: this.tr('等你处理', 'Needs you'),
+                  hint: this.hintFor(this.tr('审批、提问、密钥、连接器等需要你处理的待办', 'Approvals, questions, keys and connectors that need you')),
                   on: this.needsYou,
                   disabled: !this.notifyEnabled,
                   onChange: (next: boolean) => {
@@ -185,8 +205,8 @@ export struct NoticeSettingsPage {
                 })
                 MgmtDivider()
                 MgmtSwitchRow({
-                  label: '回复与完成',
-                  hint: this.hintFor('Bot 的新回复与任务完成'),
+                  label: this.tr('回复与任务完成', 'Replies & completions'),
+                  hint: this.hintFor(this.tr('Bot 的新回复与任务完成', 'New replies and finished tasks from your Bots')),
                   on: this.replies,
                   disabled: !this.notifyEnabled,
                   onChange: (next: boolean) => {
@@ -195,8 +215,8 @@ export struct NoticeSettingsPage {
                 })
                 MgmtDivider()
                 MgmtSwitchRow({
-                  label: '群消息',
-                  hint: this.hintFor('群聊里的新消息'),
+                  label: this.tr('群聊消息', 'Group messages'),
+                  hint: this.hintFor(this.tr('群聊里的新消息', 'New messages in group chats')),
                   on: this.groups,
                   disabled: !this.notifyEnabled,
                   onChange: (next: boolean) => {
@@ -205,8 +225,8 @@ export struct NoticeSettingsPage {
                 })
                 MgmtDivider()
                 MgmtSwitchRow({
-                  label: '显示消息预览',
-                  hint: this.hintFor('关掉后通知只显示「你有一条新提醒」'),
+                  label: this.tr('显示消息预览', 'Show message preview'),
+                  hint: this.hintFor(this.tr('关掉后通知只显示「你有一条新提醒」', 'Hides the message text in notifications')),
                   on: this.preview,
                   disabled: !this.notifyEnabled,
                   onChange: (next: boolean) => {
@@ -216,8 +236,8 @@ export struct NoticeSettingsPage {
 
                 MgmtDivider()
                 MgmtSwitchRow({
-                  label: '应用内横幅',
-                  hint: '关掉后完全不弹通知，但仍会继续同步状态',
+                  label: this.tr('应用内横幅', 'In-app banners'),
+                  hint: this.tr('关掉后完全不弹通知，但仍会继续同步状态', 'Turns off every in-app banner; syncing continues'),
                   on: this.app.banners,
                   onChange: (next: boolean) => {
                     this.setBanners(next);
@@ -227,27 +247,46 @@ export struct NoticeSettingsPage {
               .width('100%')
             }
 
-            MgmtSectionTitle({ label: '静默规则' })
+            MgmtSectionTitle({ label: this.tr('实时活动', 'Live Activities') })
+            MgmtCard() {
+              Column() {
+                MgmtSwitchRow({
+                  label: this.tr('实时活动', 'Live Activities'),
+                  hint: this.hintFor(this.tr('在锁屏与状态栏实时显示 Bot 进度与待办提醒',
+                    'Show Bot progress and urgent requests on the lock screen and status bar')),
+                  on: this.liveActivity,
+                  disabled: !this.notifyEnabled,
+                  onChange: (next: boolean) => {
+                    this.setPref('liveActivity', next);
+                  }
+                })
+              }
+              .width('100%')
+            }
+
+            MgmtSectionTitle({ label: this.tr('静默规则', 'Silence rules') })
             MgmtCard() {
               Column() {
                 MgmtRow({
-                  label: '会话页在前台时不弹',
-                  hint: '正在看会话时，新消息由会话自己展示，不重复打扰',
-                  value: '已生效',
+                  label: this.tr('会话页在前台时不弹', 'Silent while the chat is open'),
+                  hint: this.tr('正在看会话时，新消息由会话自己展示，不重复打扰', 'The open chat already shows the message'),
+                  value: this.tr('已生效', 'On'),
                   disabled: true
                 })
                 MgmtDivider()
                 MgmtRow({
-                  label: '同一待办只提醒一次',
-                  hint: '按会话与待办 id 去重，轮询不会重复弹',
-                  value: '已生效',
+                  label: this.tr('同一待办只提醒一次', 'Each item alerts once'),
+                  hint: this.tr('按会话与待办 id 去重，轮询不会重复弹', 'Deduped by chat and item id'),
+                  value: this.tr('已生效', 'On'),
                   disabled: true
                 })
               }
               .width('100%')
             }
 
-            Text('后台投递与离线推送在鸿蒙侧走通知服务，本版未接入；关掉「应用内横幅」后本地通知也会静默。')
+            Text(this.tr(
+              '后台投递与离线推送在鸿蒙侧走通知服务，本版未接入；关掉「应用内横幅」后本地通知也会静默。',
+              'Background delivery and offline push use HarmonyOS notifications; this build does not wire them. Turning off in-app banners also silences local notices.'))
               .fontSize(FontSize.caption)
               .fontColor(this.app.colors().ink2)
               .width('100%')
@@ -266,7 +305,7 @@ export struct NoticeSettingsPage {
       .width('100%')
       .height('100%')
     }
-    .title('通知')
+    .title(this.tr('通知', 'Notifications'))
     .hideTitleBar(true)
     .backgroundColor(this.app.colors().bg)
     .onReady((context: NavDestinationContext) => {

@@ -1,5 +1,6 @@
 import { AppState } from '../common/AppState';
 import { FontSize, Radius, Space } from '../common/Theme';
+import { dangerArmedAfterTap, dangerShouldConfirm } from '../data/PermissionGuard';
 
 /**
  * 管理页与设置页共用的表单控件。
@@ -272,6 +273,7 @@ export struct MgmtSegmented {
   @Param app: AppState = AppState.instance;
   @Param options: SegOption[] = [];
   @Param value: string = '';
+  @Param disabled: boolean = false;
   @Param onPick: (id: string) => void = () => undefined;
 
   build() {
@@ -295,13 +297,18 @@ export struct MgmtSegmented {
             .shadow(option.id === this.value
               ? { radius: 8, color: 'rgba(0,0,0,0.06)', offsetX: 0, offsetY: 2 }
               : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 })
-            .onClick(() => this.onPick(option.id))
+            .onClick(() => {
+              if (!this.disabled) {
+                this.onPick(option.id);
+              }
+            })
         }, (option: SegOption) => option.id)
       }
       .width('100%')
       .padding(2)
       .backgroundColor(this.app.colors().hover)
       .borderRadius(10)
+      .opacity(this.disabled ? 0.45 : 1)
     }
     .width('100%')
     .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
@@ -317,6 +324,10 @@ export struct MgmtDangerRow {
   @Param app: AppState = AppState.instance;
   @Param label: string = '';
   @Param busy: boolean = false;
+  /** 静态只读（页面从 `TeamState.readOnly` 透传）。 */
+  @Param disabled: boolean = false;
+  /** 执行前重读的当前只读态（T032）：返回 true 时确认失效、不执行、弹窗保留。 */
+  @Param guard: () => boolean = () => false;
   @Param onConfirm: () => void = () => undefined;
   @Local armed: boolean = false;
 
@@ -334,23 +345,27 @@ export struct MgmtDangerRow {
           .fontColor(this.app.colors().ink2)
           .padding({ left: Space.md, right: Space.md })
           .onClick(() => {
-            this.armed = false;
+            if (!this.disabled) {
+              this.armed = false;
+            }
           })
       }
     }
     .width('100%')
     .constraintSize({ minHeight: 52 })
     .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.sm })
-    .opacity(this.busy ? 0.45 : 1)
+    .opacity((this.busy || this.disabled) ? 0.45 : 1)
     .onClick(() => {
-      if (this.busy) {
+      if (this.busy || this.disabled) {
         return;
       }
-      if (this.armed) {
+      const readOnlyNow = this.guard();
+      if (dangerShouldConfirm(this.disabled, readOnlyNow, this.armed)) {
         this.armed = false;
         this.onConfirm();
       } else {
-        this.armed = true;
+        // 只读在执行前被打开：确认失效但不关窗（armed 保留）。
+        this.armed = dangerArmedAfterTap(this.disabled, readOnlyNow, this.armed);
       }
     })
   }

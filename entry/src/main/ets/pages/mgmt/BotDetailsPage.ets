@@ -28,6 +28,7 @@ import { botMarkState } from '../../data/WorkMarks';
 import {
   MgmtCard, MgmtDivider, MgmtRow, MgmtSectionTitle, MgmtSegmented, SegOption
 } from '../../view/MgmtUI';
+import { ModelMenu } from '../../view/ModelMenu';
 
 /** 路由参数（ADR-5 的 `BotRouteParam{botId}`）。放本页避免为一个参数改 data 层。 */
 export class BotRouteParam {
@@ -134,6 +135,8 @@ export struct BotDetailsPage {
   /** 「没有任务」那行的文案；`available: false` 分四成因，见 `emptyScheduleLabel()`。 */
   @Local scheduleEmptyLabel: string = '还没有计划任务，添加一个';
   @Local modelOpen: boolean = false;
+  /** 模型菜单（T028）全屏面板开关。 */
+  @Local menuOpen: boolean = false;
   @Local efforts: EffortChoice[] = [];
   /** 模型自己点名的默认档位（`efforts.defaultEffort`）；空 = 模型没指定，哨兵档顶上。 */
   @Local defaultEffortId: string = '';
@@ -159,6 +162,28 @@ export struct BotDetailsPage {
 
   private colors(): Palette {
     return this.app.colors();
+  }
+
+  private isReadOnly(): boolean {
+    return this.store.hello !== undefined && this.store.hello.readOnly;
+  }
+
+  @Builder
+  modelMenuOverlay() {
+    Column() {
+      ModelMenu({
+        app: this.app,
+        store: this.store,
+        botId: this.botId,
+        readOnly: this.isReadOnly(),
+        onClose: () => {
+          this.menuOpen = false;
+        }
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.colors().bg)
   }
 
   private botOrUndefined(): Bot | undefined {
@@ -694,60 +719,13 @@ export struct BotDetailsPage {
     MgmtCard() {
       Column() {
         MgmtRow({ app: this.app, label: '当前模型', hint: this.effortLabel(bot),
-          value: this.modelLabel(bot), showChevron: true, onTap: () => {
-            this.modelOpen = !this.modelOpen;
-            if (this.modelOpen) {
-              this.loadEfforts();
-            }
+          value: this.modelLabel(bot), showChevron: true, disabled: this.isReadOnly(), onTap: () => {
+            this.menuOpen = true;
           } })
-        if (this.modelOpen) {
-          MgmtDivider({ app: this.app })
-          ForEach(this.modelGroups(), (group: ModelGroup) => {
-            Text(group.label)
-              .fontSize(FontSize.caption)
-              .fontColor(this.colors().ink2)
-              .width('100%')
-              .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: 2 })
-            ForEach(group.models, (model: ModelRef) => {
-              Row() {
-                Text(model.name)
-                  .fontSize(FontSize.body)
-                  .fontColor(this.colors().ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1)
-                if (model.ref === this.modelRefOf(bot)) {
-                  Text('当前')
-                    .fontSize(FontSize.caption)
-                    .fontColor(this.colors().accent)
-                }
-              }
-              .width('100%')
-              .constraintSize({ minHeight: 44 })
-              .padding({ left: Space.lg, right: Space.lg })
-              .backgroundColor(model.ref === this.modelRefOf(bot) ? this.colors().hover : '#00000000')
-              .onClick(() => {
-                this.pickModel(model.ref);
-              })
-            }, (model: ModelRef) => 'model:' + model.ref)
-          }, (group: ModelGroup) => 'provider:' + group.key)
-          if (this.effortOptions().length > 0) {
-            MgmtDivider({ app: this.app })
-            Text('思考档位')
-              .fontSize(FontSize.caption)
-              .fontColor(this.colors().ink2)
-              .width('100%')
-              .padding({ left: Space.lg, right: Space.lg, top: Space.sm })
-            MgmtSegmented({ app: this.app, options: this.effortOptions(), value: bot.effort,
-              onPick: (id: string) => {
-                this.pickEffort(id);
-              } })
-          }
-          MgmtDivider({ app: this.app })
-          MgmtRow({ app: this.app, label: '模型与供应商…', showChevron: true, onTap: () => {
-            this.nav.pushPathByName('SetProviders', new Object());
-          } })
-        }
+        MgmtDivider({ app: this.app })
+        MgmtRow({ app: this.app, label: '模型与供应商…', showChevron: true, onTap: () => {
+          this.nav.pushPathByName('SetProviders', new Object());
+        } })
       }
       .width('100%')
     }
@@ -919,6 +897,13 @@ export struct BotDetailsPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors().bg)
+      .bindContentCover(this.menuOpen, this.modelMenuOverlay(), {
+        modalTransition: ModalTransition.DEFAULT,
+        backgroundColor: this.colors().bg,
+        onDisappear: () => {
+          this.menuOpen = false;
+        }
+      })
     }
     .title(this.botOrEmpty().name.length > 0 ? this.botOrEmpty().name : '成员')
     .hideTitleBar(true)

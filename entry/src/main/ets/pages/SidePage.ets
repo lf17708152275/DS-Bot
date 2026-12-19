@@ -13,11 +13,20 @@ import { Palette, FontSize, Space } from '../common/Theme';
 import { MarkdownView } from '../view/Markdown';
 import { AvatarView, storedColor, storedShape } from '../view/Avatar';
 import { lookColor, lookShape } from '../common/Characters';
+import {
+  DraftSnapshot, clearDraftTextIfUnchanged, draftSnapshotOf, keepDraftText, subscribeDraftText
+} from '../data/DraftState';
+import {
+  SIDE_PLAN_ASK, SIDE_PLAN_GONE, SIDE_PLAN_LOADING, SideChatGoneInput, SideChatLike,
+  SideSendInput, SideSendPlan, sideChatGone, sideSendPlan
+} from '../data/SideSend';
 
 /** 路由参数（ADR-5 的 `SideRouteParam`）。放在本页，避免为一个参数改 data 层。 */
 export class SideRouteParam {
   botId: string = '';
   sessionId: string = '';
+  /** `/side` 本地指令刚创建/命中的旁聊 id：打开时直接定位它。 */
+  chatId: string = '';
 }
 
 const POLL_MS: number = 1500;
@@ -36,15 +45,58 @@ export struct SidePage {
   @Local entries: BtwEntry[] = [];
   private timer: number = -1;
   private initialized: boolean = false;
+  /** 当前草稿键（`side:<botId>:<chatId|new>`）：每个旁聊一份草稿，互不覆盖。 */
+  private draftKey: string = '';
+  private draftUnsubscribe: (() => void) | undefined = undefined;
+  /** 本次打开以来见过的旁聊 id（判定「会话消失」的证据）。 */
+  private seenIds: Set<string> = new Set<string>();
 
   aboutToDisappear(): void {
     this.stopTimer();
+    this.unbindDraft();
   }
 
   @Monitor('store.team')
   onTeamChanged(): void {
     this.refresh();
     this.syncTimer();
+  }
+
+  /** 切换旁聊：草稿随键隔离，不把上一段的输入带到另一段。 */
+  @Monitor('openId')
+  onOpenIdChanged(): void {
+    this.unbindDraft();
+    this.bindDraft();
+  }
+
+  // ------------------------------------------------------------ 草稿 store
+
+  private keyFor(openId: string): string {
+    return 'side:' + this.param.botId + ':' + (openId.length > 0 ? openId : 'new');
+  }
+
+  private bindDraft(): void {
+    this.draftKey = this.keyFor(this.openId);
+    const initial: DraftSnapshot = draftSnapshotOf(this.draftKey);
+    this.draft = initial.text;
+    this.draftUnsubscribe = subscribeDraftText(this.draftKey,
+      (snapshot: DraftSnapshot, expectedText: string | undefined): void => {
+        if (snapshot.text === this.draft) {
+          return;
+        }
+        if (expectedText !== undefined && this.draft !== expectedText) {
+          return;
+        }
+        this.draft = snapshot.text;
+      });
+  }
+
+  private unbindDraft(): void {
+    const off = this.draftUnsubscribe;
+    this.draftUnsubscribe = undefined;
+    if (off !== undefined) {
+      off();
+    }
   }
 
   private colors(): Palette {
@@ -54,7 +106,7 @@ export struct SidePage {
   private botNameText(): string {
     const bot = this.bot();
     if (bot === undefined || bot.name.length === 0) {
-      return '侧聊';
+      return '侧边对话';
     }
     return bot.name;
   }
@@ -100,11 +152,18 @@ export struct SidePage {
       }
     }
     this.chats = chats;
+    for (let i = 0; i < chats.length; i += 1) {
+      this.seenIds.add(chats[i].chatId);
+    }
     let open: SideChat | undefined = undefined;
     for (let i = 0; i < chats.length; i += 1) {
       if (chats[i].chatId === this.openId) {
         open = chats[i];
       }
+    }
+    if (open === undefined && this.openId.length === 0 && chats.length > 0) {
+      open = chats[chats.length - 1];
+      this.openId = open.chatId;
     }
     this.entries = open === undefined ? [] : open.entries;
   }
@@ -137,15 +196,56 @@ export struct SidePage {
     }
   }
 
+  /** 旁聊快照（`side-send.ts` 的 `SideChatLike[]`）。 */
+  private sideLikes(): SideChatLike[] {
+    const list: SideChatLike[] = [];
+    for (let i = 0; i < this.chats.length; i += 1) {
+      const like = new SideChatLike();
+      like.chatId = this.chats[i].chatId;
+      list.push(like);
+    }
+    return list;
+  }
+
+  /** 这次发送该新建 / 问已有 / 等待 / 拒绝（RN `sideSendPlan`）。 */
+  private planOf(): SideSendPlan {
+    const input = new SideSendInput();
+    if (this.openId.length > 0) {
+      input.openId = this.openId;
+    }
+    input.chats = this.sideLikes();
+    const goneInput = new SideChatGoneInput();
+    if (this.openId.length > 0) {
+      goneInput.openId = this.openId;
+    }
+    goneInput.chats = input.chats;
+    goneInput.seen = this.seenIds;
+    goneInput.botId = this.param.botId;
+    input.gone = sideChatGone(goneInput);
+    return sideSendPlan(input);
+  }
+
   private async send(): Promise<void> {
     const text = this.draft.trim();
     if (text.length === 0 || this.busy) {
       return;
     }
+    const plan = this.planOf();
+    if (plan.kind === SIDE_PLAN_GONE) {
+      // 旁聊已关闭/删除：不把草稿发到别处，保留输入并说明。
+      this.errorText = '这个旁聊已关闭。已为你保留输入内容，请另选一个旁聊或新建。';
+      return;
+    }
+    if (plan.kind === SIDE_PLAN_LOADING) {
+      // 列表还没追上：先别发，等它出现。
+      return;
+    }
     this.busy = true;
     this.errorText = '';
+    const submittedKey = this.draftKey;
+    const submittedText = this.draft;
     try {
-      let chatId = this.openId;
+      let chatId = plan.kind === SIDE_PLAN_ASK ? plan.chatId : '';
       if (chatId.length === 0) {
         chatId = await this.store.chat.sideNew(this.param.sessionId);
         if (chatId.length === 0) {
@@ -154,6 +254,8 @@ export struct SidePage {
         this.openId = chatId;
       }
       await this.store.chat.sideAsk(chatId, this.param.sessionId, text);
+      // 成功且这段草稿没被改过才清（与输入框的 reconcile 语义一致）。
+      clearDraftTextIfUnchanged(submittedKey, submittedText, undefined);
       this.draft = '';
       this.store.refresh();
     } catch (failure) {
@@ -189,10 +291,10 @@ export struct SidePage {
 
   private lastQuestion(chat: SideChat): string {
     if (chat.entries.length === 0) {
-      return '新侧聊';
+      return '新的旁聊';
     }
     const last = chat.entries[chat.entries.length - 1];
-    return last.question.length > 0 ? last.question : '新侧聊';
+    return last.question.length > 0 ? last.question : '新的旁聊';
   }
 
   @Builder
@@ -334,7 +436,7 @@ export struct SidePage {
               .fontColor(this.colors().ink)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('侧聊')
+            Text('侧边对话')
               .fontSize(FontSize.caption)
               .fontColor(this.colors().sub)
           }
@@ -378,7 +480,7 @@ export struct SidePage {
         }
 
         Row({ space: Space.sm }) {
-          TextArea({ text: this.draft, placeholder: '问问现在的进展…' })
+          TextArea({ text: this.draft, placeholder: '问问目前做到哪了' })
             .layoutWeight(1)
             .maxLines(4)
             .constraintSize({ minHeight: 48 })
@@ -390,6 +492,7 @@ export struct SidePage {
             .padding({ left: Space.lg, right: Space.lg, top: Space.md, bottom: Space.md })
             .onChange((value: string) => {
               this.draft = value;
+              keepDraftText(this.draftKey, value);
             })
           Text(this.busy ? '…' : '↑')
             .fontSize(20)
@@ -423,8 +526,12 @@ export struct SidePage {
       }
       if (!this.initialized) {
         this.initialized = true;
+        if (this.param.chatId.length > 0) {
+          this.openId = this.param.chatId;
+        }
         this.refresh();
         this.syncTimer();
+        this.bindDraft();
       }
     })
   }
