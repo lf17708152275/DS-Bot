@@ -10,11 +10,12 @@
     // `Decide Android APK build scope`），否则发布页复用上一版并标注「unchanged since vX」。
     // v0.4.12 / v0.4.13 均未重打手机 APK（v0.4.13 是桌面端版本，手机相关零变更），
     // 到 v0.4.14 才命中 95 个手机相关文件并重打 → 手机 App 显示 0.4.14 / 401499。
-    // 所以这里跟随**最新一次 APK 构建点**（0.4.14），不是「源码 tag 与 App 版本一一对应」
+    // v0.4.15 命中 mobile/src 19 文件（/new-part、allowlist 等）→ 重打 → 0.4.15 / 401599。
+    // 所以这里跟随**最新一次 APK 构建点**（0.4.15），不是「源码 tag 与 App 版本一一对应」
     //（详见 04-divergence-log D-085）。
-    "versionCode": 401499,
-    "versionName": "0.4.14",
-    "buildVersion": "0.4.14",
+    "versionCode": 401599,
+    "versionName": "0.4.15",
+    "buildVersion": "0.4.15",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
