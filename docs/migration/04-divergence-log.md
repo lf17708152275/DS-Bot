@@ -2168,3 +2168,61 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **残留**：如果将来把列表改成上游的倒置实现（`List().reverse(true)` 或数据反转），本窗口逻辑可移除；
 届时需一并改 `loadOlder`（现在靠 `onReachStart` 触发上翻）与 `jumpToRow` 的索引换算。
+
+### D-105：B-05 聊天窗口 LRU —— 16 页、get 命中提升、`keep` 守卫
+
+**范围**：B-05（`team/chat-cache.ts`）。旧 `pages/ChatPage.ets` 是 8 会话 NRU（写才提升），上限偏小且与上游 16 不一致。
+
+**实现**：新增 `data/ChatCache.ets`（泛型 `ChatCache<E>`）：默认上限 **16**；`keep(chatKey, ownerKey, entry)` 守卫 `chatKey!=='' && ownerKey===chatKey`、写入落队尾、超限淘汰队首（最久未用）；`get()` **命中即提升**到队尾。同文件移植上游纯函数 `roomHeadPart` / `canCarryBackfilledRoomHistory`。`ChatPage` 把 `CHAT_WINDOWS: Map + MAX_CHAT_WINDOWS=8` 换成 `ChatCache<ChatWindowCache>(16)`，`loadChatWindow/saveChatWindow` 改调 `get/keep`，`older/pageItems/cursor/sessionId/pageRead/pageLoaded` 存取字段不变。
+
+**与上游差异（有意）**：上游 `createChatCache.get()` **只读不提升**（只有写提升）；本批按需求与旧 ChatPage 行为改为**真 LRU（读也提升）**。可观察差异仅限「只读不写的切换也刷新新鲜度」，淘汰顺序在纯 `keep` 序列上与上游完全一致。
+
+**对拍**：`tools/parity/gen-chat-cache-parity.mjs` 直跑上游 `createChatCache/roomHeadPart/canCarryBackfilledRoomHistory`，产出 `chat-cache-parity.json` + `ChatCacheParityData.ets`；`ChatCacheParity.test.ets` 6 用例（淘汰顺序、容量边界、命中提升、keep 守卫、roomHeadPart、canCarry），设备 `aa test` 全绿。
+
+**未覆盖**：命中提升是鸿蒙侧真 LRU 的扩展，无法用上游 `get` 直接对拍（上游不提升），改用专门用例断言；`canCarryBackfilledRoomHistory` 目前仅由对拍覆盖 —— 房间回补的 `tip` 组装已在 `data/Outbox.ets`，暂无页面调用点需要它，保留以对齐源文件结构。
+
+
+### D-106：C-12 其他文档格式预览 —— ArkWeb DocumentView
+
+**范围**：C-12（`chat/document-view.tsx`）。上游 `Chat.tsx:1172` 仅在 `preview.body.kind === 'html'` 时用 `WebView` 渲染文档壳；pdf/office/zip 等在 `file-preview.ts` 里是 `unreadable`（保存而不预览）。本批按需求把「非文本、非 docx」的格式（pdf/office/zip 等）在阅读器里走 ArkWeb 文档视图，而不是纯文本阅读器。
+
+**实现**：新增 `view/DocumentView.ets`：`Web` 组件 + 上游同款 HTML 壳（`documentHtml`：background/ink 取色板并回退 `#ffffff/#222222`、CSP `default-src 'none'` 禁外链脚本、`table{display:block;overflow-x:auto}` 横滚、`code,pre` 等宽、body `margin:20px`）；`javaScriptAccess/domStorageAccess/fileAccess/zoomAccess` 全关，`loadData` 只载本地拼接 HTML，**不联网**（`INTERNET` 权限在本模块不用于外部加载）。`ChatPage.readLong` 判定 `readerIsPlainText('.md/.markdown/.txt')` 为假且非 docx 时置 `readerDocument`，`readerOverlay` 用 `DocumentView` 渲染（正文经 `escapeBodyText` 包 `<pre>`）。
+
+**对拍/验证**：无纯逻辑对拍；`documentHtml` 为纯函数，随构建通过 ArkTS 检查。设备端需真实 pdf/office 附件点「读取全文」观察（本批未纳入自动用例）。
+
+**未覆盖**：上游对 pdf/office/zip 实为「保存不预览」，本批改成文档壳文本预览属**功能增强**（非严格 1:1）；docx 仍走既有 `MarkdownView`（未改成上游 `docxBody`→HTML 路径，避免大改，记此差异）。ArkWeb 渲染真机视觉需人工回归。
+
+
+### D-107：C-15 传输保持 —— 后台/断链延后关链路
+
+**范围**：C-15（`team/transfer-hold.ts`）。上游在 `link.ts` 的 `callBinary`/`call` 里对 `TRANSFER_ENDPOINTS` 做 `acquireTransferHold`，退后台断链前看是否仍在飞。
+
+**实现**：新增 `data/TransferHold.ets`（`hasActiveTransferHolds` / `onTransferHoldsIdle` / `acquireTransferHold` 幂等释放；用数组+indexOf 替代上游 `Set`，函数相等判定更稳）。接线：`FileFetcher.fetchFile` 分块下载、`FileApi.uploadAttachment` 分块上传（`options.canChunkUpload`）开始 acquire，`finally` release。`BackgroundPolicy`：宽限期 4s 到点改调 `closeLinkOrDefer()` —— 有持有时挂 `onTransferHoldsIdle` **延后**、idle 回调重跑；回前台 `clearTransferWait()` 取消挂单。
+
+**对拍**：`gen-transfer-hold-parity.mjs` 直跑上游模块（操作脚本驱动），`TransferHoldParity.test.ets` 2 用例（计数/幂等/idle 单次/并发多持有/监听顺序），设备全绿。
+
+**未覆盖**：上游把 hold 放在「每个传输端点 RPC」粒度（`TRANSFER_ENDPOINTS` 含 `file-chunk`/`stage-upload-*` 等），鸿蒙侧收敛到「整次 fetchFile / 整次分块 uploadAttachment」粒度（覆盖更粗但语义目标相同：有在飞大传输就不掐链路）。
+
+
+### D-108：E-11 回补窗口缓冲 live 通知
+
+**范围**：E-11（`team/notices.ts`、`link.ts:512-684`）。上游 catch-up 期间 live `notice` 入 `bufferedLiveNotices`，回补答案到达后先投回补、再按序 drain 缓冲（每条过 `acceptLive`）。
+
+**实现**：新增 `data/NoticeBuffer.ets`（`openWindow/closeWindow/admit`（窗口内入队返回 true、窗口外 false 直通）/`drain(keyOf)` FIFO + 同键去重）。`NoticeCenter`：加 `buffer`；两条传输（`CursorTransport` 异步回补、`PollingTransport` 每轮补拉）在补拉开始 `catchUpHook(true)`、结束/失败 `catchUpHook(false)`；`RoutingTransport` 把 hook 一并挂两条；`NoticeCenter.beginCatchUp/endCatchUp` 开关窗口并在结束 drain 后逐条走 `handle`；`handle` 顶部先 `buffer.admit(item)`，窗口内直接入队不即时投递。
+
+**对拍**：`gen-notice-buffer-parity.mjs`（参考模型逐语句对照上游 catchingUp/bufferedLiveNotices）+ `NoticeBufferParity.test.ets` 2 用例（入队顺序/drain 顺序/去重/窗口外直通/跨窗口去重），设备全绿。
+
+**差异**：上游去重用 `acceptLive` 的 **seq 水位**；本批沿用既有的 `deliveredKeys` **键去重**（`notice:<boot>:<seq>` / `chat:<kind>:<id>:<at>`），效果等价（同一条不重复投递）。上游是「先直接投回补条目、再 drain 缓冲」，鸿蒙因单源（无独立 live 流）改为「回补条目也在窗口内先入队、结束统一 drain」，顺序仍为「回补→期间 live」。
+
+**未覆盖**：无独立 live push 通道（Push Kit 跳过 E-09），窗口内「期间 live」在当前架构下基本为空，缓冲主要作为结构等价与顺序保证；真正的并发 live 交错要等 Push Kit/E-09 接入后才会出现。
+
+
+### D-109：H-14 错误边界 —— ErrorGuard + Index 整页兜底
+
+**范围**：H-14（`ui/error-boundary.tsx` 的 inline / 整页两种 fallback + onReset）。ArkUI 无组件级 catch。
+
+**实现**：新增 `services/ErrorGuard.ets`（`@ObservedV2` 单例）：`register()` 幂等注册 `errorManager.on('error', { onUnhandledException })`（对象字面量由 `on` 形参提供类型上下文，规避 `ErrorObserver` 未由 kit 导出的类型问题）；`capture()` 记 hilog + 置 `pageError`（截断 400 字）并镜像到 `AppStorage` 的 `pageError/pageErrorAt`；`clear()` 复位。`pages/Index.ets`：`aboutToAppear` 调 `register()`；`pageError` 非空时在 Stack 顶层渲染**整页兜底**（「页面出错了」+ 可滚摘要 + 「重试」→ `guard.clear()` 后重 `bootstrap()`）。`ChatPage`：`refresh`/`deliver` 既有 try/catch 已转 `fileError`/`errorCode` 行内提示；`loadOlder` 的 catch 由静默改为写 `fileError`（行内提示，对应上游 inline 形态）。
+
+**验证**：`ErrorGuard.test.ets` 1 用例（模拟抛错 → `pageError` 置位 + AppStorage 镜像 → `clear()` 恢复），设备全绿。端到端（真实未捕获异常 → Index 整页兜底出现 → 重试恢复）需真机模拟器手测，本批未纳入自动用例。
+
+**未覆盖**：`errorManager` 只收「未捕获异常」这一档，被业务 try/catch 的异常不会触发整页兜底（那是行内提示负责的范围）；上游是**组件树级**边界（可局部包裹），鸿蒙是**应用级**兜底 + 关键路径行内提示，粒度更粗但覆盖同类用户可见故障。

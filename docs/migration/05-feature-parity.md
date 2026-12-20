@@ -93,7 +93,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 
 > 证据强度：`真机` > `单测` > `走查` > `编译`。只写「编译」的行，不能当作端到端完成。
 
-**当前统计（v5.0，实测扫描，随实现更新）**：✅ 121 · 🟡 13 · ⬜ 6 · 🔵 2 · ⚪ 7，**合计 149 个功能点**（v5.0 校正：把已实现却仍标未做/部分的行对齐 —— B-13 `@`提及 / B-21 尾卡模型 / B-22 行分组 / D-01·D-02·D-05·D-07（Dock 系列）/ H-11 剪贴板 / H-18 更新状态机 / H-19 Release Notes → ✅；H-12 振动 → ⚪（不移植）。仍 ⬜ 的 9 行为：B-05 聊天 LRU、C-12 其他文档预览、C-15 传输保持、E-09 Push、E-11 catch-up 缓存、H-14 错误边界、H-13 i18n 抽表、H-15 上架证书，另 1 行同域占位）（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
+**当前统计（v5.1，实测扫描，随实现更新）**：✅ 126 · 🟡 13 · ⬜ 1 · 🔵 2 · ⚪ 7，**合计 149 个功能点**（v5.1：补齐 B-05 聊天 LRU / C-12 其他文档预览 / C-15 传输保持 / E-11 回补窗口缓冲 / H-14 错误边界 → ✅，D-105~D-109；剩余 ⬜ 仅 E-09 Push Kit（明确跳过））（v5.0 校正：把已实现却仍标未做/部分的行对齐 —— B-13 `@`提及 / B-21 尾卡模型 / B-22 行分组 / D-01·D-02·D-05·D-07（Dock 系列）/ H-11 剪贴板 / H-18 更新状态机 / H-19 Release Notes → ✅；H-12 振动 → ⚪（不移植）。仍 ⬜ 的 9 行为：B-05 聊天 LRU、C-12 其他文档预览、C-15 传输保持、E-09 Push、E-11 catch-up 缓存、H-14 错误边界、H-13 i18n 抽表、H-15 上架证书，另 1 行同域占位）（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
 
 ---
 
@@ -130,7 +130,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | B-02 | 抽屉手势、遮罩、点击关闭 | `nav/Drawer.tsx` | `view/AppDrawer.ets`、`view/DrawerContent.ets` | ✅ | 真机；宽度 `min(85%,340)`、位移联动 | 0.4.7 | v2.8 |
 | B-03 | Bot / 群聊切换与会话路由 | `screens/Chat.tsx`、`ShellB.tsx` | `pages/ChatPage.ets` | ✅ | 真机；`bot:` / `room:` 路由 | 0.4.7 | v2.8 |
 | B-04 | 历史消息分页加载 | `team/link.ts`、`Chat.tsx` | `pages/ChatPage.ets:loadChat` | ✅ | 真机；每次一页 | 0.4.7 | v2.8 |
-| B-05 | 聊天页 LRU 缓存（16 页） | `team/chat-cache.ts` | `data/ChatCache.ets` | ⬜ | **LRU 仍缺**，来回切会话重复拉取（L1-19）；roomHeadPart 语义已并入 `data/Outbox.ets`（T019） | 0.4.7 | — |
+| B-05 | 聊天页 LRU 缓存（16 页） | `team/chat-cache.ts` | `data/ChatCache.ets` | ✅ | **已实现**：泛型 `ChatCache<E>`（16 上限、get 命中提升、超限淘汰最久未用、`keep` 守卫 ownerKey===chatKey），并移植 `roomHeadPart`/`canCarryBackfilledRoomHistory`；`ChatPage` 旧 8 会话 NRU 换为 `ChatCache<ChatWindowCache>(16)`（存取字段不变）。对拍 `ChatCacheParity.test.ets` 6 用例（淘汰顺序/容量边界/命中提升/守卫/两纯函数，D-105） | 0.4.7 | D-105 |
 | B-06 | 乐观消息上屏 | `team/optimistic.ts` | `data/Outbox.ets`、`pages/ChatPage.ets:send` | ✅ | arkts_check 0 错（T019）：乐观行经模块级 outbox 上屏，requestId = localId 幂等去重 | 0.4.7 | v4.1 |
 | B-07 | 发送失败重试/状态结算 | `team/optimistic.ts`、`settled.ts` | `data/Outbox.ets`、`pages/ChatPage.ets` | ✅ | arkts_check 0 错（T019）：failed 标记 + retry 重投 + reconcileOutbox / OutboxHistory 漏页扫描 settled 对账；对拍 T020 | 0.4.7 | v4.1 |
 | B-08 | 停止生成 | `Chat.tsx:stop` | `pages/ChatPage.ets:stop` | ✅ | 真机；`stop-chat` / `stop-agent` / `stop-room-work` | 0.4.7 | v2.8 |
@@ -165,10 +165,10 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | C-09 | 附件缩略图/原图/下载进度 | `chat/items.tsx` | `view/ChatItems.ets` | ✅ | 真机；`@ObservedV2` 修复异步重绘 | 0.4.7 | v2.9 |
 | C-10 | txt/md「读取全文」 | `team/file-preview.ts` | `pages/ChatPage.ets:readLong` | ✅ | `file-text` 端点 → 整页阅读器 | 0.4.7 | v2.8 |
 | C-11 | docx 本地解压与正文预览 | `team/file-preview.ts` | `common/DocxText.ets`、`services/DocxPreview.ets` | ✅ | 真机管线单测；`zlib` + GFM | 0.4.7 | v2.8 |
-| C-12 | 其他文档格式预览 | `chat/document-view.tsx` | `view/DocumentView.ets`（ArkWeb） | ⬜ | **未实现**；当前统一文本阅读器（L3-23） | 0.4.7 | — |
+| C-12 | 其他文档格式预览 | `chat/document-view.tsx` | `view/DocumentView.ets`（ArkWeb） | ✅ | **已实现**：`view/DocumentView.ets`（ArkUI `Web` + 上游同款 HTML 壳：background/ink 取色板、CSP 禁外链脚本、表格横滚、代码等宽、20px 边距）；`ChatPage` 阅读器对**非文本（md/markdown/txt）、非 docx** 的格式走它（pdf/office/zip 等），全程本地拼接 HTML、禁联网（D-106） | 0.4.7 | D-106 |
 | C-13 | 文件分块下载 | `team/file-download.ts` | `services/FileFetcher.ets` | ✅ | 编译；`done` 终止 + version/size 双保险 | 0.4.7 | v2.8 |
 | C-14 | 系统分享文件 | `team/share-file.ts` | `services/FileFetcher.ets` | 🟡 | 编译；模拟器无接收方，真机待验（L2-07） | 0.4.7 | v2.8 |
-| C-15 | 传输保持 / 后台下载 | `team/transfer-hold.ts` | `services/FileFetcher.ets` | ⬜ | **未实现**（L2-08） | 0.4.7 | — |
+| C-15 | 传输保持 / 后台下载 | `team/transfer-hold.ts` | `services/FileFetcher.ets` | ✅ | **已实现**：`data/TransferHold.ets`（计数/幂等释放/idle 单次触发）；`FileFetcher.fetchFile` 分块下载、`FileApi.uploadAttachment` 分块上传开始 acquire、结束/失败 release；`BackgroundPolicy` 退后台 4s 到点若 `hasActiveTransferHolds()` 则**延后关链路**并在 idle 回调重跑。对拍 `TransferHoldParity.test.ets` 2 用例（D-107） | 0.4.7 | D-107 |
 | C-16 | 分块上传管线（新主机） | `team/upload.ts` | `data/api/FileApi.ets`、`data/api/Rpc.ets` | ✅ | T027 全量落地：`stage-upload-start/chunk/finish/abort` 二进制分块（≤256KiB 1-RTT 快速路径）、`bot/conflict`+`expectedOffset` 续传≤3、旧主机回退 `stage-image`/`stage-file`（≤2.8MB）、abort 信号；T032 发送路径接线收口（`uploadAttachment`/`queueStagedSend`/`cleanupSettled` 进 ChatPage，onUploadId 双写 handle+条目）；对拍随 T033 | 0.4.10 | — |
 | C-17 | 文档暂存（≤20、扩展名截断、按实读字节校验） | `team/document-staging.ts`、`attachment-picker.ts` | `common/FilePick.ets` | ✅ | T028 双管线：`pickImages`/`pickFiles`（`PickedAttachment`+O(1) 分片读）、`checkDocumentCount`≤20、`sanitizeAttachmentName` 截断保扩展名、`probeDocumentStaging`；T031 接 21+ 拒绝文案进 Composer（超量整批拒文件、图片照收）；T032 probe 能力位接线收口（hello 缺 `stage-file` 时探、supported 补 patched Hello）；对拍随 T033 | 0.4.10 | — |
 | C-18 | 图片缓存（防陈旧并发） | `team/image-cache.ts` | `services/ImageCache.ets` | ✅ | T029 全量：三份字节预算 LRU（16/24/16MB）+ runBounded(3) + 在途去重 + 分块拼装 + `fetchChatImageEntry`/`fetchMarkdownImage`；T031 接入格子（`loadThumb` 走 preview 档、查看器走 original 档）；换电脑 `clearAllImageCaches` 已接；T033 对拍收口（US3Parity：dedup/markdownRev/chunks/photoExtract 四用例，期望值 Node 真跑 image-cache.ts 生成） | 0.4.10 | — |
@@ -207,7 +207,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | E-08 | Android 三渠道细分 | `DsBotNotificationsModule.kt` | — | 🔵 | HarmonyOS 无等价渠道；D-006 | 0.4.7 | — |
 | E-09 | UnifiedPush / Push Kit | `DsBotUnifiedPushReceiver.kt` | `NoticeApi.push-register/unregister` | ⬜ | **未接**；D-002 待办 | 0.4.7 | — |
 | E-10 | 开机/更新后重启通知服务 | `DsBotBootReceiver.kt` | — | ⚪ | D-003 放弃 | 0.4.7 | — |
-| E-11 | 周期同步期间缓存/排空 live 通知 | `team/notices.ts`、`link.ts` | `services/NoticeCenter.ets` | ⬜ | catch-up 期间 buffer live 事件、批次投递完再 drain；隧道保持到批次结束 | 0.4.8 | — |
+| E-11 | 周期同步期间缓存/排空 live 通知 | `team/notices.ts`、`link.ts` | `services/NoticeCenter.ets` | ✅ | **已实现**：`data/NoticeBuffer.ets`（窗口内入队/drain FIFO/同键去重/窗口外直通）；`NoticeCenter` 在两条传输（notices 回补 / 状态轮询）的补拉窗口内缓冲 live 通知，结束后按到达顺序 drain（去重沿用 `deliveredKeys`）。对拍 `NoticeBufferParity.test.ets` 2 用例（D-108） | 0.4.8 | D-108 |
 
 ### F. 团队、成员与群聊
 
@@ -267,7 +267,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | H-11 | 剪贴板 | `chat/items.tsx` | `view/ChatItems.ets` | ✅ | 长按选择/复制已实现（commit ab7bc69，`pasteboard`） | 0.4.7 | v5.0 |
 | H-12 | 振动反馈 | `chat/items.tsx` | — | ⚪ | 不移植：改由系统默认触感承担（D-077） | 0.4.7 | v5.0 |
 | H-13 | i18n 词条 | `ui/i18n.ts` | `common/I18n.ets`（**待新建**） | 🟡 | 占位文件已随 D-041 删除，当前中文文案仍硬编码（L1-25） | 0.4.7 | v2.8 |
-| H-14 | 错误边界 | `ui/error-boundary.tsx` | — | ⬜ | **未实现**（L3-24） | 0.4.7 | — |
+| H-14 | 错误边界 | `ui/error-boundary.tsx` | `services/ErrorGuard.ets` | ✅ | **已实现**（ArkUI 无组件级 catch 的等价）：`services/ErrorGuard.ets` 注册 `errorManager` 未捕获异常监听 → hilog + `AppStorage.pageError`（`@Trace` 镜像）；`Index` 整页兜底（出错页标题/摘要/重试→清状态重 bootstrap）；`ChatPage` refresh/loadOlder/deliver 异常转行内提示。最小验证 `ErrorGuard.test.ets`（D-109） | 0.4.7 | D-109 |
 | H-15 | 真机签名与上架 | Android 签名链 | `build-profile.json5` | 🟡 | **debug `signingConfig` 已配**（D-10 关闭，产签名 HAP）；上架仍需正式证书 | 0.4.7 | v2.8 |
 | H-16 | Cloud 账号登录（DS Bot 账号 + Relay JWT） | `team/cloud-auth-core.ts`（895）、`cloud-auth.ts`、`screens/Account.tsx`、`CloudSignInPending.tsx` | `data/CloudAuth.ets`、`pages/settings/AccountPage.ets`、`view/CloudSignInPending.ets`、`common/DeepLink.ets`、`pages/Index.ets` | ✅ | **全链落地**：核心随 T034（CloudAuth.ets ~1650 行：auth-info 缓存/PKCE/会话锁/单飞刷新/去重/白名单，D-059；JWKS 实查 RN 源无此项）；待定态视图随 T035（view/CloudSignInPending.ets，D-060，signInErrorText 导出复用）；AccountPage + 设置页 DS Bot 入口随 T036（路由 `Account`，D-061）；登录回调深链冷/热分发随 T037（D-062）；Index 回调编排随 T038（applyDeepLink 登录回调分支：completeCloudSignIn 失败吞掉、pendingOffer 预填回配对续接，D-063）；对拍随 T039（`ohosTest/.../CloudAuthParity.test.ets` 11 用例：纯函数边行/resolveRelayTokenIssuer 分支表/404 缓存与 TTL/providers 回退/begin-complete 全流程/瞬时错误保 pending/监听事件计数/静默轮换单飞/登出后迟到回答/新登录后旧刷新，D-064；纯函数真值表在 LinkParity，D-017）；单测级证据，真机端到端待云端服务联调 | 0.4.8 | 0.4.12 |
 | H-17 | 多主题系统（tokens-core） | `ui/tokens-core.ts`、`ui/tokens.ts` | `common/ThemePalette.ets`（5 套内置主题逐字 + `palette(dark,{theme,accent,themes})` 等价入口）、`common/AppState.ets`（`colors()` 默认 deepseek + 缓存）、`data/TeamStore.ets`/`Merge.ets`（`prefs.themes` 解析） | ✅ | 与 RN `derivePaletteTokens` 数值对拍（light/dark 全 14 项一致）+ 真机截图走查；团队指定主题/accent/自带主题时跟随 | 0.4.10 | v4.3 |

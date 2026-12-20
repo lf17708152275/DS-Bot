@@ -100,7 +100,7 @@
 | L1-16 | L1 | `team/memory.ts` | `data/Memory.ets` | 新建 | 进行中（真机走查，**内联于** `pages/mgmt/MemoryPage.ets` 553 行） | `memory-view` | 2 | 真机-页面 |
 | L1-17 | L1 | `team/usage.ts` + `ds-bot/src/client/usage-data.js:summarize` | `data/Usage.ets` | 新建 | 进行中（真机走查，**内联于** `pages/TeamUsagePage.ets` 936 行；`KIND_LABELS` 已对齐三级 fallback） | `usage` | 2 | 真机-页面 |
 | L1-18 | L1 | `team/seen.ts`、`team/notice-cursor-store.ts` | 并入 `services/NoticeCenter.ets` | 新建 | 已完成（真机；两套水位：状态轮询用 `SEEN_KEY`（inbox/botAt/roomAt），回补用 `CURSOR_KEY`（按 `hostDeviceId` 存 `{boot, seq}`，3s 节流 + `stop()` 强写）。v3.0 起回补链路真正跑起来 → D-015 关闭） | — | 4 | 真机-系统通知 |
-| L1-19 | L1 | `team/chat-cache.ts`（LRU 16 页） | `data/ChatCache.ets` | 新建 | 进行中（v0.4.12 批次 T019 已并入 roomHeadPart 语义到 `data/Outbox.ets`（群 head part 的读戳/基线口径）；**LRU 页缓存仍缺**，来回切会话重复拉取） | — | 1 | 真机-页面 |
+| L1-19 | L1 | `team/chat-cache.ts`（LRU 16 页） | `data/ChatCache.ets` | 新建 | 已完成（D-105：`data/ChatCache.ets` 16 页真 LRU + roomHeadPart/canCarryBackfilledRoomHistory 移植；ChatPage 换用 `ChatCache<ChatWindowCache>(16)`） | — | 1 | 真机-页面 |
 | L1-20 | L1 | `team/photos.ts`、`avatar-photo.ts` | `view/Avatar.ets` | 扩写 | 进行中（真机，66 行；首字母/色块已用，**图片头像回退链仍未接** —— `avatars:'ref'` 只到 `state`，未走 `image` 端点取图） | `avatar` | 2 | 真机-页面 |
 | L1-21 | L1 | `team/pair-input.ts`、`pair-fragment.ts` | `data/Pairing.ets` | 扩写 | 已完成（真机，85 行；配对串解析 + 手动输入） | — | 0 | 真机-页面 |
 | L1-22 | L1 | `ui/badge.ts`、`phrases.ts` | `common/I18n.ets`（**待新建**） | 新建 | 未开始（D-041 删掉了 3 行恒等函数占位文件，词条仍未抽） | — | 2 | 真机-页面 |
@@ -134,7 +134,7 @@
 | L2-05 | L2 | `team/file-download.ts`（分块 offset/version） | `services/FileFetcher.ets` | 新建 | 已完成（编译，421 行；`done` 终止 + version/size 双保险） | `file-download` | 3 | 真机-页面 |
 | L2-06 | L2 | `team/file-preview.ts`（fflate/htmlparser2/marked） | `common/DocxText.ets` + `services/DocxPreview.ets` | 新建 | 已完成（编译 + 单测；txt/md 走 `file-text` 端点 → `ChatPage.readLong`，docx 走本地 `zlib` 解压 + `docxBodyToMarkdown` → GFM 管道表。**没有** WebView 文档视图，统一进整页阅读器 → L3-23 仍不做） | `file-text` | 3 | 单测对拍 |
 | L2-07 | L2 | `team/share-file.ts` | 并入 `services/FileFetcher.ets` | 新建 | 进行中（编译；`share` 调用存在，**模拟器无接收方，未验**） | — | 3 | 真机-页面 |
-| L2-08 | L2 | `team/transfer-hold.ts` | 并入 `services/FileFetcher.ets` | 新建 | 未开始 | — | 3 | 真机-链路 |
+| L2-08 | L2 | `team/transfer-hold.ts` | 并入 `services/FileFetcher.ets` | 新建 | 已完成（D-107：`data/TransferHold.ets` + FileFetcher 下载 / FileApi 分块上传 acquire-release + BackgroundPolicy 延后关链路） | — | 3 | 真机-链路 |
 | L2-09 | L2 | `team/background-task.ts`（291 行三段逻辑） | `ability/HeadlessTask.ets` + `workability/` | 新建 | 不做（见 D-003 决定：只保留①退后台断链） | `hello`/`notices` | 4 | 真机-系统通知 |
 | L2-10 | L2 | `team/notification-bridge.ts` | `services/NoticeCenter.ets` | 新建 | 已完成（真机；v3.0 起 `RoutingTransport` 选路：`hello.capabilities` 带 `notices` → `CursorTransport`（主），否则/连续失败 → `PollingTransport`（兜底）。真机日志 `call notices ok` 每 5s 一次） | `notices` / `state` | 4 | 真机-系统通知 |
 | L2-11 | L2 | `team/notifications-native.ts`（15 方法） | 并入 `services/NoticeCenter.ets` | 新建 | 进行中（真机；`publish` 走 `notificationManager`，通知点按已通过 `wantAgent` 携带 uri（配合 L3-01 深链），**未做**分组/tag 取消的完整对等） | — | 4 | 真机-系统通知 |
@@ -176,7 +176,7 @@
 | L3-20 | L3 | `screens/chat/dock.tsx`（520 行，9 种卡片；v0.4.12 已删 dock） | `view/PendingCards.ets` + `view/DeepViewCard.ets`（T022/T023；旧 `view/Dock.ets`/`DockCards.ets` 已于 T024 删除） | 重构 | 已完成（编译；13 类 body + `PendingTailCard` 组合层，聊天尾卡 / 「需要你」页共用 → D-054/D-075） | D 组 | 1 | 真机-页面 |
 | L3-21 | L3 | `screens/chat/view.tsx`（483 行，蓝图解释器） | `view/ShownView.ets` | 新建 | 已完成（真机，1795 行；**公式已真移植**，见 D-008） | `view-reply`/`dismiss-view` | 1 | 真机-页面 |
 | L3-22 | L3 | `screens/chat/composer.tsx`（124 行） | `view/Composer.ets` | 扩写 | 进行中（真机，**262** 行；v2.9 起「＋」接 `common/FilePick.ets:pickAttachments`（`DocumentViewPicker`，任意文件），图片压 2048 后走 `stage-image`、其余走 `stage-file`；草稿 `@` 与跨页持久化仍无） | `stage-image` / `stage-file` | 1 | 真机-页面 |
-| L3-23 | L3 | `screens/chat/document-view.tsx` | `view/DocumentView.ets`（ArkWeb） | 新建 | 未开始 | — | 3 | 真机-页面 |
+| L3-23 | L3 | `screens/chat/document-view.tsx` | `view/DocumentView.ets`（ArkWeb） | 新建 | 已完成（D-106：ArkUI `Web` + 上游同款 HTML 壳；ChatPage 阅读器对非文本/非 docx 格式接入） | — | 3 | 真机-页面 |
 | L3-24 | L3 | `ui/marks.tsx`、`icons.tsx`、`LiveMark.tsx`、`ReleaseNotesModal.tsx`、`error-boundary.tsx` | `view/Icons.ets`（自绘 Path）+ `view/ReleaseNotesSheet.ets` + 系统符号 | 新建 | 已完成（T051/T055；icons.tsx v0.4.12 增量的 Inbox/File/Close/Pin/Google/GitHub/Zhihu/CloudProvider 全部落位；marks.tsx 本版无图形变更。既存缺口：头像角标 ?/工作点/主 Bot 星未实现 → D-077） | — | 2 | 人工对图 |
 | L3-25 | L3 | `team/context.tsx` | `data/TeamStore.ets` + `common/AppState.ets` | 扩写 | 已完成（真机；`@ObservedV2` 单例 + `activeChatId` 抑制） | — | 0 | 真机-页面 |
 | L3-26 | L3 | `team/BrowserSession.tsx`（原生空壳） | — | 作废 | 不做 | — | — | — |
