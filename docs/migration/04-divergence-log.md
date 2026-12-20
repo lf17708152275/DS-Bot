@@ -2271,3 +2271,94 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 **实测**（Mate 90 Pro / API 20）：进入会话 → 连续上翻至 2026-11-27 首条 → 回到底部等待一轮 15s 轮询 → 再上翻；22 屏滚动扫描（`devecocli ui layout` 全量文本比对）无相邻重复气泡、无空白「只有时间」气泡；时间线跨日期分隔符单调递增（12-05 23:57 → 12-06 → 12-07 …），无断层。
 
 **未覆盖**：`dedupeChatItems` 对「无 seq 且同秒同正文」的两条独立消息会折叠成一条（此处按「分页重叠」优先）；服务端若能在 query 里给稳定序号则不依赖该兜底。
+
+### D-113：v0.4.15 同步范围与不移植项（Android 明文限制 / 桌面端）
+
+**基线**：上游 `v0.4.15` / `e818174f1d48b06150989ee21239c2ed5bf05e66`（2026-12-20），旧基线 `v0.4.14` / `473d9381a`。
+`git diff 473d9381a..e818174f1` = 71 提交 / 174 文件（+18830/−1052）。按域：
+`mobile/src` 19 文件（+387/−36）、`ds-bot/src/shared` 3 文件（+89/−0，`new-part-syntax.js` 从 `client/` 迁入 + release-notes 元数据）、
+`ds-bot/src/client` 20 文件（+419/−92，桌面 web 端）、`app/` 35 文件（桌面端）、`ds-bot/src/host` 为电脑端服务端（不在鸿蒙客户端范围）、`link/` 零变更。
+
+**版本口径**（延续 D-085）：`v0.4.15` 命中 `mobile/src` 19 文件 → 上游 `release.yml` 的 APK 构建范围重打手机 APK；
+`ds-bot/package.json` version = `0.4.15`，`((0*1000+4)*1000+15)*100+99 = 401599` → 鸿蒙 `0.4.15 / 401599`。
+
+**手机端实际移植**（K-01～K-06，见 D-114～D-116）：`/new-part` 指令 + Bot 详情「开始新段」+ 发送落点/归档页判定 +
+空新段不自动补读 + 命令错误提示；连接器 allowlist 阻断；抽屉新建弹层清错；Release Notes 数据再生成（生成器入库）。
+
+**平台专属不跟（🔵，K-07 / K-08）**：
+
+| 上游改动 | 为什么鸿蒙不跟 |
+|---|---|
+| `connection.ts:isLocalRelayHost` + `ANDROID_RELAY_TLS_REQUIRED`（`ws://` 只允许 localhost / 私有 IPv4 / 链路本地 / Tailscale 100.64/10） | Android 的 network security config 无法表达 IP 段，只能拨号前拦截；HarmonyOS 无此限制，鸿蒙的 `data/Connection.ets` 仍只校验 `ws/wss + host` 非空。`link.ts:nonRetryableConfigError` / `configBlocked` / `background-task.ts` 的 keepalive 立即退出同理（源头错误码永远不会产生） |
+| `markdown.tsx:MarkdownImage` 的 `blockedCleartext`（Android 上 `http://` 图片不加载、回退成可点的链接占位） | 同上，Android cleartext 策略专属；鸿蒙 `view/Markdown.ets:MdImage` 的加载/失败回退语义不变（C-03） |
+
+**未覆盖**：桌面 web 端 `ds-bot/src/client/*`（sidebar / chat-room / connectors-page 等 20 文件）与 `app/`（桌面端）按既定口径不移植；
+`ds-bot/src/shared/new-part-syntax.js` 只搬进 `data/NewPart.ets`，不建独立文件（ArkTS 侧一个模块装完）。
+
+### D-114：`/new-part` 换段指令（K-01 / K-02 / K-03）
+
+**依据**：RN v0.4.15 `mobile/src/screens/chat/new-part.ts`（`newPartCommand` / `pageArchived` / `sendPart`）、
+`ds-bot/src/shared/new-part-syntax.js`（`parseNewPartLine` / `NEW_PART_ALIASES`）、
+`composer.tsx:113,502-516`（`onCommand`）、`Chat.tsx:549-557,703-791,1118-1121,1146-1156,1189`、`manage.tsx:264-270`。
+
+**实现**：
+
+- 新增 `data/NewPart.ets`（纯逻辑，对拍）：`parseNewPartLine`（`/new-part` + 中文别名 `换段` / `新的一段` / `换到新的一段`，大小写不敏感，`/new-partner` 是普通文本）、
+  `newPartCommand`（Agent 透传 `none`；群聊拒绝；附件 / 参数 / 浏览器拒绝；否则 `run`）、`pageArchived`、`sendPart`。
+  ArkTS 侧把上游判别联合收成单 class + `kind` 字段；`undefined` 代 `null`。拒绝文案英文常量与上游逐字一致，中文经 `newPartRefusalText`
+  （取上游 `client/locales/zh.js` + `MOBILE_ZH` 的 4 条：`/new-part 不支持附带附件或引用。` / `单聊中请直接输入 /new-part，不需要附加参数。` / `浏览器不支持此操作。请使用手机 App 或电脑。` / `群聊换段请在电脑上操作。`）。
+- `data/api/ChatApi.ets`：新增 `newPart(botId, sessionId)` → `callWrite('new-part', {botId, sessionId?, manual:true, clean:true})` → `value.sessionId`（host `parts.js:recoverNewPart`）。
+  03 契约表 B.1 新增该端点（endpointCount 100 → 101）。
+- `view/Composer.ets`：新增 `@Event onCommand`（返回 `ComposerCommand`：`none` / `kept` / `run(done)`）；`submit()` 在 `/` 指令判定**之前**先问 `onCommand`：
+  `kept` 直接返回（草稿保留）；`run` 先关候选面板、草稿留到 host 接受且内容未改才清（对齐 `composer.tsx:505-514`）。
+- `pages/ChatPage.ets`：`command()` 判定 + 发 `new-part`（同会话在途锁 `startingPart`，成功后记 `startedPart` 并补读团队与页面；失败给 `commandError`）；
+  `sendSessionId()` 走 `sendPart`（新段 / Bot 当前段 / 页面段），`send()` 用它作 `entry.sessionId`，`deliver()` 把目标 sessionId 透传给 `TeamStore.sendText`（新增可选参数，空则维持旧解析）；
+  `refresh()` 补「当前页已是被归档旧段」边沿补读（RN `Chat.tsx:553-557`）；`commandError` 与 `fileError` 共用输入框上方那行提示（`toastText()`）。
+- `TeamStore.sendText(..., sessionId = '')`：允许调用方指定落点（此前只认 `sessions` 记忆，新段会被发回旧段）。
+- **空新段不自动补读**：`loadOlder` 在 `pageItems` 与 `older` 都空时直接返回（RN `Chat.tsx:1121`），并在列表顶部补了「加载更早」行
+  （`showLoadEarlier()` = 有最新页游标且不在加载中；点击 `loadOlder(true)` 绕过守卫）。列表顶部占位行数收成 `topRowCount()`，`listChildCount` / `jumpToRow` 同步。
+- `pages/mgmt/BotDetailsPage.ets`：tabs 下方新增「开始新段」行（`MgmtCard` + `MgmtRow`），`runWrite` 门控（busy / 只读），成功后 `store.refresh()` + `nav.pop()`。
+  上游用 `canCallEndpoint('new-part', Platform.OS)` 门控：原生恒真，所以鸿蒙常显。
+
+**对拍**：`tools/parity/gen-new-part-parity.mjs` 直跑上游 `new-part-syntax.js` + `new-part.ts` →
+`new-part-parity.json` + `NewPartParityData.ets`（parse 19 / command 72 / send 14 向量）；`NewPartParity.test.ets` 5 用例
+（别名、parse、command 全网格、4 条拒绝文案均有中文、`pageArchived` + `sendPart` 14 场景）。
+
+**验证**：`arkts_check` 0 error；`devecocli build` + `--modules entry@ohosTest` BUILD SUCCESSFUL；设备 `aa test` 194/194（含本套 5 例）。
+模拟器升级首启弹出「v0.4.15 更新内容」（Release Notes 数据生效）。
+
+**未覆盖（诚实登记）**：本轮模拟器所在网络连不上 relay（`bot-link.home.6200199.xyz:8443` 握手超时），拿不到团队状态 →
+`/new-part` 真实换段、Bot 详情「开始新段」、群聊拒绝文案的**端到端点击**未实测；逻辑与文案由对拍单测 + 编译覆盖，
+真机清单（`06-device-checklist-v0.4.15.md`）列为 P0。另：上游 `command()` 里的 `Haptics.impactAsync` 不移植（D-077 既定：振动交系统默认触感）。
+
+### D-115：连接器远端 MCP allowlist 阻断（K-04）
+
+**依据**：RN v0.4.15 `mobile/src/team/connectors.ts:isAllowlistBlocked`（`(state==='off'||state==='needs-sign-in') && auth.allowlist && !auth.client?.id`）、
+`settings-pages.tsx:283`（`Remote MCP unavailable` → `暂不支持远程连接`）、`374-380`（阻断行不给「连接 / 重新登录」，`needs-sign-in` 只留断开）。
+
+**实现**：
+
+- `data/Models.ets`：`ConnectorAuth` 增 `hasAllowlist` / `allowlistLocalUrl` / `allowlistDocsUrl`（对象存在即 `hasAllowlist`，空对象也算，对齐 `Boolean(row.auth?.allowlist)`）。
+- `data/Parse.ets:parseConnectorAuth`：解析 `allowlist: { localUrl?, docsUrl? }`。
+- 新增 `data/Connectors.ets`：`connectorActionOf`（从 `ConnectorsPage` 内联上移，03 的 L1-15 目标文件）+ `isAllowlistBlocked`。
+- `pages/settings/ConnectorsPage.ets`：`statusOf` 在 `connecting` 之后插入阻断分支（「暂不支持远程连接」）；动作区阻断行不给「连接 / 重新登录」，
+  仅 `needs-sign-in` 保留断开。RN 的 `focusedId` 分支鸿蒙没有（无深链聚焦连接器），不涉及。
+
+**对拍**：`tools/parity/gen-connector-rules-parity.mjs` 直跑上游 `connectors.ts` → `connector-rules-parity.json` + `ConnectorRulesParityData.ets`
+（7 状态 × 13 种 auth 形态 = 91 向量）；`ConnectorRulesParity.test.ets` 2 用例。
+
+**未覆盖**：allowlist 阻断的真实连接器行只在电脑端 `catalog.js` 有 allowlist 标记（如远端 MCP）时才出现；本轮无 host 可连，真机清单 P1。
+`auth.allowlist` 的 `localUrl` / `docsUrl` 只解析不展示（上游手机端同样未用这两个字段）。
+
+### D-116：抽屉新建弹层清错 + Release Notes 数据再生成（K-05 / K-06）
+
+**K-05**：RN `nav/ShellB.tsx:118` 打开新建弹层时 `setAddError(null)`，`133` 点遮罩关闭也清。
+鸿蒙 `pages/Index.ets`：`onNewSheet` 回调与遮罩 `onClick` 都补 `this.addError = ''`（此前上次「添加 DSH Agent」失败的红字会留到下次打开）。
+
+**K-06**：`data/ReleaseNotesData.ets` 上次生成停在 RN v0.4.12（36 条），v0.4.14 批没重跑（`tmp/gen-release-notes-ets.mjs` 未入库）。
+本批把生成器正式放到 `tools/parity/gen-release-notes-ets.mjs`（直读 `ds-bot/src/shared/release-notes-generated.js` 的 `RELEASE_NOTES` 数组），
+再生成后 **39 条**（新增 0.4.13 / 0.4.14 / 0.4.15，旧条目逐字不变，diff 仅 +55 行）。`US9Parity` 的捆绑说明条数/最新版本断言同步 36→39、0.4.12→0.4.15。
+
+**验证**：模拟器升级安装后首启弹出「v0.4.15 更新内容 / 2026-12-20」并列出 9 条中文条目（`devecocli ui layout` 实测），点「知道了」关闭；`aa test` 194/194。
+
+**未覆盖**：`release-notes` 的赞助块（ModelGo）本轮上游无变化；`outro` 字段上游数据为空，生成器保留能力但当前不产出。

@@ -72,7 +72,7 @@
 > `rnCommit` 由盘点人补齐（v2 已填）—— 没有它，§ADR-6.3 的第 1 步 `git diff <commit>..HEAD` 跑不起来，整套跟进规程失效。
 > `demoEtsCount/Lines` 含 `entry/src/main/ets` 下全部 `.ets`（**91 个 / 36455 行**，v3.7 重测），不含 `ohosTest`；单测另有 `entry/src/ohosTest/ets/test` 下 7 个文件、**51 个用例**（`aa test` 全绿）。
 > `routeCount` = `router_map.json` 的 `routerMap` 条目数（v2.8 实测 27，v2.7 记的是 30 —— 差额来自随 demo 结构删除的 `TeamSettings` / `Diagnostics` 等，见 §D-24）。
-> `endpointCount` **重盘为 100**（2026-12-20，D-102）：按 §B 各表逐行重数——B.1=16 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = 101 条声明位，`secret-set` 在 B.4/B.6 各出现一次，去重后 **100**。此前 `endpointCount` 停留在 88（旧口径）/ 91（仅加本轮 local-agents 三项），未计入上一轮 `resume` / `resume-room-pause` / `pin-order` 与更早的差额；本轮一并校正，D-1 关闭。
+> `endpointCount` **重盘为 101**（2026-12-21，D-114）：按 §B 各表逐行重数——B.1=17 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = 102 条声明位，`secret-set` 在 B.4/B.6 各出现一次，去重后 **101**（v0.4.15 新增 `new-part`）。此前（2026-12-20，D-102）为 100，见 §D-1 关闭记录。
 
 ---
 
@@ -96,7 +96,7 @@
 | L1-12 | L1 | `team/app-update.ts`（semver/校验/白名单/节流） | `data/UpdateRules.ets` | 新建 | 未开始（`UpdateService` 只做 check + openStore，无 semver 比较 / 节流 / 白名单） | — | 5 | 单测对拍 |
 | L1-13 | L1 | `team/app-version.ts` | `services/UpdateService.ets:selfVersion` | 扩写 | 已完成（编译；`bundleManager.getBundleInfoForSelfSync` 取 `versionName (versionCode)`；v3.1 起与安卓同步为 `0.4.7 / 400799`，RN 侧也只用于设置页显示，不上报电脑端） | — | 5 | 编译 |
 | L1-14 | L1 | `team/capabilities.ts`（状态聚合排序） | `data/Capabilities.ets` | 新建 | 进行中（真机走查，聚合**内联于** `pages/settings/CapabilitiesPage.ets` 742 行） | — | 2 | 真机-页面 |
-| L1-15 | L1 | `team/connectors.ts`（行类型/动作推导） | `data/Connectors.ets` | 新建 | 进行中（真机走查，**内联于** `pages/settings/ConnectorsPage.ets` 719 行） | — | 2 | 真机-页面 |
+| L1-15 | L1 | `team/connectors.ts`（行类型/动作推导 + v0.4.15 `isAllowlistBlocked`） | `data/Connectors.ets` | 新建 | 已完成（v0.4.15 批：`connectorActionOf` / `isAllowlistBlocked` 从 `ConnectorsPage` 内联上移到 `data/Connectors.ets`，行类型 `ConnectorRow`/`ConnectorAuth` 仍在 `data/Models.ets`；对拍 `ConnectorRulesParity`，D-115） | — | 2 | 单测对拍 |
 | L1-16 | L1 | `team/memory.ts` | `data/Memory.ets` | 新建 | 进行中（真机走查，**内联于** `pages/mgmt/MemoryPage.ets` 553 行） | `memory-view` | 2 | 真机-页面 |
 | L1-17 | L1 | `team/usage.ts` + `ds-bot/src/client/usage-data.js:summarize` | `data/Usage.ets` | 新建 | 进行中（真机走查，**内联于** `pages/TeamUsagePage.ets` 936 行；`KIND_LABELS` 已对齐三级 fallback） | `usage` | 2 | 真机-页面 |
 | L1-18 | L1 | `team/seen.ts`、`team/notice-cursor-store.ts` | 并入 `services/NoticeCenter.ets` | 新建 | 已完成（真机；两套水位：状态轮询用 `SEEN_KEY`（inbox/botAt/roomAt），回补用 `CURSOR_KEY`（按 `hostDeviceId` 存 `{boot, seq}`，3s 节流 + `stop()` 强写）。v3.0 起回补链路真正跑起来 → D-015 关闭） | — | 4 | 真机-系统通知 |
@@ -121,7 +121,8 @@
 | L1-37 | L1 | `team/model-picker.ts` v0.4.14（分组 / 过滤 / 当前组展开 / 本机 agent 合并 / 档位） | `data/ModelPicker.ets` | 新建 | 未开始（J-04 / T026） | `local-agents` 系 | v0.4.14 | 单测对拍 |
 | L1-38 | L1 | `screens/chat/composer-picker.ts` v0.4.14（`@` 触发 / `/` 指令 / 插入与光标） | `data/ComposerPicker.ets` | 新建 | 未开始（J-02/J-03 / T016） | — | v0.4.14 | 单测对拍 + 真机-页面 |
 | L1-39 | L1 | `screens/chat/failure-copy.ts` v0.4.14（错误码 → 文案 / 动作） | `data/FailureCopy.ets` | 新建 | 未开始（J-06 / T035） | `resume` 等 | v0.4.14 | 单测对拍 |
-| L1-40 | L1 | `screens/chat/side-send.ts` v0.4.14（侧边发送计划 / 会话消失判定） | `data/SideSend.ets` | 新建 | 未开始（J-07 / T040） | — | v0.4.14 | 单测对拍 |
+| L1-40 | L1 | `screens/chat/side-send.ts` v0.4.14（侧边发送计划 / 会话消失判定） | `data/SideSend.ets` | 新建 | 已完成（J-07 / T040，`DraftSideSendParity` 4 用例） | — | v0.4.14 | 单测对拍 |
+| L1-41 | L1 | `ds-bot/src/shared/new-part-syntax.js` v0.4.15（`parseNewPartLine` / `NEW_PART_ALIASES`）+ `screens/chat/new-part.ts`（`newPartCommand` / `pageArchived` / `sendPart`） | `data/NewPart.ets` | 新建 | 已完成（K-01/K-03，`NewPartParity`；D-114） | `new-part` | v0.4.15 | 单测对拍 |
 
 ### A.2 L2 · 能力调用
 
@@ -216,10 +217,10 @@
 
 ---
 
-## B. 端点表（100 个，按 api client 归属）
+## B. 端点表（101 个，按 api client 归属）
 
 > 状态口径：`✅` = 已声明且**有真实调用点**（页面/服务/stroe） · `⚠️` = 已声明但**无调用点**（骨架） · `❌` = 未实现。
-> 分组沿用 `01-inventory §4`。本轮（D-102）按表逐行重数：B.1=16 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = **101 条声明位**，`secret-set` 在 B.4/B.6 各出现一次，去重后 **100**。其中本轮新增 `local-agents` / `local-agent-models` / `local-agent-refresh`，上一轮新增 `resume` / `resume-room-pause` / `pin-order` / `section-order` 均已计入。
+> 分组沿用 `01-inventory §4`。**v0.4.15（D-114）**：B.1 新增 `new-part` → 按表逐行重数 B.1=17 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = **102 条声明位**，`secret-set` 在 B.4/B.6 各出现一次，去重后 **101**。此前（D-102）重盘为 100（B.1=16，`secret-set` 去重 1），含 `local-agents` / `local-agent-models` / `local-agent-refresh` / `resume` / `resume-room-pause` / `pin-order` / `section-order`。
 > v2 核对方式：`grep` 各 `api/*.ets` 的端点字符串 + `grep` 页面/服务层的 `.<method>(` 调用点。
 
 ### B.1 `data/api/ChatApi.ets`（核）
@@ -232,6 +233,7 @@
 | `stage-image` | `ChatPage.ets:send`（`store.chat.stageImage`） | ✅ | 选图在 `view/Composer.ets` → `common/FilePick.ets:pickAttachments`（图片压到 2048 的 JPEG）；逐张 `stage-image` 拿句柄 → D-4 已关闭 |
 | `stage-file` | `ChatPage.ets:send`（`store.chat.stageFile`） | ✅ | v2.9 新增：非图片附件原字节直传（上限 16 MB），句柄进 `send.files[]`；来源同一入口（`DocumentViewPicker`） |
 | `stop-chat` / `stop-agent` / `stop-room-work` | `ChatPage.ets` → `stop` | ✅ | |
+| `new-part` | `ChatPage.ets:command`（`/new-part` 指令）、`BotDetailsPage.ets:startNewPart`（「开始新段」） | ✅ | **v0.4.15 新增**：`{botId, sessionId?, manual:true, clean:true}` → `{sessionId}`（host `parts.js:recoverNewPart`）；群聊换段在手机端被拒（K-01），Bot 详情入口是 `canCallEndpoint('new-part', 原生)` 恒真所以常显 |
 | `btw-delete` | `ChatPage.ets` | ✅ | |
 | `side-new` / `side-ask` / `side-cancel` / `side-close` | `SidePage.ets` | ✅ | |
 | `add-agent` | `pages/Index.ets:addAgent`（新建弹层第三项） | ✅ | 条件 `canAddAgent()`；v2.8 补了失败红字与进行中转圈 → D-5 |
@@ -392,3 +394,4 @@
 | v4.0 | 2026-12-15 | **v0.4.12 同步批次契约登记**（T003）：§A.1 新增 L1-27~L1-35（streaming-store/tail-model/draft-state/sensitive-wipe/cloud-auth-core/upload/document-staging/image-cache 等）；§A.2 新增 L2-16~L2-20（RelayTransport JWT/DirectHost/UpgradeReject/SocketClose/ImageSave）；§A.3 新增 L3-27~L3-33（pending-cards/ActionRow/CloudSignInPending/Account/rows-activity/photo-actions/DeepViewCard）；§B.5 新增 `stage-upload-start/chunk/finish/abort` 四端点与二进制 RPC 帧说明；§B.7 新增 relay `/v1/auth-info` 与深链 `dsbot://auth/callback`；L2-12/L1-12（更新状态机）、L3-20（dock→pending-cards）、L3-10（TeamList 拖拽）状态重置为本轮待办。基线：`f45bf59c9`（tag `v0.4.12`）。 |
 | v4.1 | 2026-12-16 | **US1 批次落地回写**（T014–T019）：L1-27/L1-28/L1-29（streaming-store/tail-model/draft-state）已完成；L1-03 落点修正为 `data/WorkMarks.ets`（已完成）；L1-04/L1-05 合并落点 `data/Outbox.ets`（乐观发送 + settled 对账，`team/settled.ts` 在 v0.4.12 已不存在、语义并入 rows.ts）；L1-19 进行中（roomHeadPart 已并入 Outbox.ets，LRU 仍缺）；L1-32 已完成（T014，outbox 语义修正见 tasks.md T014 注）；L1-10 进行中（shimmer 内嵌 ActionRow）；L3-28 已完成；L3-31 落点修正为 `data/Outbox.ets` + `data/Activity.ets`（纯逻辑完成，渲染接线随 T023）。适配与考证见 `04-divergence-log.md` D-047~D-053。 |
 | v4.2 | 2026-12-17 | **US9/US10 批次契约回写**（T050–T053）：§B.6 新增 `resume` / `resume-room-pause`（`UpdateApi`，调用点 `NeedsYouPage`）；新增 §B.7a「手机应用更新通道的外部契约」——GitHub releases / latest 回退 / `*-harmony.json` 镜像清单 / `SHA256SUMS.txt` / HAP 资产名 / 六+一个 prefs 键 / `dsbot.release-notes.last-seen-version` / `dsbot.seenAt`。落点：`services/AppUpdate.ets`（更新引擎）、`data/ReleaseNotes.ets` + `data/ReleaseNotesData.ets`（生成）、`view/ReleaseNotesSheet.ets`、`data/Seen.ets`、`pages/NeedsYouPage.ets`。差异 D-073~D-075。 |
+| v4.3 | 2026-12-21 | **v0.4.15 同步批次契约回写**（D-113~D-116）：§B.1 新增 `new-part`（`ChatApi.newPart`，调用点 `ChatPage.command` 与 `BotDetailsPage.startNewPart`）→ endpointCount 101；§A.1 新增 L1-41（`new-part-syntax.js` + `new-part.ts` → `data/NewPart.ets`）；L1-15 落点补齐 `data/Connectors.ets`（`connectorActionOf` 上移 + `isAllowlistBlocked`）。基线 `e818174f1`（tag `v0.4.15`）。 |

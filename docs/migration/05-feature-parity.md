@@ -15,14 +15,14 @@
 | 项 | 当前值 | 说明 |
 |---|---|---|
 | 安卓源仓库 | `E:/ai/ds-bot/DS-Bot` | 功能对比的**唯一事实源** |
-| 安卓基线 commit | **`f45bf59c9820616ed0d774d96eb2dc28f51a9288`** | 2026-12-15 实测 `git rev-parse HEAD`（v0.4.12 同步批次起） |
-| 安卓基线 tag | `v0.4.12` | `git describe --tags --exact-match HEAD` |
-| 基线提交说明 | `Merge pull request #3765 from Fei-Craft/hotfix/0.4.12` | 提交日期 2026-12-11 |
+| 安卓基线 commit | **`e818174f1d48b06150989ee21239c2ed5bf05e66`** | 2026-12-21 实测 `git rev-parse v0.4.15^{commit}`（v0.4.15 同步批次起） |
+| 安卓基线 tag | `v0.4.15` | `git describe --tags --exact-match HEAD`（本地 HEAD 即 `v0.4.15`） |
+| 基线提交说明 | `Merge pull request #4387 from Fei-Craft/hotfix/0.4.15` | 提交日期 2026-12-20 |
 | 基线工作区 | **干净**（`git status --short` 无输出） | 说明：当前 diff 只包含已提交改动 |
 | 安卓版本号来源 | `ds-bot/package.json` 的 `version` | `mobile/app.config.js` 读取它，不读 `mobile/package.json` 的 `0.1.0` |
 | 安卓 versionCode 算法 | `((major*1000+minor)*1000+patch)*100 + (pre ?? 99)` | `0.4.7` → `400799`；预发布 `0.4.0-rc.1` → `400000 + 1` |
-| 鸿蒙版本号 | **`0.4.12` / `401299`** | 2026-12-16 对齐（T040）；`AppScope/app.json5`，`pack.info` 实查落包 |
-| 鸿蒙代码水位 | 147 个 `.ets` / 66968 行 / 28 条路由 / 187 个单测（28 套件） | 2026-12-21 D-112 后实测 |
+| 鸿蒙版本号 | **`0.4.15` / `401599`** | 2026-12-21 对齐 v0.4.15（D-113）；`AppScope/app.json5` |
+| 鸿蒙代码水位 | 149 个 `.ets` / 67518 行（非空行）/ 28 条路由 / 194 个单测（47 文件） | 2026-12-21 v0.4.15 批实测 |
 
 ### 1.1 基线历史（只追加，不覆盖）
 
@@ -30,7 +30,8 @@
 |---|---|---|---|---|---|
 | 2026-12-06 | `v0.4.7` | `75ad7f7bd45573c1ed2c9b58dcd41f790c9eb104` | 2026-12-04 | `0.4.7 / 400799` | 当前功能台账基线；工作区干净 |
 | 2026-12-15 | `v0.4.12` | `f45bf59c9820616ed0d774d96eb2dc28f51a9288` | 2026-12-11 | `0.4.12 / 401299` | 新基线；工作区干净；`git describe --tags HEAD` = `v0.4.12`；2026-12-16 对齐完成（T040，pack.info 实查） |
-| 2026-12-20 | `v0.4.14` | `473d9381a4c32d4b1a3bec792da1d54aae2a21b5` | 2026-12-19 | `0.4.14 / 401499`（T046 落盘） | 本轮新基线；`git describe --tags --exact-match HEAD` = `v0.4.14`；765 提交 / 653 文件 / +164198 −19896；手机相关 95 文件（spec 盘点口径），实测 `mobile/` 80（+14615/−596）、`ds-bot/src/shared` 6（+894/−9）、`ds-bot/src/deep-view` 5（+608/−18）、`ds-bot/src/client` 83（含桌面共用）；`link/` 仅 `README.md`（+39/−23，无代码变更） |
+| 2026-12-20 | `v0.4.14` | `473d9381a4c32d4b1a3bec792da1d54aae2a21b5` | 2026-12-19 | `0.4.14 / 401499`（T046 落盘） | 新基线；`git describe --tags --exact-match HEAD` = `v0.4.14`；765 提交 / 653 文件 / +164198 −19896；手机相关 95 文件（spec 盘点口径），实测 `mobile/` 80（+14615/−596）、`ds-bot/src/shared` 6（+894/−9）、`ds-bot/src/deep-view` 5（+608/−18）、`ds-bot/src/client` 83（含桌面共用）；`link/` 仅 `README.md`（+39/−23，无代码变更） |
+| 2026-12-21 | `v0.4.15` | `e818174f1d48b06150989ee21239c2ed5bf05e66` | 2026-12-20 | `0.4.15 / 401599` | 本轮新基线；`git describe --tags --exact-match HEAD` = `v0.4.15`；`473d9381a..e818174f1` = 71 提交 / 174 文件（+18830/−1052）；手机相关：`mobile/src` 19 文件（+387/−36）、`ds-bot/src/shared` 3 文件（+89/−0，含 `new-part-syntax.js` 从 client 迁入与 release-notes 元数据）、`ds-bot/src/client` 20 文件（+419/−92，桌面 web 端，不移植）；`link/` 零变更；`app/` 35 文件（桌面端，不移植）；`ds-bot/src/host` 为电脑端服务端，不在鸿蒙客户端范围 |
 
 **APK 构建点判定（D-085）**：本轮按「是否重打手机 APK」决定对齐版本，而不是按 tag 序号。
 
@@ -39,10 +40,13 @@
 | `v0.4.12` | 0 文件 | 上一次实际对齐基线 |
 | `v0.4.13` | 0 文件（桌面端版本） | **未重打手机 APK**，跳过 |
 | `v0.4.14` | 80 文件（+14615/−596） | **重打手机 APK** → 手机版本 `0.4.14 / 401499` |
+| `v0.4.15` | 19 文件（+387/−36，`mobile/src`） | **重打手机 APK** → 手机版本 `0.4.15 / 401599` |
 
 > 依据：`v0.4.13` 的 `mobile/` 相对 `v0.4.12` 零差异（`git diff --name-only v0.4.12..v0.4.13 -- mobile/` 为空），
 > `v0.4.14` 才命中手机源码；版本源仍是 `ds-bot/package.json` 的 `version`（`0.4.14`），
 > 鸿蒙按同一 `versionCode` 算法得 `((0*1000+4)*1000+14)*100+99 = 401499`。
+> v0.4.15 命中 `mobile/src` 19 文件（`release.yml` 的 APK 构建范围含 `mobile/`），
+> 版本源 `ds-bot/package.json` = `0.4.15`，`((0*1000+4)*1000+15)*100+99 = 401599`。
 
 **v0.4.7 → v0.4.12 diff 统计**（2026-12-15 实测）：
 
@@ -93,7 +97,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 
 > 证据强度：`真机` > `单测` > `走查` > `编译`。只写「编译」的行，不能当作端到端完成。
 
-**当前统计（v5.1，实测扫描，随实现更新）**：✅ 126 · 🟡 13 · ⬜ 1 · 🔵 2 · ⚪ 7，**合计 149 个功能点**（v5.1：补齐 B-05 聊天 LRU / C-12 其他文档预览 / C-15 传输保持 / E-11 回补窗口缓冲 / H-14 错误边界 → ✅，D-105~D-109；剩余 ⬜ 仅 E-09 Push Kit（明确跳过））（v5.0 校正：把已实现却仍标未做/部分的行对齐 —— B-13 `@`提及 / B-21 尾卡模型 / B-22 行分组 / D-01·D-02·D-05·D-07（Dock 系列）/ H-11 剪贴板 / H-18 更新状态机 / H-19 Release Notes → ✅；H-12 振动 → ⚪（不移植）。仍 ⬜ 的 9 行为：B-05 聊天 LRU、C-12 其他文档预览、C-15 传输保持、E-09 Push、E-11 catch-up 缓存、H-14 错误边界、H-13 i18n 抽表、H-15 上架证书，另 1 行同域占位）（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
+**当前统计（v5.2，实测扫描，随实现更新）**：✅ 132 · 🟡 13 · ⬜ 1 · 🔵 4 · ⚪ 7，**合计 157 个功能点**（v5.2：新增 K 节 v0.4.15 —— K-01~K-06 六行 ✅（D-114~D-116）、K-07/K-08 两行 🔵 Android 明文限制不跟（D-113）；剩余 ⬜ 仅 E-09 Push Kit（明确跳过））（v5.1：补齐 B-05 聊天 LRU / C-12 其他文档预览 / C-15 传输保持 / E-11 回补窗口缓冲 / H-14 错误边界 → ✅，D-105~D-109）（v5.0 校正：把已实现却仍标未做/部分的行对齐 —— B-13 `@`提及 / B-21 尾卡模型 / B-22 行分组 / D-01·D-02·D-05·D-07（Dock 系列）/ H-11 剪贴板 / H-18 更新状态机 / H-19 Release Notes → ✅；H-12 振动 → ⚪（不移植）。仍 ⬜ 的 9 行为：B-05 聊天 LRU、C-12 其他文档预览、C-15 传输保持、E-09 Push、E-11 catch-up 缓存、H-14 错误边界、H-13 i18n 抽表、H-15 上架证书，另 1 行同域占位）（v4.3 补漏：新增 D-11/D-12 两行并 F-13 🟡→✅；D-080~D-083 关闭 D-077 头像角标/侧栏等待点与 D-071 三项；T045 后按表实测重数；H-16 Cloud 登录 ⬜→🟡→✅ —— cloud-auth-core 全量落地（D-059），待定态视图随 T035 落地（D-060），AccountPage/设置入口随 T036 落地（D-061），深链回调分发随 T037 落地（D-062），Index 回调编排随 T038 落地（D-063），对拍随 T039 落地（CloudAuthParity.test.ets 11 用例，D-064）；v4.0 登记的 v0.4.8~v0.4.12 新功能行已全部落地 —— C-16/C-17 随 T027~T032 转 ✅（发送路径/能力位接线收口），C-18/C-19/C-21 随 T029~T031 落地、C-20 staged-send 随 T032 落地，四行对拍均随 T033（US3Parity.test.ets 12 用例）转 ✅；此前登记行合计 139 与实测 138 差 1，以实测为准。T040/T041 台账收口：版本行 I-04 更新 `0.4.12 / 401299`（pack.info 实查）、A-03 补 ScanKit 决策登记（D-067）。T043：A-17 ⬜→✅（终端拒绝停重连 + 云登录卡 + 账号错误 30s 节流 + 错误文案收敛，D-068）。T044/T045：A-03 🟡→✅（Scanner.ets 门面 + PairPage 扫码入口改接，D-069；设备扫码回归归验证批次）。
 
 ---
 
@@ -281,7 +285,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | I-01 | 数据模型 32 字段 / Prefs 7 项 | `connection.ts` | `data/Models.ets` | ✅ | 真机 + 编译 | 0.4.7 | v2.8 |
 | I-02 | 88 个 RPC 端点覆盖 | `ds-bot/src/host/*` | `data/api/*.ets` | ✅ | 3 个声明无调用点与 RN 一致；详见 03 §B | 0.4.7 | v3.0 |
 | I-03 | 纯函数对拍单测 | RN Node 测试 | `ohosTest/Parity.test.ets` | ✅ | 51/51；角色/墨色/深链/Markdown/docx | 0.4.7 | v2.8 |
-| I-04 | 版本号与安卓同步 | `mobile/app.config.js` | `AppScope/app.json5` | ✅ | `0.4.12` / `401299`（T040；版本源 `ds-bot/package.json`，pack.info 实查落包） | 0.4.12 | v0.4.12 批 |
+| I-04 | 版本号与安卓同步 | `mobile/app.config.js` | `AppScope/app.json5` | ✅ | `0.4.15` / `401599`（2026-12-21，v0.4.15 批；版本源 `ds-bot/package.json` = 0.4.15，命中 `mobile/src` 19 文件重打 APK；模拟器升级首启弹出 0.4.15 更新说明可证） | 0.4.12 | v0.4.15 批 |
 | I-05 | 功能复刻清单 | 本文 | 本文 | ✅ | 新建；后续安卓迭代按 §6 维护 | 0.4.7 | v3.1 |
 
 ### J. v0.4.14 手机端新能力（本轮登记，未实现标 ⬜）
@@ -300,6 +304,22 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | J-07 | 侧边发送与草稿隔离 | `screens/chat/side-send.ts`、`chat/draft-text.ts` | `data/SideSend.ets`、`data/DraftState.ets`、`pages/ChatPage.ets` | ✅ | T039~T042：草稿版本号/订阅/`clearDraftTextIfUnchanged`/按会话键隔离；`/side` 在途锁（同会话仅一提交、迟到释放无效）；`SidePage` 按旁聊键隔离 + `sideSendPlan`（new/ask/loading/gone）与消失判定保留草稿；`DraftSideSendParity` 4 用例 | 0.4.14 | v0.4.14 批 |
 | J-08 | 状态同步可靠性（代际 / forceFull / boot 重建 / 写队列） | `team/link.ts`（+194/−26） | `data/TeamStore.ets`、`data/Connection.ets` | ✅ | T020~T024：`data/SyncGeneration.ets` 完整移植 ask/apply/requireFull/rebuild/handshake/detach/onRevisionEvent；写按端点串行；旧代际作废、boot 变化重建、`bootUnknown` 兜底；`SyncGenerationParity` 2 用例（8 场景 + 4 组写队列）；乐观回滚缺口 D-091 | 0.4.14 | v0.4.14 批 |
 | J-09 | 长历史会话性能 | `screens/chat/rows.ts`、`team/link.ts` | `pages/ChatPage.ets` | ✅ | T023：`ChatWindowCache`（older/pageItems/cursor/olderCursor/historyEpoch/sessionId，上限 16 LRU —— D-105）增量合并、空页不吞已显示尾部、切会话恢复窗口不重置；**D-112**：翻页游标与最新页游标分离（刷新不复位翻页位置）、对齐上游 history epoch（head 变清 older）、拼接后按行身份去重（`dedupeChatItems`）—— 修复「Bot 回复重复两次」；≥1 万条首屏/掉帧待真机（T052/NFR-001） | 0.4.14 | D-112 |
+
+### K. v0.4.15 手机端新能力（本轮登记，未实现标 ⬜）
+
+> 本节登记 `v0.4.14 → v0.4.15` 手机端新增/修改的功能点（`mobile/src` 19 文件 + `ds-bot/src/shared/new-part-syntax.js`）。
+> 安卓专属规则（明文 relay / 明文图片）标 🔵，决策见 `04-divergence-log.md` D-113。
+
+| ID | 功能点 | 安卓 RN 源 | 鸿蒙落点 | 状态 | 证据 / 缺口 | 安卓引入 | 鸿蒙对齐 |
+|---|---|---|---|---|---|---|---|
+| K-01 | `/new-part` 换段指令（单聊执行 / 群聊拒绝 / Agent 透传 / 参数·附件·浏览器拒绝） | `screens/chat/new-part.ts`、`composer.tsx`（onCommand）、`Chat.tsx`（command） | `data/NewPart.ets`、`view/Composer.ets`、`pages/ChatPage.ets` | ✅ | 编译 + 对拍：`NewPartParity` 5 用例（parse 19 / command 72 / send 14 向量，Node 直跑上游 `new-part-syntax.js` + `new-part.ts`）；`ChatApi.newPart`（`new-part` 端点）；拒绝文案中文取上游词典；端到端点击待 host 在线（D-114，06 清单 P0） | 0.4.15 | D-114 |
+| K-02 | Bot 详情「开始新段」入口 | `screens/manage.tsx:BotDetails`（canCallEndpoint('new-part') 门控） | `pages/mgmt/BotDetailsPage.ets` | ✅ | 编译：tabs 下方 `MgmtCard`「开始新段」行，`runWrite` 门控 + 成功 `store.refresh()` + `nav.pop()`；原生 `canCallEndpoint` 恒真所以常显（D-114） | 0.4.15 | D-114 |
+| K-03 | 发送落点与归档页判定（`sendPart` / `pageArchived`、空新段不自动补读、命令错误提示） | `screens/chat/new-part.ts`、`Chat.tsx`（sendSessionId / onEndReached 守卫 / commandError toast） | `data/NewPart.ets`、`pages/ChatPage.ets`、`data/TeamStore.ets` | ✅ | 编译 + 对拍（`sendPart` 14 场景）；`sendSessionId` 透传进 `sendText`；`refresh` 归档页边沿补读；`loadOlder` 空新段守卫 + 顶部「加载更早」行；`commandError` 与 `fileError` 共用提示行（D-114） | 0.4.15 | D-114 |
+| K-04 | 连接器远程 MCP allowlist 阻断 | `team/connectors.ts:isAllowlistBlocked`、`screens/settings-pages.tsx:Connectors` | `data/Connectors.ets`、`data/Models.ets`、`data/Parse.ets`、`pages/settings/ConnectorsPage.ets` | ✅ | 编译 + 对拍：`ConnectorRulesParity` 2 用例（7 状态 × 13 auth 形态 = 91 向量）；状态文案「暂不支持远程连接」、阻断行不给连接/重新登录（D-115） | 0.4.15 | D-115 |
+| K-05 | 抽屉「新建」弹层打开即清上次错误 | `nav/ShellB.tsx:115,133` | `pages/Index.ets` | ✅ | 编译：`onNewSheet` 与遮罩点击都清 `addError`（D-116） | 0.4.15 | D-116 |
+| K-06 | Release Notes 数据跟进到 0.4.15（生成器入库） | `ds-bot/src/shared/release-notes(-generated).js` | `data/ReleaseNotesData.ets`、`tools/parity/gen-release-notes-ets.mjs` | ✅ | 模拟器升级首启实测弹出「v0.4.15 更新内容」（9 条中文，`ui layout` 读回）；数据 36→39 条（+0.4.13/0.4.14/0.4.15）；`US9Parity` 断言同步（D-116） | 0.4.15 | D-116 |
+| K-07 | 安卓明文 relay 限制（`ws://` 仅本地地址、`ANDROID_RELAY_TLS_REQUIRED`、keepalive 立即退出） | `connection.ts:isLocalRelayHost`、`team/link.ts:nonRetryableConfigError`、`team/background-task.ts` | — | 🔵 | **平台专属不跟**：Android 网络安全配置无法表达 IP 段，故在拨号前拦截；HarmonyOS 无此限制（D-113） | 0.4.15 | — |
+| K-08 | 安卓 HTTP 图片回退（Markdown 明文图片不加载、保留外链） | `screens/chat/markdown.tsx:MarkdownImage`（`Platform.OS === 'android'`） | — | 🔵 | **平台专属不跟**：Android cleartext 策略；HarmonyOS 无此限制（D-113） | 0.4.15 | — |
 
 ---
 
@@ -379,3 +399,4 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | v1（v3.1） | 2026-12-06 | 初版；按 9 个功能域登记 100+ 功能点；版本号对齐 `0.4.7 / 400799`；未完成事项分 P0/P1/P2 |
 | v2（v3.2） | 2026-12-06 | 设备名改为「品牌 型号代码 - 型号名称」；记录电脑端旧配对名字缓存与重配要求 |
 | v1.1 | 2026-12-06 | 台账头部补安卓源仓库路径、当前 HEAD/tag/提交说明/工作区状态；新增基线历史与 `git diff --name-status/--stat` 对比命令；同步流程改为先 diff 再改功能表 |
+| v5.2 | 2026-12-21 | **v0.4.15 同步批次**：§1 基线改 `v0.4.15` / `e818174f1`（2026-12-20），鸿蒙版本 `0.4.15 / 401599`，水位 149 文件 / 67518 行 / 194 用例；§1.1 追加 v0.4.15 行；APK 构建点表加 v0.4.15 行；新增 **§3 K 节**（K-01~K-06 ✅、K-07/K-08 🔵 Android 明文限制不跟）；I-04 版本行更新；统计 157 功能点（✅132/🟡13/⬜1/🔵4/⚪7） |
