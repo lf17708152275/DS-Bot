@@ -22,7 +22,7 @@
 | 安卓版本号来源 | `ds-bot/package.json` 的 `version` | `mobile/app.config.js` 读取它，不读 `mobile/package.json` 的 `0.1.0` |
 | 安卓 versionCode 算法 | `((major*1000+minor)*1000+patch)*100 + (pre ?? 99)` | `0.4.7` → `400799`；预发布 `0.4.0-rc.1` → `400000 + 1` |
 | 鸿蒙版本号 | **`0.4.12` / `401299`** | 2026-12-16 对齐（T040）；`AppScope/app.json5`，`pack.info` 实查落包 |
-| 鸿蒙代码水位 | 108 个 `.ets` / 42342 行 / 28 条路由 / 102 个单测 | T042 收口实测（2026-12-16，v0.4.12 批次后）；不含本文档 |
+| 鸿蒙代码水位 | 147 个 `.ets` / 66968 行 / 28 条路由 / 187 个单测（28 套件） | 2026-12-21 D-112 后实测 |
 
 ### 1.1 基线历史（只追加，不覆盖）
 
@@ -299,7 +299,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | J-06 | 失败说明与损坏会话恢复 | `screens/chat/failure-copy.ts` | `data/FailureCopy.ets`、`view/ChatItems.ets` | ✅ | T034~T038：21 文案 + blockedActions + offersModelFix + 18 卡动作 + blocked/current 判定（Node 直跑对拍）；失败卡按钮（换密钥/充值/继续/换模型）上抛 ChatPage 执行；错误空态含恢复引导且不删原始数据；差 `cardFailureReasonText` 抑制规则（D-095） | 0.4.14 | v0.4.14 批 |
 | J-07 | 侧边发送与草稿隔离 | `screens/chat/side-send.ts`、`chat/draft-text.ts` | `data/SideSend.ets`、`data/DraftState.ets`、`pages/ChatPage.ets` | ✅ | T039~T042：草稿版本号/订阅/`clearDraftTextIfUnchanged`/按会话键隔离；`/side` 在途锁（同会话仅一提交、迟到释放无效）；`SidePage` 按旁聊键隔离 + `sideSendPlan`（new/ask/loading/gone）与消失判定保留草稿；`DraftSideSendParity` 4 用例 | 0.4.14 | v0.4.14 批 |
 | J-08 | 状态同步可靠性（代际 / forceFull / boot 重建 / 写队列） | `team/link.ts`（+194/−26） | `data/TeamStore.ets`、`data/Connection.ets` | ✅ | T020~T024：`data/SyncGeneration.ets` 完整移植 ask/apply/requireFull/rebuild/handshake/detach/onRevisionEvent；写按端点串行；旧代际作废、boot 变化重建、`bootUnknown` 兜底；`SyncGenerationParity` 2 用例（8 场景 + 4 组写队列）；乐观回滚缺口 D-091 | 0.4.14 | v0.4.14 批 |
-| J-09 | 长历史会话性能 | `screens/chat/rows.ts`、`team/link.ts` | `pages/ChatPage.ets` | ✅ | T023：`ChatWindowCache`（older/pageItems/cursor/sessionId，上限 8、NRU）增量合并、空页不吞已显示尾部、切会话恢复窗口不重置；≥1 万条首屏/掉帧待真机（T052/NFR-001） | 0.4.14 | v0.4.14 批 |
+| J-09 | 长历史会话性能 | `screens/chat/rows.ts`、`team/link.ts` | `pages/ChatPage.ets` | ✅ | T023：`ChatWindowCache`（older/pageItems/cursor/olderCursor/historyEpoch/sessionId，上限 16 LRU —— D-105）增量合并、空页不吞已显示尾部、切会话恢复窗口不重置；**D-112**：翻页游标与最新页游标分离（刷新不复位翻页位置）、对齐上游 history epoch（head 变清 older）、拼接后按行身份去重（`dedupeChatItems`）—— 修复「Bot 回复重复两次」；≥1 万条首屏/掉帧待真机（T052/NFR-001） | 0.4.14 | D-112 |
 
 ---
 

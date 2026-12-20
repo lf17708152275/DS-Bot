@@ -1,4 +1,4 @@
-﻿// 会话页（RN `mobile/src/screens/Chat.tsx` v0.4.12 的移植，T019）。
+// 会话页（RN `mobile/src/screens/Chat.tsx` v0.4.12 的移植，T019）。
 //
 // 结构对照：
 //   Chat.tsx:46        POLL_MS 15s 轮询      → startChat 的 pollTimer 链
@@ -79,7 +79,8 @@ import { ComposerContext, LocalSlashAction } from '../data/ComposerPicker';
 import { FontSize, Space } from '../common/Theme';
 import { DraftAttachment } from '../common/FilePick';
 import { keysOf, pageWindowOf, sendBaseline, reconcileOutbox, cleanupSettled, outboxOf,
-  setOutbox, subscribeOutbox, nextLocalId, Outgoing, OutboxHistory, HistoryCursor, HistoryPage } from '../data/Outbox';
+  setOutbox, subscribeOutbox, nextLocalId, Outgoing, OutboxHistory, HistoryCursor, HistoryPage,
+  historyHead, dedupeChatItems } from '../data/Outbox';
 import { queueStagedSend } from '../data/StagedSend';
 import { LinkAbortSignal } from '../link/Abort';
 import { ActivityTarget, ActivitySnapshot, resolveActivityTransition, ACTIVITY_FADE_MS } from '../data/Activity';
@@ -178,6 +179,10 @@ class ChatWindowCache {
   older: ChatItem[] = [];
   pageItems: ChatItem[] = [];
   cursor: Object | undefined = undefined;
+  /** 翻页游标（RN history.cursor）：与最新页的 cursor 分开存（D-112）。 */
+  olderCursor: Object | undefined = undefined;
+  /** 历史 epoch 的 head（RN history.head）：变了就把 older 清空（D-112）。 */
+  historyEpoch: string | number | undefined = undefined;
   sessionId: string = '';
   pageRead: number = 0;
   pageLoaded: boolean = false;
@@ -367,8 +372,18 @@ export struct ChatPageInternal {
   @Local items: ChatItem[] = [];
   /** 行键（RN `keysOf`）：LazyForEach 用它保持行身份，移动而不是重建。 */
   @Local rowKeys: string[] = [];
-  /** 历史游标，原样保留 host 的值（string 或 {part, beforeSeq?}）。 */
+  /** 最新页的游标，原样保留 host 的值（string 或 {part, beforeSeq?}）。 */
   @Local cursor: Object | undefined = undefined;
+  /**
+   * 翻页游标（RN `history.cursor`，D-112）：`loadOlder` 只认它，刷新**不复位**。
+   *
+   * 上游 `refreshChatHistory` 只在没记过游标时落章；这里的 `cursor` 是「最新页的游标」，
+   * 每轮刷新都会更新。两者混用会让上翻永远从「最新页之前」重新读同一段，
+   * 于是同一批行被反复插进 `older` —— 表现为同一条消息渲染两遍。
+   */
+  private olderCursor: Object | undefined = undefined;
+  /** 历史 epoch 的 head（RN `history.head`）：变了说明窗口作废，`older` 必须清空。 */
+  private historyEpoch: string | number | undefined = undefined;
   @Local sessionId: string = '';
   @Local loading: boolean = true;
   /** 首次读页是否完成（RN 的 `page === null` 对应 `!pageLoaded`）。 */
@@ -548,6 +563,12 @@ export struct ChatPageInternal {
     this.pageSid = cached !== undefined ? cached.sessionId : undefined;
     this.setPageItems(this.pageItems);
     this.cursor = cached !== undefined ? cached.cursor : undefined;
+    // 翻页游标/epoch 随窗口缓存一起恢复（D-112）；旧缓存没有这两个字段时退回
+    // 「最新页游标」，行为与修复前一致（下一轮刷新会重新落章）。
+    this.olderCursor = cached !== undefined
+      ? (cached.olderCursor !== undefined ? cached.olderCursor : cached.cursor)
+      : undefined;
+    this.historyEpoch = cached !== undefined ? cached.historyEpoch : undefined;
     this.pageRead = cached !== undefined ? cached.pageRead : 0;
     this.sessionId = cached !== undefined ? cached.sessionId : '';
     this.loading = cached === undefined;
@@ -660,6 +681,21 @@ export struct ChatPageInternal {
     try {
       const next = await this.readChat(this.kind, this.chatId, undefined);
       if (this.generation === gen) {
+        // D-112：历史 epoch（RN `Chat.tsx:241-252` 的 createChatHistory/refreshChatHistory）。
+        // head 变了 = 已加载的窗口作废（换 session / 群翻到新的 part）：`older` 必须清空，
+        // 翻页游标也要跟着换。否则老行会和新页里的同一行一起渲染（消息重复）。
+        const nextHead = historyHead(this.kind, next);
+        const headChanged = this.historyEpoch !== undefined && nextHead !== undefined
+          && this.historyEpoch !== nextHead;
+        if (headChanged) {
+          this.older = [];
+          this.loadingOlder = false;
+          this.olderCursor = next.cursor;
+        } else if (this.olderCursor === undefined) {
+          // RN `refreshChatHistory` 只在没记过游标时落章：刷新不能覆盖翻页游标。
+          this.olderCursor = next.cursor;
+        }
+        this.historyEpoch = nextHead;
         let merged = next.items;
         if (this.pageLoaded && this.pageSid === next.sessionId) {
           merged = keepSame(this.pageItems, next.items);
@@ -769,6 +805,8 @@ export struct ChatPageInternal {
     window.older = this.older;
     window.pageItems = this.pageItems;
     window.cursor = this.cursor;
+    window.olderCursor = this.olderCursor;
+    window.historyEpoch = this.historyEpoch;
     window.sessionId = this.sessionId;
     window.pageRead = this.pageRead;
     window.pageLoaded = this.pageLoaded;
@@ -776,7 +814,10 @@ export struct ChatPageInternal {
   }
 
   private rebuildItems(): void {
-    this.items = this.older.concat(this.pageItems);
+    // D-112：按「服务端行身份」去重。older 与最新页在分页边界上可能重叠，loadOlder 也可能
+    // 重复读到同一段；折叠掉重复行，避免同一条消息渲染两遍（同一条消息真的发了两遍时
+    // seq/id 不同，仍然各渲染一次）。
+    this.items = dedupeChatItems(this.older.concat(this.pageItems));
     this.rowKeys = keysOf(this.items);
     this.dataSource.setItems(this.items);
     this.markChatSeen();
@@ -855,18 +896,20 @@ export struct ChatPageInternal {
    * `older` 与最新页分开存，refresh 不冲掉它。
    */
   private async loadOlder(): Promise<void> {
-    if (this.loadingOlder || this.cursor === undefined || this.chatId.length === 0) {
+    if (this.loadingOlder || this.olderCursor === undefined || this.chatId.length === 0) {
       return;
     }
     this.loadingOlder = true;
     try {
-      const page = await this.readChat(this.kind, this.chatId, this.cursor);
+      // D-112：只认翻页游标（`olderCursor`），它由 `loadOlder` 自己推进，
+      // 刷新不会把它复位 —— 否则每轮都重读同一段，`older` 里叠出重复行。
+      const page = await this.readChat(this.kind, this.chatId, this.olderCursor);
       if (page.items.length > 0) {
         this.older = page.items.concat(this.older);
         this.rebuildItems();
         this.saveWindow();
       }
-      this.cursor = page.cursor;
+      this.olderCursor = page.cursor;
     } catch (failure) {
       // H-14：上翻失败不再静默吞掉，转成输入框上方的一行提示（行内兜底，不白屏）。
       this.fileError = failure instanceof Error ? failure.message : '加载更早消息失败';

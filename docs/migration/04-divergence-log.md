@@ -2252,3 +2252,22 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 **实测**：弹层为居中卡片（标题 / 照片 / 文件 / 取消），行高正常；点「照片」拉起系统 PhotoPicker（安全访问图库），点「文件」拉起 DocumentPicker（安全访问文件管理），两条分支均验证通过。
 
 **未覆盖**：视觉形态由「底部操作表」变为「居中菜单卡片」，与 RN Android 的 Alert 对话框反而更接近；深色主题下按钮文字用 `palette.ink` 随主题。
+### D-112：会话历史窗口的「翻页游标 / epoch」分离 + 行身份去重
+
+**范围**：`pages/ChatPage.ets` 的历史窗口管理（`refresh` / `loadOlder` / `rebuildItems` / 窗口缓存），`data/Outbox.ets` 新增行身份与去重。对应「Bot 回复内容重复出现两次」「时间气泡空白」。
+
+**问题**：会话页把「上翻页（`older`）」与「最新页（`pageItems`）」拼起来渲染（RN 倒置列表 + `history.older` 同构）。但两个缺口让拼接重叠：
+
+1. **翻页游标被刷新覆写**：`refresh()` 每轮把 `cursor = next.cursor`（最新页游标），而 `loadOlder()` 也用同一个 `cursor` 翻更早的页。轮询一刷新就把翻页位置拉回最新页之前，于是同一段历史被反复读进 `older`（`older = page.items.concat(older)`），同一条消息出现两遍。
+2. **缺 history epoch**：上游 `Chat.tsx:241-252` 的 `createChatHistory` / `refreshChatHistory` 以 `history.head` 判窗口是否作废——head 变了（换 session / 群翻到新 part）就 `older = []` 重来。我们一直保留，老行与新页同一行并存。
+
+**实现**：
+
+- 拆两个游标：`cursor` = 最新页游标（每轮刷新更新）；新增 `olderCursor` = 翻页游标，只由 `loadOlder` 推进，刷新只在**没记过**时落章（对齐 `refreshChatHistory` 的「只在无游标时写」语义）。
+- 新增 `historyEpoch`（存 `historyHead(kind, page)`）：`refresh` 里 head 变化时清空 `older`、复位 `loadingOlder`、`olderCursor` 归位到新页游标。
+- 新增 `chatRowIdentity(item)` + `dedupeChatItems(items)`（`data/Outbox.ets`）：按 localId → view 的 `id` → `callId` → `seq` → `steps` 的 turn → `kind+time+正文` 兜底求身份，`rebuildItems` 拼接后折叠重复（保**先出现**的一条，即更早的那份）。同一条消息真的发两遍时 `seq` 不同，仍各渲染一次。
+- 窗口缓存（`ChatWindowCache`）增 `olderCursor` / `historyEpoch`：切走再回来不复位翻页位置；旧缓存缺字段时退回最新页游标（等价修复前行为，下一轮刷新重新落章）。
+
+**实测**（Mate 90 Pro / API 20）：进入会话 → 连续上翻至 2026-11-27 首条 → 回到底部等待一轮 15s 轮询 → 再上翻；22 屏滚动扫描（`devecocli ui layout` 全量文本比对）无相邻重复气泡、无空白「只有时间」气泡；时间线跨日期分隔符单调递增（12-05 23:57 → 12-06 → 12-07 …），无断层。
+
+**未覆盖**：`dedupeChatItems` 对「无 seq 且同秒同正文」的两条独立消息会折叠成一条（此处按「分页重叠」优先）；服务端若能在 query 里给稳定序号则不依赖该兜底。

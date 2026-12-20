@@ -25,6 +25,7 @@ import chatCacheParityTest from './ChatCacheParity.test';
 import transferHoldParityTest from './TransferHoldParity.test';
 import noticeBufferParityTest from './NoticeBufferParity.test';
 import errorGuardTest from './ErrorGuard.test';
+import chatRowDedupeTest from './ChatRowDedupe.test';
 
 export default function testsuite() {
   linkCryptoTest();
@@ -54,4 +55,5 @@ export default function testsuite() {
   transferHoldParityTest();
   noticeBufferParityTest();
   errorGuardTest();
+  chatRowDedupeTest();
 }

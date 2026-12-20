@@ -72,6 +72,56 @@ export function keysOf(items: ChatItem[]): string[] {
   return keys;
 }
 
+// ------------------------------------------------------------ 行身份 / 去重（D-112）
+
+/**
+ * 服务端行身份：**同一行**在不同页里出现时身份相同，用于折叠「older 与最新页重叠」
+ * 或「同一行被追加两次」造成的重复气泡。
+ *
+ * 优先用有身份意义的字段（本机 id → view id/callId → seq），只有都没有时才退回
+ * 「kind + 时间 + 正文」：这样同一条消息真的发了两遍（服务端两条独立记录、seq 不同）
+ * 仍然各渲染一次，不会被误折叠。
+ */
+export function chatRowIdentity(item: ChatItem): string {
+  if (item.localId !== undefined && item.localId.length > 0) {
+    return `local-${item.localId}`;
+  }
+  if (item.kind === 'view' && item.id !== undefined && item.id.length > 0) {
+    return `view-${item.id}`;
+  }
+  if (item.kind === 'view' && item.callId !== undefined && item.callId.length > 0) {
+    return `view-${item.callId}`;
+  }
+  if (item.id !== undefined && item.id.length > 0) {
+    return `id-${item.kind}-${item.id}`;
+  }
+  if (item.seq !== undefined) {
+    return `seq-${item.kind}-${item.seq}`;
+  }
+  if (item.kind === 'steps' && item.turn !== undefined) {
+    return `steps-t${item.turn}`;
+  }
+  const time = item.time !== undefined ? `${item.time}` : '';
+  const event = item.event !== undefined ? item.event : '';
+  const text = item.text !== undefined ? item.text : event;
+  return `body-${item.kind}-${time}-${text}`;
+}
+
+/** 按行身份去重，保留首次出现（`older` 在前，故保留更早的那份）。 */
+export function dedupeChatItems(items: ChatItem[]): ChatItem[] {
+  const seen = new Set<string>();
+  const out: ChatItem[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const identity = chatRowIdentity(items[i]);
+    if (seen.has(identity)) {
+      continue;
+    }
+    seen.add(identity);
+    out.push(items[i]);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ 发送窗口
 
 /** rows.ts:23 的 `OutboxWindow`。 */
