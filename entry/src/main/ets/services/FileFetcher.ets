@@ -20,6 +20,7 @@ import { util } from '@kit.ArkTS';
 import { systemShare } from '@kit.ShareKit';
 import { common } from '@kit.AbilityKit';
 import { FileApi, FileDownloadParams } from '../data/api/FileApi';
+import { acquireTransferHold } from '../data/TransferHold';
 
 /** 分享用的 UTD（`@ohos.data.uniformTypeDescriptor` 的 `UniformDataType.FILE` / `PLAIN_TEXT`）。 */
 const UTD_FILE: string = 'general.file';
@@ -134,6 +135,8 @@ export class FileFetcher {
     let mime = '';
     let declared = 0;
 
+    // C-15：分块下载期间持有「传输保持」，退后台/断链时据此延后关链路（幂等释放）。
+    const releaseHold = acquireTransferHold();
     try {
       for (;;) {
         if (chunks >= MAX_CHUNKS) {
@@ -230,6 +233,8 @@ export class FileFetcher {
       }
       throw new FileFetchError('file/download-failed',
         failure instanceof Error ? failure.message : '下载文件失败。');
+    } finally {
+      releaseHold();
     }
   }
 

@@ -24,6 +24,7 @@ import { FileChunk, ImageBlob, Photo, StageUploadAck, TextFile } from '../Models
 import { asRecord, at, parseFileChunk, parseImageBlob, parseStageUploadAck, parseTextFile } from '../Parse';
 import { ApiEnv, ApiError, callBinary, callRead } from './Rpc';
 import { LinkAbortSignal } from '../../link/Abort';
+import { acquireTransferHold } from '../TransferHold';
 
 // ---------------------------------------------------------------- 常量与类型
 
@@ -411,6 +412,8 @@ export class FileApi {
     if (signal !== undefined && signal.aborted) {
       throw new UploadAbortError();
     }
+    // C-15：分块上传期间持有「传输保持」，退后台/断链时据此延后关链路（幂等释放）。
+    const releaseHold: (() => void) | undefined = options.canChunkUpload ? acquireTransferHold() : undefined;
     let activeUploadId: string | undefined = undefined;
     try {
       if (!options.canChunkUpload) {
@@ -540,6 +543,10 @@ export class FileApi {
         void this.abortStagedAttachment(target);
       }
       throw error as Error;
+    } finally {
+      if (releaseHold !== undefined) {
+        releaseHold();
+      }
     }
   }
 

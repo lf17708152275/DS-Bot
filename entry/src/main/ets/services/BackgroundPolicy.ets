@@ -41,6 +41,7 @@ import {
 import { NoticeCenter } from './NoticeCenter';
 import { LiveView } from './LiveView';
 import { AppState } from '../common/AppState';
+import { hasActiveTransferHolds, onTransferHoldsIdle } from '../data/TransferHold';
 
 const DOMAIN: number = 0x4453;
 const TAG: string = 'BackgroundPolicy';
@@ -87,6 +88,8 @@ export class BackgroundPolicy {
   private suspendRequestId: number = -1;
   /** 退后台宽限期的断链定时器（`-1` = 没有）。 */
   private disconnectTimer: number = -1;
+  /** C-15：因在飞传输而延后关链路时，挂在「传输结束」上的取消订阅。 */
+  private transferIdleUnsub: (() => void) | undefined = undefined;
 
   // ------------------------------------------------------------ 实况（US1）
   private live: LiveView = LiveView.instance();
@@ -114,6 +117,7 @@ export class BackgroundPolicy {
   onAppForeground(): void {
     this.foreground = true;
     this.clearDisconnectTimer();
+    this.clearTransferWait();
     this.cancelShortLived();
     // FR-003 / Acceptance 4：回到前台立即清掉实况（用户已能看页面）。
     this.clearLiveNow();
@@ -311,9 +315,46 @@ export class BackgroundPolicy {
       if (this.foreground) {
         return;
       }
-      this.store.stop();
-      hilog.info(DOMAIN, TAG, 'link closed after %{public}dms background grace', BACKGROUND_GRACE_MS);
+      this.closeLinkOrDefer();
     }, BACKGROUND_GRACE_MS);
+  }
+
+  /**
+   * C-15：宽限期到点后关链路 —— 但若有**在飞的分块下载/上传**（`hasActiveTransferHolds()`），
+   * 先**延后**，挂到 `onTransferHoldsIdle` 上，等传输全部结束再重跑本方法关链路。
+   */
+  private closeLinkOrDefer(): void {
+    if (this.foreground) {
+      return;
+    }
+    if (hasActiveTransferHolds()) {
+      if (this.transferIdleUnsub !== undefined) {
+        // 已经在等：不重复挂监听。
+        return;
+      }
+      hilog.info(DOMAIN, TAG, 'link close deferred: transfer holds active');
+      this.transferIdleUnsub = onTransferHoldsIdle(() => {
+        const unsub = this.transferIdleUnsub;
+        this.transferIdleUnsub = undefined;
+        if (unsub !== undefined) {
+          unsub();
+        }
+        // 到点仍在后台才关；期间回前台则放弃（`onAppForeground` 已清定时器/监听）。
+        this.closeLinkOrDefer();
+      });
+      return;
+    }
+    this.store.stop();
+    hilog.info(DOMAIN, TAG, 'link closed after %{public}dms background grace', BACKGROUND_GRACE_MS);
+  }
+
+  /** 取消「等在飞传输结束」的挂单（回前台 / 主动取消时）。 */
+  private clearTransferWait(): void {
+    const unsub = this.transferIdleUnsub;
+    this.transferIdleUnsub = undefined;
+    if (unsub !== undefined) {
+      unsub();
+    }
   }
 
   private clearDisconnectTimer(): void {

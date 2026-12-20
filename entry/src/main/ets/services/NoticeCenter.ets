@@ -29,6 +29,7 @@ import { TeamStore } from '../data/TeamStore';
 import { ApplicationStateChangeCallback, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { NoticeBuffer } from '../data/NoticeBuffer';
 
 const DOMAIN: number = 0x4453;
 const TAG: string = 'NoticeCenter';
@@ -108,6 +109,12 @@ export class PollingTransport implements NoticeTransport {
   private lastWrite: number = 0;
   /** 水位是否已从盘上恢复（恢复前不落盘，免得把空状态盖掉存档）。 */
   private restored: boolean = false;
+  /** E-11：补拉窗口开/关通知（`NoticeCenter` 据此缓冲 live 通知）。 */
+  private catchUpHook: (active: boolean) => void = (): void => undefined;
+
+  setCatchUpHook(hook: (active: boolean) => void): void {
+    this.catchUpHook = hook;
+  }
 
   constructor(store: TeamStore, intervalMs: number) {
     this.store = store;
@@ -249,6 +256,8 @@ export class PollingTransport implements NoticeTransport {
     if (team === undefined) {
       return;
     }
+    // E-11：补拉窗口开启 —— 窗口内产出的条目先入队，结束后按到达顺序 drain。
+    this.catchUpHook(true);
     this.collectInbox(team);
     this.collectBots(team);
     this.collectRooms(team);
@@ -258,6 +267,7 @@ export class PollingTransport implements NoticeTransport {
     }
     // 水位变了就落盘（节流 3s）；冷启动后的第一轮一定要写，把 seeded 记下来。
     this.persist(false);
+    this.catchUpHook(false);
   }
 
   private collectInbox(team: TeamState): void {
@@ -435,6 +445,12 @@ class CursorTransport implements NoticeTransport {
   private failures: number = 0;
   private helloBoot: string = '';
   private lastWrite: number = 0;
+  /** E-11：回补窗口开/关通知（`NoticeCenter` 据此缓冲 live 通知）。 */
+  private catchUpHook: (active: boolean) => void = (): void => undefined;
+
+  setCatchUpHook(hook: (active: boolean) => void): void {
+    this.catchUpHook = hook;
+  }
 
   constructor(store: TeamStore, intervalMs: number) {
     this.store = store;
@@ -584,15 +600,19 @@ class CursorTransport implements NoticeTransport {
     const queryBoot = this.boot;
     const querySince = this.seq;
     this.reading = true;
+    // E-11：回补窗口开启（异步读期间到达的 live 通知先入队，读完后按序 drain）。
+    this.catchUpHook(true);
     this.store.notices.notices(queryBoot, querySince).then((page: NoticesPage) => {
       this.reading = false;
       this.failures = 0;
       this.applyPage(queryBoot, page);
+      this.catchUpHook(false);
     }).catch((failure: Error) => {
       this.reading = false;
       this.failures += 1;
       hilog.warn(DOMAIN, TAG, 'notices catch-up failed (%{public}d): %{public}s',
         this.failures, failure.message);
+      this.catchUpHook(false);
     });
   }
 
@@ -690,6 +710,12 @@ class RoutingTransport implements NoticeTransport {
     this.polling = new PollingTransport(store, intervalMs);
     this.cursor.onNotice((item: NoticeItem) => this.emit(item));
     this.polling.onNotice((item: NoticeItem) => this.emit(item));
+  }
+
+  /** E-11：把补拉窗口回调同时挂到两条传输上（`NoticeCenter` 用）。 */
+  setCatchUpHook(hook: (active: boolean) => void): void {
+    this.cursor.setCatchUpHook(hook);
+    this.polling.setCatchUpHook(hook);
   }
 
   start(): void {
@@ -919,6 +945,9 @@ export class NoticeCenter {
   private store: TeamStore = TeamStore.instance;
   private app: AppState = AppState.instance;
   private transport: NoticeTransport | undefined = undefined;
+  private routing: RoutingTransport | undefined = undefined;
+  /** E-11：回补窗口缓冲（窗口内 live 通知先入队，回补完成后按序 drain）。 */
+  private buffer: NoticeBuffer<NoticeItem> = new NoticeBuffer<NoticeItem>();
   private unsubscribe: (() => void) | undefined = undefined;
   private watcher: ForegroundWatcher | undefined = undefined;
   private foreground: boolean = true;
@@ -952,8 +981,18 @@ export class NoticeCenter {
     this.loadPrefs();
     this.refreshPermission();
     this.watchForeground();
-    const transport: NoticeTransport = new RoutingTransport(this.store, POLL_MS);
+    const routing = new RoutingTransport(this.store, POLL_MS);
+    const transport: NoticeTransport = routing;
     this.transport = transport;
+    this.routing = routing;
+    // E-11：回补窗口开/关 → 缓冲 live 通知并在结束后按序 drain。
+    routing.setCatchUpHook((active: boolean) => {
+      if (active) {
+        this.beginCatchUp();
+      } else {
+        this.endCatchUp();
+      }
+    });
     this.unsubscribe = transport.onNotice((item: NoticeItem) => {
       this.handle(item);
     });
@@ -970,6 +1009,8 @@ export class NoticeCenter {
       this.transport.stop();
       this.transport = undefined;
     }
+    this.routing = undefined;
+    this.buffer.clear();
     this.unwatchForeground();
     this.started = false;
     // 通知中心停下时实况也不该继续挂着（回前台/登出路径同样走这里）。
@@ -1181,10 +1222,35 @@ export class NoticeCenter {
   }
 
   /**
+   * E-11：进入回补窗口 —— 期间的通知先入队，不即时投递（对齐上游 `catchingUp` 期间
+   * `bufferedLiveNotices.push`）。
+   */
+  private beginCatchUp(): void {
+    this.buffer.openWindow();
+  }
+
+  /**
+   * E-11：回补结束 —— 关闭窗口，按到达顺序 drain（同键只留一次），再逐条走投递闸门。
+   * 与上游「先投回补条目、再 drain 缓冲」同序：回补条目本身在窗口内产出，先入队，
+   * 因此 drain 出来的顺序就是「回补条目 → 期间 live」。
+   */
+  private endCatchUp(): void {
+    this.buffer.closeWindow();
+    const drained = this.buffer.drain((item: NoticeItem): string => item.key);
+    for (let i = 0; i < drained.length; i += 1) {
+      this.handle(drained[i]);
+    }
+  }
+
+  /**
    * 投递闸门（顺序即 RN 的顺序）：横幅关 → 全静默；提醒总开关关 → 静默；
    * 分类关 → 静默；已投递过 → 丢弃；前台且该会话就在屏幕上 → 抑制。
    */
   private handle(item: NoticeItem): void {
+    // E-11：回补窗口内先入队，窗口结束后由 `endCatchUp` 统一 drain（不即时投递）。
+    if (this.buffer.admit(item)) {
+      return;
+    }
     if (!this.app.banners) {
       return;
     }
