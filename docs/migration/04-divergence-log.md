@@ -2240,3 +2240,15 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 **对齐**：上游 RN 用的是「Svg 画布对齐」，图形在画布里同样偏右下（上游也如此），本批改为**墨迹视觉居中**，属有意差异（用户可见质量优先）。
 **实测**：收件箱空态 48vp 圆内偏移 由 (+6, +7)px 收敛到 (+1, +0.5)px；侧栏三圆钮墨迹中心同高（y 全为 240px），水平与圆心的差 ≤2px。
 **未覆盖**：`SymbolGlyph` 系统图标不受影响；多 path 图标（Google 徽标）沿用同一补偿；极复杂 path（大量曲线）bbox 用控制点近似，误差对图标不可见。
+
+### D-111：附件选择框改用 ActionMenu（ActionSheet 行高塌陷）
+
+**范围**：`view/Composer.ets` 的 `attach()` —— RN `Alert.alert('添加附件', ['取消','照片','文件'])`。
+
+**问题**：D-058 用 `showActionSheet({ title, message:'', confirm, sheets:[照片,文件] })`，在 emulator（Mate 90 Pro / API 20）上实测 `sheets` 两项**行高塌陷、文字上下叠在一起**，背景留白巨大；`confirm` 的「取消」正常。属 `ActionSheetOptions` 在 `message` 为空且 `sheets` 仅两项时的布局缺陷，非我们用法错误（`message` 是该接口必填项）。
+
+**实现**：改为 `getUIContext().getPromptAction().showActionMenu({ title:'添加附件', buttons:[照片,文件] }, cb)`。`ActionMenuOptions.buttons` 的类型是 `promptAction.Button`（只有 `text` / `color` / `primary?`，**没有 `action`**），选择结果从回调 `(err, data) => data.index` 取，0=照片、1=文件；点弹层外即取消，语义与 RN 三选一一致。
+
+**实测**：弹层为居中卡片（标题 / 照片 / 文件 / 取消），行高正常；点「照片」拉起系统 PhotoPicker（安全访问图库），点「文件」拉起 DocumentPicker（安全访问文件管理），两条分支均验证通过。
+
+**未覆盖**：视觉形态由「底部操作表」变为「居中菜单卡片」，与 RN Android 的 Alert 对话框反而更接近；深色主题下按钮文字用 `palette.ink` 随主题。

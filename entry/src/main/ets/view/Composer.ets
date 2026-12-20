@@ -1,4 +1,4 @@
-﻿// 输入卡片 —— 1:1 对齐 RN `mobile/src/screens/chat/composer.tsx`（v0.4.12，原生路径）：
+// 输入卡片 —— 1:1 对齐 RN `mobile/src/screens/chat/composer.tsx`（v0.4.12，原生路径）：
 // - 整条是**一张卡**（min 高 44、圆角 22，多行/带附件时 18、0.5 描边、level-1 阴影、内边距 7.5）；
 // - 输入框在卡内透明无边框，16/22 字号，最多 130 高；
 // - 发送是 **36×36 的圆形**，强调色，草稿为空时透明度 0.35 且不可点；
@@ -20,6 +20,8 @@
 
 import { Palette, Space, FontSize } from '../common/Theme';
 import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { promptAction } from '@kit.ArkUI';
 import { checkDocumentCount, pickImages, pickFiles, DraftAttachment,
   DRAFT_STATUS_QUEUED, DRAFT_STATUS_UPLOADING, DRAFT_STATUS_ERROR } from '../common/FilePick';
 import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, PickedAttachment,
@@ -540,25 +542,25 @@ export struct Composer {
       return;
     }
     if (this.canAttachImages && this.canAttachFiles) {
-      // RN android 的 `Alert.alert(添加附件, [取消, 照片, 文件])` → ActionSheet：
-      // ArkUI 的 AlertDialog 只有两钮（primaryButton/secondaryButton），装不下
-      // 三选一，走半模态操作表（「取消」做 confirm 钮，04 台账 D-058）。
-      // `message` 是 ActionSheetOptions 的必填项，RN 无正文，给空串。
-      this.getUIContext().showActionSheet({
+      // RN android 的 `Alert.alert(添加附件, [取消, 照片, 文件])` → 选项弹层。
+      // 曾用 `showActionSheet`（D-058），但 emulator 上 `sheets` 两项会行高塌陷、
+      // 文字叠在一起（D-111），故改用 `showActionMenu`：按钮逐行渲染、点外部即取消，
+      // 语义与 RN 的「标题 + 选项 + 取消」一致。
+      this.getUIContext().getPromptAction().showActionMenu({
         title: '添加附件',
-        message: '',
-        confirm: {
-          value: '取消',
-          action: (): void => {}
-        },
-        sheets: [
-          { title: '照片', action: (): void => {
-            void this.runPick('images');
-          } },
-          { title: '文件', action: (): void => {
-            void this.runPick('files');
-          } }
+        buttons: [
+          { text: '照片', color: this.palette.ink },
+          { text: '文件', color: this.palette.ink }
         ]
+      }, (err: BusinessError, data: promptAction.ActionMenuSuccessResponse): void => {
+        if (err) {
+          return;
+        }
+        if (data.index === 0) {
+          void this.runPick('images');
+        } else if (data.index === 1) {
+          void this.runPick('files');
+        }
       });
       return;
     }
