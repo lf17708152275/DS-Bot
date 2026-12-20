@@ -947,6 +947,14 @@ function parseConnectorAuth(raw: Object | undefined): ConnectorAuth {
     parsed.deviceFlow = readBool(at(c, 'deviceFlow'));
     auth.client = parsed;
   }
+  // v0.4.15：远端 MCP 的 allowlist 标记（`{ localUrl?, docsUrl? }`；对象存在即阻断条件之一）。
+  const allowlist = at(r, 'allowlist');
+  if (allowlist !== undefined && isRecord(allowlist)) {
+    const a = asRecord(allowlist);
+    auth.hasAllowlist = true;
+    auth.allowlistLocalUrl = readStr(at(a, 'localUrl'));
+    auth.allowlistDocsUrl = readStr(at(a, 'docsUrl'));
+  }
   return auth;
 }
 

@@ -87,6 +87,14 @@ class BtwDeleteParams {
   cardId: string = '';
 }
 
+/** `new-part`（v0.4.15）：为 Bot 开新段；`manual`/`clean` 是手动换段的固定语义。 */
+class NewPartParams {
+  botId: string = '';
+  sessionId?: string;
+  manual: boolean = true;
+  clean: boolean = true;
+}
+
 export class ChatApi {
   private env: ApiEnv;
 
@@ -239,6 +247,21 @@ export class ChatApi {
     params.sessionId = sessionId;
     params.cardId = cardId;
     await callWrite(this.env, 'btw-delete', params);
+  }
+
+  /**
+   * `new-part`（v0.4.15）：为 Bot 开一个新段（`/new-part` 指令或 Bot 详情「开始新段」），
+   * 回新段的 `sessionId`。host `parts.js:recoverNewPart`：当前回合在跑 / 正在换段 / 没有可换的
+   * 原因时抛可读错误（调用方原样提示，草稿保留）。
+   */
+  async newPart(botId: string, sessionId: string): Promise<string> {
+    const params = new NewPartParams();
+    params.botId = botId;
+    if (sessionId.length > 0) {
+      params.sessionId = sessionId;
+    }
+    const answer = await callWrite(this.env, 'new-part', params);
+    return fieldStr(answer.value, 'sessionId');
   }
 
   /** `add-agent`：加一个 DSH Agent，回新 Agent。 */

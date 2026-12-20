@@ -505,6 +505,13 @@ export class ConnectorAuth {
   /** RN 里叫 `token`，语义是“已有 token”的布尔标记，不是 token 本身。 */
   token: boolean = false;
   client: ConnectorClient = new ConnectorClient();
+  /**
+   * v0.4.15（RN `ConnectorAuth.allowlist`）：远端 MCP 只允许已批准客户端，
+   * 手机端不能连（`isAllowlistBlocked`）。对象存在即 `hasAllowlist`（空对象也算）。
+   */
+  hasAllowlist: boolean = false;
+  allowlistLocalUrl: string = '';
+  allowlistDocsUrl: string = '';
 }
 
 export class ConnectorPending {

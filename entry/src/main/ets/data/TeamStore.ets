@@ -290,10 +290,14 @@ export class TeamStore {
     return this.chatApi.agentSession(agentId);
   }
 
+  /**
+   * `send`：`sessionId` 非空时由调用方指定落点（v0.4.15 `/new-part`：`ChatPage` 用
+   * `sendPart` 算出新段 / Bot 当前段 / 页面段，见 D-114）；空则退回 `sessions` 记忆或读页。
+   */
   async sendText(kind: string, id: string, text: string, images: string[] = [],
-    files: string[] = [], requestId: string = ''): Promise<void> {
-    // host 契约（channel.js 'send'）：必须给 sessionId；群与 Bot 都从 chat 解析。
-    let sid = this.sessions.get(kind + ':' + id);
+    files: string[] = [], requestId: string = '', sessionId: string = ''): Promise<void> {
+    // host 契约（channel.js 'send'）：必须给 sessionId。
+    let sid = sessionId.length > 0 ? sessionId : this.sessions.get(kind + ':' + id);
     if (sid === undefined || sid.length === 0) {
       const page = await this.loadChat(kind, id, undefined);
       sid = page.sessionId;
