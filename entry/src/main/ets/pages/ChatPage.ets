@@ -55,6 +55,8 @@ import { ATTACHMENT_KIND_FILE, ATTACHMENT_KIND_IMAGE, FileDownloadParams,
   StageUploadAbortParams, UploadOptions } from '../data/api/FileApi';
 import { FileFetcher, FetchProgress } from '../services/FileFetcher';
 import { isDocxName, readDocxMarkdown } from '../services/DocxPreview';
+import { ChatCache } from '../data/ChatCache';
+import { DocumentView, escapeBodyText } from '../view/DocumentView';
 import { Composer, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_IMAGE_BYTES } from '../view/Composer';
 import { ModelMenu } from '../view/ModelMenu';
 import { errorText } from '../common/Errors';
@@ -168,7 +170,9 @@ function keepSame(prev: ChatItem[], next: ChatItem[]): ChatItem[] {
 /**
  * T023 / RN `Chat.tsx:340-343` 的 `pages.keep(chatKey, …)`：每个会话的已加载窗口
  * （older + 最新页 + cursor）在切走时缓存，切回来直接恢复，不重新从最新一页开始。
- * 上限 8 个会话，超出按最久未用淘汰（NRU）。
+ *
+ * B-05：容量改由 `data/ChatCache` 的 `ChatCache<ChatWindowCache>` 承载 —— 与上游
+ * `chat-cache.ts` 同语义，**16 页上限、被访问即提升、超限淘汰最久未用**。存取字段不变。
  */
 class ChatWindowCache {
   older: ChatItem[] = [];
@@ -179,29 +183,17 @@ class ChatWindowCache {
   pageLoaded: boolean = false;
 }
 
-const CHAT_WINDOWS: Map<string, ChatWindowCache> = new Map<string, ChatWindowCache>();
-const MAX_CHAT_WINDOWS: number = 8;
+/** B-05：16 页 LRU（上游 `createChatCache(limit = 16)`）。 */
+const CHAT_CACHE: ChatCache<ChatWindowCache> = new ChatCache<ChatWindowCache>(16);
 
 function loadChatWindow(key: string): ChatWindowCache | undefined {
-  const cached = CHAT_WINDOWS.get(key);
-  if (cached !== undefined) {
-    // 触碰：重新插入到 Map 尾部（NRU）。
-    CHAT_WINDOWS.delete(key);
-    CHAT_WINDOWS.set(key, cached);
-  }
-  return cached;
+  // 命中即提升为最近使用（LRU）。
+  return CHAT_CACHE.get(key);
 }
 
 function saveChatWindow(key: string, window: ChatWindowCache): void {
-  CHAT_WINDOWS.delete(key);
-  CHAT_WINDOWS.set(key, window);
-  while (CHAT_WINDOWS.size > MAX_CHAT_WINDOWS) {
-    const oldest = CHAT_WINDOWS.keys().next();
-    if (oldest.done === true) {
-      break;
-    }
-    CHAT_WINDOWS.delete(oldest.value);
-  }
+  // ownerKey 与 chatKey 相同：原地换路由参数时不把旧会话窗口写进新会话缓存。
+  CHAT_CACHE.keep(key, key, window);
 }
 
 /** 翻转 failed 标记时克隆行（保持其余字段与数组引用不变）。 */
@@ -401,6 +393,8 @@ export struct ChatPageInternal {
   @Local readerBusy: boolean = false;
   /** 正文是 Markdown（docx 预览生成的那种）：交给 `MarkdownView` 排版。 */
   @Local readerMarkdown: boolean = false;
+  /** C-12：正文走 `DocumentView`（ArkWeb）渲染（非文本、非 docx 的其它格式，如 pdf/office/zip）。 */
+  @Local readerDocument: boolean = false;
   /** 模型菜单（T028）：`bindContentCover` 的全屏面板开关。 */
   @Local modelMenuOpen: boolean = false;
   @Local dataSource: ChatItemDataSource = new ChatItemDataSource();
@@ -874,6 +868,8 @@ export struct ChatPageInternal {
       }
       this.cursor = page.cursor;
     } catch (failure) {
+      // H-14：上翻失败不再静默吞掉，转成输入框上方的一行提示（行内兜底，不白屏）。
+      this.fileError = failure instanceof Error ? failure.message : '加载更早消息失败';
       this.loadingOlder = false;
       return;
     }
@@ -2009,6 +2005,7 @@ export struct ChatPageInternal {
     this.readerTitle = file.name;
     this.readerText = '';
     this.readerMarkdown = false;
+    this.readerDocument = false;
     this.readerBusy = true;
     this.readerOpen = true;
     this.fileError = '';
@@ -2020,6 +2017,9 @@ export struct ChatPageInternal {
       } else {
         const read = await this.store.files.fileText(fileTargetOf(file, this.sessionIdOf()));
         this.readerText = read.text;
+        // C-12：非文本（md/markdown/txt）、非 docx 的格式（pdf / office / zip 等）
+        // 走 DocumentView（ArkWeb）渲染，而不是纯文本阅读器（与上游 html 文档视图同目的）。
+        this.readerDocument = !this.readerIsPlainText(file.name);
       }
       this.readerBusy = false;
     } catch (failure) {
@@ -2062,7 +2062,12 @@ export struct ChatPageInternal {
     if (this.readerTitle.length === 0) {
       return false;
     }
-    return !/(\.md|\.markdown|\.txt)$/i.test(this.readerTitle);
+    return !this.readerIsPlainText(this.readerTitle);
+  }
+
+  /** C-12：文本格式（`.md/.markdown/.txt`）走纯文本阅读器；其余非 docx 格式走 DocumentView。 */
+  private readerIsPlainText(name: string): boolean {
+    return /(\.md|\.markdown|\.txt)$/i.test(name);
   }
 
   /** 阅读器正文可用宽度：整屏宽 - 左右各 20 的内边距。 */
@@ -2379,47 +2384,63 @@ export struct ChatPageInternal {
   @Builder
   readerOverlay() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Scroll() {
-        Column({ space: Space.sm }) {
-          if (this.readerTitle.length > 0) {
-            Text(this.readerTitle)
-              .fontSize(FontSize.caption)
-              .fontColor(this.app.colors().sub)
-              .width('100%')
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          if (this.readerBusy) {
-            LoadingProgress()
-              .width(28)
-              .height(28)
-              .color(this.app.colors().accent)
-          } else if (this.readerMarkdown) {
-            // docx 预览：RN 用 WebView 渲染 HTML 版式，这里换成同目的的 Markdown 排版。
-            MarkdownView({
-              text: this.readerText,
-              palette: this.app.colors(),
-              mdMax: this.readerWidth(),
-              sessionId: this.sessionIdOf()
-            })
-          } else {
-            Text(this.readerText)
-              .fontSize(FontSize.body)
-              .fontColor(this.app.colors().ink)
-              .fontFamily(this.readerMonospace() ? 'monospace' : 'HarmonyOS Sans')
-              .width('100%')
-              .copyOption(CopyOptions.LocalDevice)
-          }
+      if (this.readerDocument && !this.readerBusy) {
+        // C-12：非文本、非 docx 的文档格式 → ArkWeb 文档视图（本地拼接 HTML，禁联网）。
+        Column() {
+          DocumentView({
+            contentHtml: '<pre>' + escapeBodyText(this.readerText) + '</pre>',
+            pageBackground: this.app.colors().bg,
+            inkColor: this.app.colors().ink
+          })
+            .width('100%')
+            .height('100%')
         }
         .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 20, right: 20, top: 24, bottom: 100 })
+        .height('100%')
+        .padding({ top: 24, bottom: 96 })
+      } else {
+        Scroll() {
+          Column({ space: Space.sm }) {
+            if (this.readerTitle.length > 0) {
+              Text(this.readerTitle)
+                .fontSize(FontSize.caption)
+                .fontColor(this.app.colors().sub)
+                .width('100%')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            if (this.readerBusy) {
+              LoadingProgress()
+                .width(28)
+                .height(28)
+                .color(this.app.colors().accent)
+            } else if (this.readerMarkdown) {
+              // docx 预览：RN 用 WebView 渲染 HTML 版式，这里换成同目的的 Markdown 排版。
+              MarkdownView({
+                text: this.readerText,
+                palette: this.app.colors(),
+                mdMax: this.readerWidth(),
+                sessionId: this.sessionIdOf()
+              })
+            } else {
+              Text(this.readerText)
+                .fontSize(FontSize.body)
+                .fontColor(this.app.colors().ink)
+                .fontFamily(this.readerMonospace() ? 'monospace' : 'HarmonyOS Sans')
+                .width('100%')
+                .copyOption(CopyOptions.LocalDevice)
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding({ left: 20, right: 20, top: 24, bottom: 100 })
+        }
+        .width('100%')
+        .height('100%')
+        .align(Alignment.TopStart)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
       }
-      .width('100%')
-      .height('100%')
-      .align(Alignment.TopStart)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
 
       Text('完成')
         .fontSize(FontSize.body)

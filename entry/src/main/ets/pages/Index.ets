@@ -14,6 +14,7 @@ import { SheetParam } from '../common/SheetParam';
 import { checkMobileReleaseNotes, ReleaseNotesCheckResult } from '../data/ReleaseNotes';
 import { selfVersionName } from '../services/AppUpdate';
 import { ReleaseNotesSheet } from '../view/ReleaseNotesSheet';
+import { ErrorGuard } from '../services/ErrorGuard';
 
 /**
  * 应用外壳 —— 1:1 对齐 RN `mobile/App.tsx` + `nav/ShellB.tsx` 的顶层结构。
@@ -72,6 +73,8 @@ struct Index {
   /** Release Notes 自动弹层（T051；升版后首启弹一次）。 */
   @Local notesOpen: boolean = false;
   @Local notesVersion: string = '';
+  /** H-14：未捕获异常兜底状态（`pageError` 非空即渲染整页兜底）。 */
+  @Local guard: ErrorGuard = ErrorGuard.instance;
 
   aboutToAppear(): void {
     let screenWidth: number = 360;
@@ -82,6 +85,8 @@ struct Index {
       screenWidth = 360;
     }
     this.drawerWidth = Math.min(screenWidth * 0.85, 340);
+    // H-14：注册未捕获异常监听（幂等），置 `pageError` 时渲染整页兜底。
+    this.guard.register();
     this.bootstrap();
     // 注册深链处理器：冷启动时把 `onCreate` 留下的那条立刻消费掉，
     // 热启动时由 `onNewWant` → `deliverLink` 直接回调。
@@ -494,6 +499,49 @@ struct Index {
     .transition(TransitionEffect.OPACITY.combine(TransitionEffect.move(TransitionEdge.BOTTOM)))
   }
 
+  /**
+   * H-14 整页兜底：对齐上游 `error-boundary.tsx` 的整页形态 —— 标题 + 可滚动的异常摘要 + 重试。
+   * 重试清空 `pageError` 并重新 `bootstrap()`。
+   */
+  @Builder
+  errorFallback() {
+    Column() {
+      Text('页面出错了')
+        .fontSize(FontSize.title)
+        .fontColor(this.app.colors().ink)
+        .margin({ bottom: 8 })
+      Scroll() {
+        Text(this.guard.pageError)
+          .fontSize(FontSize.small)
+          .fontColor(this.app.colors().sub)
+          .width('100%')
+      }
+      .constraintSize({ maxHeight: 160 })
+      .width('100%')
+      .margin({ bottom: 12 })
+      Text('重试')
+        .fontSize(FontSize.body)
+        .fontColor(this.app.colors().accent)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ minWidth: 96, minHeight: 44 })
+        .padding({ left: 24, right: 24 })
+        .borderRadius(22)
+        .backgroundColor(this.app.colors().card)
+        .border({ width: 0.5, color: this.app.colors().hair })
+        .accessibilityText('重试')
+        .onClick(() => {
+          this.guard.clear();
+          void this.bootstrap();
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .padding(24)
+    .backgroundColor(this.app.colors().bg)
+  }
+
   build() {
     // 最外层背景延伸到状态栏和底部手势区；内层统一让出安全区，
     // 因而所有页面（会话、抽屉、设置、配对）都共用同一套沉浸式避让。
@@ -564,6 +612,11 @@ struct Index {
             this.notesOpen = false;
           }
         })
+      }
+
+      // H-14：整页兜底（对应上游错误边界的「整页」形态）——`pageError` 非空时全屏覆盖。
+      if (this.guard.pageError.length > 0) {
+        this.errorFallback()
       }
       }
       .width('100%')
