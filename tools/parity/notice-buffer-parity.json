@@ -1,0 +1,108 @@
+{
+  "generatedBy": "tools/parity/gen-notice-buffer-parity.mjs",
+  "reference": "mobile/src/team/link.ts:512-684 (catchingUp/bufferedLiveNotices)",
+  "cases": [
+    {
+      "name": "windowOrder",
+      "ops": [
+        "open",
+        "admit:a",
+        "admit:b",
+        "admit:c",
+        "drain"
+      ],
+      "expected": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "dedupInWindow",
+      "ops": [
+        "open",
+        "admit:a",
+        "admit:b",
+        "admit:a",
+        "admit:c",
+        "drain"
+      ],
+      "expected": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "passThroughClosed",
+      "ops": [
+        "admit:x",
+        "admit:y"
+      ],
+      "expected": [
+        "x",
+        "y"
+      ]
+    },
+    {
+      "name": "mixed",
+      "ops": [
+        "admit:a",
+        "open",
+        "admit:b",
+        "admit:c",
+        "admit:b",
+        "drain"
+      ],
+      "expected": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "crossWindowDedup",
+      "ops": [
+        "open",
+        "admit:a",
+        "drain",
+        "open",
+        "admit:a",
+        "drain"
+      ],
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "name": "drainTwiceEmpty",
+      "ops": [
+        "open",
+        "admit:a",
+        "drain",
+        "drain"
+      ],
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "name": "twoWindowsSeparate",
+      "ops": [
+        "open",
+        "admit:a",
+        "close",
+        "admit:b",
+        "open",
+        "admit:c",
+        "drain",
+        "drain"
+      ],
+      "expected": [
+        "b",
+        "a",
+        "c"
+      ]
+    }
+  ]
+}

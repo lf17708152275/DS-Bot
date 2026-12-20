@@ -1,0 +1,553 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "generatedBy": "tools/parity/gen-chat-cache-parity.mjs",
+  "defaultLimit": 16,
+  "keepCases": [
+    {
+      "name": "underLimitNoEvict",
+      "limit": 16,
+      "keys": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "expectedEvicted": [],
+      "expectedSize": 5,
+      "expectedPresent": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "exactLimit",
+      "limit": 16,
+      "keys": [
+        "k0",
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15"
+      ],
+      "expectedEvicted": [],
+      "expectedSize": 16,
+      "expectedPresent": [
+        "k0",
+        "k1",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "oneOverEvictsOldest",
+      "limit": 16,
+      "keys": [
+        "k0",
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k16"
+      ],
+      "expectedEvicted": [
+        "k0"
+      ],
+      "expectedSize": 16,
+      "expectedPresent": [
+        "k1",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k16",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "overflowSeveral",
+      "limit": 16,
+      "keys": [
+        "k0",
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9",
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k16",
+        "k17",
+        "k18",
+        "k19"
+      ],
+      "expectedEvicted": [
+        "k0",
+        "k1",
+        "k2",
+        "k3"
+      ],
+      "expectedSize": 16,
+      "expectedPresent": [
+        "k10",
+        "k11",
+        "k12",
+        "k13",
+        "k14",
+        "k15",
+        "k16",
+        "k17",
+        "k18",
+        "k19",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+        "k9"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "rewritePromotesNoEvict",
+      "limit": 3,
+      "keys": [
+        "a",
+        "b",
+        "c",
+        "a",
+        "d"
+      ],
+      "expectedEvicted": [
+        "b"
+      ],
+      "expectedSize": 3,
+      "expectedPresent": [
+        "a",
+        "c",
+        "d"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "limitOne",
+      "limit": 1,
+      "keys": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expectedEvicted": [
+        "a",
+        "b"
+      ],
+      "expectedSize": 1,
+      "expectedPresent": [
+        "c"
+      ],
+      "expectKeepReturns": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "ownerMismatchRejected",
+      "limit": 2,
+      "keys": [],
+      "expectedEvicted": [],
+      "expectedSize": 1,
+      "expectedPresent": [
+        "b"
+      ],
+      "expectKeepReturns": [
+        false,
+        true
+      ]
+    }
+  ],
+  "headCases": [
+    {
+      "name": "nullTopsOut",
+      "cursorKind": "null",
+      "cursorJson": null,
+      "expected": 0
+    },
+    {
+      "name": "emptyObject",
+      "cursorKind": "obj",
+      "cursorJson": {},
+      "expected": -1
+    },
+    {
+      "name": "barePartZero",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": 0
+      },
+      "expected": 1
+    },
+    {
+      "name": "barePartThree",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": 3
+      },
+      "expected": 4
+    },
+    {
+      "name": "beforeSeqInsideHead",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": 3,
+        "beforeSeq": 10
+      },
+      "expected": 3
+    },
+    {
+      "name": "beforeSeqNonIntFallsBack",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": 3,
+        "beforeSeq": "x"
+      },
+      "expected": 4
+    },
+    {
+      "name": "partNonIntUndefined",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": "2"
+      },
+      "expected": -1
+    },
+    {
+      "name": "partFractionUndefined",
+      "cursorKind": "obj",
+      "cursorJson": {
+        "part": 2.5
+      },
+      "expected": -1
+    }
+  ],
+  "carryCases": [
+    {
+      "name": "carriesArchivedIntoNewest",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": {
+          "part": 1
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "carryFromNullCursor",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": null,
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "noItemsNoCarry",
+      "prevent": {
+        "items": [],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "beforeSeqPresentNoCarry",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2,
+          "beforeSeq": 5
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "sessionIdMismatchNoCarry",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s2"
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "tipPartMismatchNoCarry",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 4,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": false
+    },
+    {
+      "name": "prevHeadAheadNoCarry",
+      "prevent": {
+        "items": [
+          "m1"
+        ],
+        "cursor": {
+          "part": 9
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "pnext": {
+        "items": [
+          "m2"
+        ],
+        "cursor": {
+          "part": 2
+        },
+        "tip": {
+          "part": 3,
+          "sessionId": "s1"
+        }
+      },
+      "expected": false
+    }
+  ]
+}
