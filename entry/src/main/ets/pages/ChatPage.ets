@@ -413,6 +413,16 @@ export struct ChatPageInternal {
   /** 读戳（RN `Chat.tsx:101`）：对账时防止晚到的旧页退休一条已确认的发送。 */
   @Local pageRead: number = 0;
   private scroller: Scroller = new Scroller();
+  /**
+   * 进入会话后的「贴底窗口」（D-104）。
+   *
+   * 上游是**倒置列表**（`inverted` FlatList，index 0 就在底部），进会话天然是最新消息。
+   * 鸿蒙这边是普通 `List` + `scrollEdge(Edge.Bottom)`，而 `LazyForEach` 的行是懒测量的：
+   * 只滚一次会停在「已测量的那段底部」——长历史/多图会话就表现为「进去停在中间，要自己滑到底」。
+   * 这里在进入/切会话/发消息后的一小段时间内多次贴底，等测量稳定后交还控制权。
+   */
+  private stickBottom: boolean = true;
+  private stickTimers: number[] = [];
   /** 每个轮询循环持有一代号；换会话自增，旧循环和过期刷新停止写入（RN generation）。 */
   private generation: number = 0;
   private reading: boolean = false;
@@ -470,6 +480,8 @@ export struct ChatPageInternal {
   aboutToDisappear(): void {
     // T023：离开页面前保留已加载窗口，回来直接恢复。
     this.saveWindow();
+    this.clearStickTimers();
+    this.stickBottom = false;
     this.generation += 1;
     if (this.pollTimer >= 0) {
       clearTimeout(this.pollTimer);
@@ -558,6 +570,9 @@ export struct ChatPageInternal {
     this.fetchedViewIds = new Set<string>();
     this.nearEnd = true;
     this.checkOutboxHistory = new OutboxHistory();
+    // D-104：换会话（含从窗口缓存恢复）后必须贴底 —— 恢复缓存会让 List 从顶部重建，
+    // 不贴底就会停在中间段。与 `wasLoaded` 无关，这里无条件触发。
+    this.scrollToBottom();
     this.stabilizer.dispose();
     this.stabilizer = new ActivityStabilizer();
     this.activityEntry = undefined;
@@ -865,10 +880,36 @@ export struct ChatPageInternal {
     this.loadingOlder = false;
   }
 
+  private clearStickTimers(): void {
+    for (let i = 0; i < this.stickTimers.length; i += 1) {
+      clearTimeout(this.stickTimers[i]);
+    }
+    this.stickTimers = [];
+  }
+
+  /**
+   * 贴底（D-104）：进入窗口内多次 `scrollEdge(Bottom)`。
+   *
+   * 只滚一次不够 —— `LazyForEach` 的行是边滚边测量的，第一次滚到的「底部」只是当时已测量
+   * 部分的底部；连续几次才能覆盖「长历史 + 图片/markdown 逐行撑高」的加载过程。
+   * 约 0.9s 后停止，把滚动控制权交还用户。
+   */
   private scrollToBottom(): void {
-    setTimeout(() => {
-      this.scroller.scrollEdge(Edge.Bottom);
-    }, 60);
+    this.stickBottom = true;
+    this.clearStickTimers();
+    const delays: number[] = [0, 50, 150, 300, 600];
+    for (let i = 0; i < delays.length; i += 1) {
+      this.stickTimers.push(setTimeout(() => {
+        if (!this.stickBottom) {
+          return;
+        }
+        this.scroller.scrollEdge(Edge.Bottom);
+      }, delays[i]));
+    }
+    this.stickTimers.push(setTimeout(() => {
+      this.stickBottom = false;
+      this.clearStickTimers();
+    }, 900));
   }
 
   // ------------------------------------------------------------ feed（Chat.tsx:551-582）
