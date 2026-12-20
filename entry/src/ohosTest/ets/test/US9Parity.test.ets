@@ -302,10 +302,10 @@ export default function us9ParityTest(): void {
       for (let i = 0; i < compareRows.length; i += 1) {
         expect(compareSemver(compareRows[i].a, compareRows[i].b)).assertEqual(compareRows[i].cmp);
       }
-      // 线上数据完整性：RELEASE_NOTES 36 条、最新 0.4.12、中文条目非空。
+      // 线上数据完整性（v0.4.15 再生成，D-116）：RELEASE_NOTES 39 条、最新 0.4.15、中文条目非空。
       const releases = releaseNotesData();
-      expect(releases.length).assertEqual(36);
-      expect(releases[0].version).assertEqual('0.4.12');
+      expect(releases.length).assertEqual(39);
+      expect(releases[0].version).assertEqual('0.4.15');
       const block = selectReleaseNotes(releases[0], 'zh');
       expect(block !== undefined).assertTrue();
       expect(block === undefined ? 0 : block.items.length > 0).assertTrue();

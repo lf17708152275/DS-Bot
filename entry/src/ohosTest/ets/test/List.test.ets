@@ -26,6 +26,8 @@ import transferHoldParityTest from './TransferHoldParity.test';
 import noticeBufferParityTest from './NoticeBufferParity.test';
 import errorGuardTest from './ErrorGuard.test';
 import chatRowDedupeTest from './ChatRowDedupe.test';
+import newPartParityTest from './NewPartParity.test';
+import connectorRulesParityTest from './ConnectorRulesParity.test';
 
 export default function testsuite() {
   linkCryptoTest();
@@ -56,4 +58,6 @@ export default function testsuite() {
   noticeBufferParityTest();
   errorGuardTest();
   chatRowDedupeTest();
+  newPartParityTest();
+  connectorRulesParityTest();
 }
