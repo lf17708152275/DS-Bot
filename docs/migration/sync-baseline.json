@@ -3,13 +3,13 @@
   "rnCommitDate": "2026-12-19",
   "rnTag": "v0.4.14",
   "date": "2026-12-20",
-  "endpointCount": 91,
+  "endpointCount": 100,
   "rnFileCount": 212,
-  "demoEtsCount": 140,
-  "demoEtsLines": 64160,
+  "demoEtsCount": 142,
+  "demoEtsLines": 64747,
   "routeCount": 28,
-  "testCaseCount": 160,
+  "testCaseCount": 169,
   "appVersion": "0.4.14",
   "appVersionCode": 401499,
-  "notes": "v0.4.12 → v0.4.14 同步批次收口（2026-12-20）。rnCommit/rnTag = 上游 v0.4.14（473d9381a，2026-12-19）；rnFileCount = git ls-tree v0.4.14 mobile/src 全文件数（212）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets（实测 140 文件 / 64160 行，含 deepview/ 13 文件）。testCaseCount = ohosTest 静态 hypium it() 数（160，21 个套件；新增 DraftSideSendParity 4 / NoticeLiveParity 3 等；设备实测数以 aa test 为准）。routeCount 实测 router_map.json 条目（28）。appVersion/appVersionCode = 0.4.14 / 401499 —— 跟随**手机 App 实际 APK 构建点**，不是仓库 tag：安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK（release.yml 的 Decide Android APK build scope），v0.4.12→v0.4.13 手机端零变更（v0.4.13 是桌面端版本），v0.4.14 命中 95 个手机相关文件才重打，因此线上 APK 为 0.4.14 / 401499；详见 04 §D-085。endpointCount 91 为 03-contract-map 现有端点条目（含本轮 local-agents / local-agent-models / local-agent-refresh）；旧基线：v0.4.12 / f45bf59c9 / 2026-12-11。"
+  "notes": "v0.4.12 → v0.4.14 同步批次收口（2026-12-20）。rnCommit/rnTag = 上游 v0.4.14（473d9381a，2026-12-19）；rnFileCount = git ls-tree v0.4.14 mobile/src 全文件数（212）。demoEtsCount/Lines 只统计 entry/src/main/ets 下的 .ets（实测 140 文件 / 64160 行，含 deepview/ 13 文件）。testCaseCount = ohosTest 静态 hypium it() 数（160，21 个套件；新增 DraftSideSendParity 4 / NoticeLiveParity 3 等；设备实测数以 aa test 为准）。routeCount 实测 router_map.json 条目（28）。appVersion/appVersionCode = 0.4.14 / 401499 —— 跟随**手机 App 实际 APK 构建点**，不是仓库 tag：安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK（release.yml 的 Decide Android APK build scope），v0.4.12→v0.4.13 手机端零变更（v0.4.13 是桌面端版本），v0.4.14 命中 95 个手机相关文件才重打，因此线上 APK 为 0.4.14 / 401499；详见 04 §D-085。endpointCount 100 为 03-contract-map §B 端点表按行重数（2026-12-20 D-102：B.1=16/B.2=6/B.3=3/B.4=46/B.5=8/B.6=20/B.7=2=101 声明位，`secret-set` 跨表重复 1，去重 100；含本轮 local-agents / local-agent-models / local-agent-refresh 与上一轮 resume / resume-room-pause / pin-order / section-order）。旧基线：v0.4.12 / f45bf59c9 / 2026-12-11。"
 }

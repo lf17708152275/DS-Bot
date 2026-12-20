@@ -89,6 +89,7 @@ import { BackgroundPolicy } from '../services/BackgroundPolicy';
 import {
   ChatFailure, currentChatFailure, failureCardActions, failureText
 } from '../data/FailureCopy';
+import { cardFailureReasonText } from '../data/FailureReasonText';
 /** RN `Chat.tsx:46`：feed 事件驱动刷新，轮询只兜底丢掉的事件。 */
 const POLL_MS: number = 15000;
 
@@ -1930,6 +1931,12 @@ export struct ChatPageInternal {
       failure.hasStatus ? failure.status : undefined, actions.resume);
   }
 
+  /** 卡片原因行（`cardFailureReasonText`）：仅当上游允许补充原因时非空，已按 180 字截断。 */
+  private failureReason(failure: ChatFailure): string {
+    return cardFailureReasonText(failure.message, failure.code,
+      failure.hasStatus ? failure.status : undefined, this.app.lang);
+  }
+
   private async resumeTurn(): Promise<void> {
     const bot = findBot(this.store.team, this.chatId);
     if (bot === undefined) {
@@ -2684,7 +2691,7 @@ export struct ChatPageInternal {
                 FailureCard({
                   palette: this.app.colors(),
                   title: this.failureTitle(this.chatFailure() as ChatFailure),
-                  reason: (this.chatFailure() as ChatFailure).message,
+                  reason: this.failureReason(this.chatFailure() as ChatFailure),
                   modelFix: failureCardActions((this.chatFailure() as ChatFailure).code, 'harmony').modelFix,
                   resume: failureCardActions((this.chatFailure() as ChatFailure).code, 'harmony').resume,
                   busy: false,

@@ -31,6 +31,7 @@ import { isDocxName, readDocxMarkdown } from '../../../main/ets/services/DocxPre
 import { zlib } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
+import { abilityDelegatorRegistry } from '@kit.TestKit';
 
 /** 表格单元格分隔符（`view/Markdown.ets` 的 `CELL_SEP`）。 */
 const CELL_SEP: string = '\u0002';
@@ -530,7 +531,7 @@ export default function parityTest() {
 
     it('unzipReadsDocumentXml', 0, async () => {
       // 真机管线：造一份 zip → `zlib.decompressFile` 解到缓存 → 读出正文。
-      const context = getContext() as common.Context;
+      const context = abilityDelegatorRegistry.getAbilityDelegator().getAppContext() as common.Context;
       const root = context.filesDir + '/docx-test-' + Date.now().toString();
       const srcDir = root + '/src/word';
       const docxPath = root + '/sample.docx';

@@ -19,6 +19,7 @@ import permissionGuardParityTest from './PermissionGuardParity.test';
 import failureCopyParityTest from './FailureCopyParity.test';
 import draftSideSendParityTest from './DraftSideSendParity.test';
 import noticeLiveParityTest from './NoticeLiveParity.test';
+import failureReasonParityTest from './FailureReasonParity.test';
 
 export default function testsuite() {
   linkCryptoTest();
@@ -42,4 +43,5 @@ export default function testsuite() {
   failureCopyParityTest();
   draftSideSendParityTest();
   noticeLiveParityTest();
+  failureReasonParityTest();
 }

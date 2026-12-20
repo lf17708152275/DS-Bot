@@ -58,7 +58,7 @@
   "rnCommitDate": "2026-12-04",
   "rnTag": "v0.4.7",
   "date": "2026-12-06",
-  "endpointCount": 88,
+  "endpointCount": 100,
   "rnFileCount": 151,
   "demoEtsCount": 91,
   "demoEtsLines": 36455,
@@ -72,7 +72,7 @@
 > `rnCommit` 由盘点人补齐（v2 已填）—— 没有它，§ADR-6.3 的第 1 步 `git diff <commit>..HEAD` 跑不起来，整套跟进规程失效。
 > `demoEtsCount/Lines` 含 `entry/src/main/ets` 下全部 `.ets`（**91 个 / 36455 行**，v3.7 重测），不含 `ohosTest`；单测另有 `entry/src/ohosTest/ets/test` 下 7 个文件、**51 个用例**（`aa test` 全绿）。
 > `routeCount` = `router_map.json` 的 `routerMap` 条目数（v2.8 实测 27，v2.7 记的是 30 —— 差额来自随 demo 结构删除的 `TeamSettings` / `Diagnostics` 等，见 §D-24）。
-> `endpointCount` 沿用 88，但 §D-1 记录了 B 组实际是 45 个、清单少一个 `provider-detail`，**数字待下一轮盘点校正**。
+> `endpointCount` **重盘为 100**（2026-12-20，D-102）：按 §B 各表逐行重数——B.1=16 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = 101 条声明位，`secret-set` 在 B.4/B.6 各出现一次，去重后 **100**。此前 `endpointCount` 停留在 88（旧口径）/ 91（仅加本轮 local-agents 三项），未计入上一轮 `resume` / `resume-room-pause` / `pin-order` 与更早的差额；本轮一并校正，D-1 关闭。
 
 ---
 
@@ -216,10 +216,10 @@
 
 ---
 
-## B. 端点表（88 个，按 api client 归属）
+## B. 端点表（100 个，按 api client 归属）
 
 > 状态口径：`✅` = 已声明且**有真实调用点**（页面/服务/stroe） · `⚠️` = 已声明但**无调用点**（骨架） · `❌` = 未实现。
-> 分组沿用 `01-inventory §4`（核 20 · A 3 · B 45 · C 3 + 图片 3 · D 17 = 91 条声明位，去重后 88）。
+> 分组沿用 `01-inventory §4`。本轮（D-102）按表逐行重数：B.1=16 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = **101 条声明位**，`secret-set` 在 B.4/B.6 各出现一次，去重后 **100**。其中本轮新增 `local-agents` / `local-agent-models` / `local-agent-refresh`，上一轮新增 `resume` / `resume-room-pause` / `pin-order` / `section-order` 均已计入。
 > v2 核对方式：`grep` 各 `api/*.ets` 的端点字符串 + `grep` 页面/服务层的 `.<method>(` 调用点。
 
 ### B.1 `data/api/ChatApi.ets`（核）
@@ -356,7 +356,7 @@
 
 | ID | 发现 | 影响 | 处置 |
 |---|---|---|---|
-| **D-1** | B 组实际是 **45** 个端点（`MgmtApi.ets` 文件头也写 45），但 `01-inventory`/本表原写 44，且 `remote-endpoints.js` 里还有一个 `provider-detail` 从未进清单 | 水位 `endpointCount: 88` 可能少算 | 下一轮盘点重数；本轮不改数字，避免伪造 |
+| **D-1** | B 组此前记 44/45 与清单不符，且 `remote-endpoints.js` 里还有 `provider-detail` 从未进清单 | `endpointCount` 可能少算 | **已关闭（2026-12-20，D-102）**：按 §B 表逐行重数，全表 101 声明位、去重 100（仅 `secret-set` 跨 B.4/B.6）；B 组按表为 46 行（含 `provider-save` / `secret-update` 两个 ⚠️ 无调用点）。`endpointCount` 由 88/91 校正为 **100**。`provider-detail` 不在手机 UI 调用链，按 D-009 维持不迁移 |
 | **D-2** | ~~`NoticeApi.notices`（离线回补）**没有任何调用点**~~ | 断网期间的通知不补发 | **已关闭（v3.0）**：`CursorTransport` 接上 `notices`（首连按 `hello.seq` 播种、之后按游标推进；`reset`/换 `boot` 时回放该轮保留条目），`RoutingTransport` 负责在有/无该能力之间切换。**真机已验证端点每 5s 调用成功；「断网期间产生通知 → 回来补弹」的端到端仍需电脑端造事件** |
 | **D-3** | ~~`L1-18` 已读游标**未持久化**，重启后 `seen` 归零~~ | 冷启动可能重复弹通知 | **已关闭（v2.8）**：落点在 `services/NoticeCenter.ets`（`SEEN_KEY = 'dsbot.notice.seen'`，`SecureStore` 存放，`persist` 3s 节流 + 退出前强制写一次；三段状态 `seenInbox` / `botAt` / `roomAt`）。重启不重复弹的真机复验仍挂电脑端 |
 | **D-4** | ~~`stage-image` / `file-text` / `markdown-image` 三个方法都无调用点~~ | 「发图」「看附件」「看图」三条链路只有壳 | **已关闭（v2.8）**：`stage-image` → `ChatPage.send`（选图 `view/Composer.ets`）；`file-text` → `ChatPage.readLong`；`markdown-image` → `view/Markdown.ets:MdImage`。**仍缺的是电脑端出数据做端到端**，不是代码接线 |

@@ -2018,7 +2018,7 @@ onRevisionEvent` 的判定（T020 对拍 8 场景）。写入路径 `TeamStore.c
 **影响**：分组/过滤/当前组/档位排序/本机 agent 合并与上游一致（T025/T029 对拍）；差别仅是
 reasoning 不内嵌在 roster，而是按当前模型单独查询（上游同一时刻也只展示当前档位）。
 
-### D-095：失败卡「原因行」直接取上游 message，未移植 `cardFailureReasonText`
+### D-095（已关闭 D-102）：失败卡「原因行」直接取上游 message，未移植 `cardFailureReasonText`
 **背景**：上游 `FailureBody` 用 `cardFailureReasonText(message, code, status)` 决定是否把 message
 当作原因行展示；鸿蒙未移植该纯函数。
 **实现**：`view/ChatItems.ets:FailureCard` 的 `reason` 直接取 `currentChatFailure(...).message`
@@ -2026,6 +2026,9 @@ reasoning 不内嵌在 roster，而是按当前模型单独查询（上游同一
 以 `provider` 入参参与 topUp 判定（上游用 `blocked.provider`），调用方（含对拍）传同一值，语义等价。
 **影响**：原因行在「message 是本地化 detail」时与上游一致；若上游在个别 code 下抑制 message，
 鸿蒙会多显示一行原始 message。待补 `cardFailureReasonText` 后 1:1。
+**已关闭（2026-12-20，D-102）**：`data/FailureReason.ets` + `data/FailureReasonText.ets` 已完整移植
+`cardFailureReasonText` / `failureReasonText`（含 `shouldShowProviderReason` / `extractFailureReason` /
+本地 Agent 中文正则表），`ChatPage.failureReason` 改用它生成原因行；`FailureReasonParity` 对拍全绿。
 
 ### D-096：草稿 store 由 Composer 驱动，`/side` 锁跨异步持锁
 **背景**：RN `composer.tsx` 用 `useEffect + subscribeDraftText` 订阅共享 store，`changeText`
@@ -2092,4 +2095,35 @@ Android 是「实时更新与灵动岛」；另有通知渠道/UnifiedPush/后�
 回退到标题。新增 `resources/rawfile/liveview_node.png` 作为节点/胶囊图标。
 **影响**：实况创建成功（日志 `LiveView: startLiveView ok id=4101`），通知中心可见实况卡片
 （Bot 名 + 当前阶段），能力不可用或用户关闭时仍按既有逻辑静默降级。
+
+### D-102：移植失败原因提取与卡片原因行，重盘 endpointCount（本轮收尾）
+**背景**：上轮遗留两项 —— ① D-095（未移植 `cardFailureReasonText`，原因行直接取原始 message）；
+② T047 纪要里 `endpointCount` 未按 §B 端点表重盘（仍停在 88/91）。本轮补齐。
+**实现**：
+- 新增 `entry/src/main/ets/data/FailureReason.ets`：逐函数 1:1 移植上游 `ds-bot/src/shared/failure-reason.js`——
+  `LOCAL_AGENT_FAILURE_CODES` / `LOCAL_AGENT_HOST_REASON_CODES` / `LOCAL_AGENT_DETAIL_WRAPPERS` /
+  `LOCAL_AGENT_PROFILE_REMOVED` / `FAILURE_SHORT_LABELS`（`Record`）/ `DETAIL_BEARING_CODES` /
+  `isAuthLikeFailure` / `shouldShowProviderReason` / `PROVIDER_REASON_MAX` / `jsonEmbeddedReason` /
+  `htmlEmbeddedReason` / `extractEmbeddedReason` / `extractLocalAgentDetail` / `GENERIC_NOISE_MESSAGE` /
+  `extractFailureReason`。正则用 `RegExp`，集合用 `Set<string>`，`JSON.parse` 结果经 `asRecord`/`at`
+  校验后读取（与 Parse.ets 同手法）；`max: false` 用哨兵 `EXTRACT_UNCAPPED = -1`。
+- 新增 `entry/src/main/ets/data/FailureReasonText.ets`：`localAgentHostText` / `knownFailure` /
+  `cardFailureReasonText` / `failureReasonText`；`LOCAL_AGENT_HOST_ZH` 逐条搬上游 `zh.js:LOCAL_AGENT_HOST_ERRORS`
+  的 37 条正则，`SHORT_LABEL_ZH` 为 `FAILURE_SHORT_LABELS` 英文源串的中文映（含 `autospaced`，与上游 `t()` 一致）；
+  en 一律回退英文源串。四个函数末尾新增可选 `lang`（缺省 `zh`），签名前 3 参保持与上游一致。
+- 接线 `pages/ChatPage.ets`：新增 `failureReason(failure)` 用 `cardFailureReasonText`（`app.lang`），
+  `FailureCard.reason` 改用它；`view/ChatItems.ets:FailureCard` 既有「仅非空显示」分支即满足「原因行非空才显示」，
+  180 字截断在 `cardFailureReasonText` 内完成。
+- 对拍：`tools/parity/gen-failure-reason-parity.mjs` 直跑上游 `failure-reason.js` 与 `i18n.ts`（`setLang('zh'/'en')`），
+  产出 `tools/parity/failure-reason-parity.json` + `FailureReasonParityData.ets`；`FailureReasonParity.test.ets`
+  9 个 `it`（auth / shouldShow / JSON / HTML / local-agent detail / extract / card / reason + 外来标记兜底），已在 `List.test.ets` 注册。
+- endpointCount：按 §B 逐行重数 B.1=16 · B.2=6 · B.3=3 · B.4=46 · B.5=8 · B.6=20 · B.7=2 = 101 声明位，
+  `secret-set` 跨 B.4/B.6 重复 1 → 去重 **100**；写回 `sync-baseline.json` 与 `03-contract-map.md`，D-1 关闭。
+**未覆盖（有意保留）**：① 群回合失败行 —— 上游 `settled.ts:roundEventText` 用 `failureReasonText`，
+但鸿蒙的会话行 `text` 由 host 预渲染（`item.text ?? item.event`），前端无该拼装路径，故无对应接线点，
+`failureReasonText` 仅由对拍覆盖；② 上游 web 端 `diagnostics.js` 的 `extractProviderReason` 另有一套壳，
+不在手机端调用链，未移植；③ `LOCAL_AGENT_FAILURE_CODES` 常量随上游导出但手机前端未直接消费（本地化只判
+`LOCAL_AGENT_HOST_REASON_CODES`），保留以对齐源文件结构。
+**验证**：`arkts_check` 0 error；`devecocli build` + `--modules entry@ohosTest` BUILD SUCCESSFUL；
+设备 `aa test` 见本轮报告。
 
