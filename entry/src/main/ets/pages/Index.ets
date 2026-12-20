@@ -370,6 +370,8 @@ struct Index {
         this.openSheet('Settings');
       },
       onNewSheet: () => {
+        // v0.4.15（RN `ShellB.tsx:118`）：每次打开新建弹层都清掉上次的失败文案。
+        this.addError = '';
         this.newSheetOpen = true;
       }
     })
@@ -422,6 +424,7 @@ struct Index {
         .backgroundColor('#40000000')
         .onClick(() => {
           this.newSheetOpen = false;
+          this.addError = '';
         })
 
       Column() {

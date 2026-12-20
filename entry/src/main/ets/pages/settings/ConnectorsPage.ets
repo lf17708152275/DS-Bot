@@ -12,6 +12,7 @@
 import { AppState } from '../../common/AppState';
 import { TeamStore } from '../../data/TeamStore';
 import { ConnectorPending, ConnectorRow, ConnectorsView } from '../../data/Models';
+import { connectorActionOf, isAllowlistBlocked } from '../../data/Connectors';
 import { parseConnectorsView } from '../../data/Parse';
 import { Globals } from '../../common/Globals';
 import { FontSize, Space } from '../../common/Theme';
@@ -148,22 +149,14 @@ export struct ConnectorsPage {
     return view.connectors;
   }
 
-  /** `connectors.ts:connectorActionOf`。 */
+  /** `connectors.ts:connectorActionOf`（v0.4.15 起在 `data/Connectors.ets`，可对拍）。 */
   private actionOf(row: ConnectorRow): string {
-    const kind = row.auth.kind;
-    if (kind === 'none') {
-      return 'connect-now';
-    }
-    if (kind === 'key') {
-      return 'key-form';
-    }
-    if (kind === 'oauth') {
-      if (row.auth.client.id.length > 0 || !row.auth.token) {
-        return 'oauth-signin';
-      }
-      return 'token-form';
-    }
-    return 'token-form';
+    return connectorActionOf(row);
+  }
+
+  /** `connectors.ts:isAllowlistBlocked`：远端 MCP 受 allowlist 限制，手机端连不了。 */
+  private allowlistBlocked(row: ConnectorRow): boolean {
+    return isAllowlistBlocked(row);
   }
 
   private statusOf(row: ConnectorRow): string {
@@ -172,6 +165,10 @@ export struct ConnectorsPage {
         return '等待登录…';
       }
       return '连接中…';
+    }
+    // v0.4.15（RN `settings-pages.tsx:283`）：`Remote MCP unavailable` → 暂不支持远程连接。
+    if (this.allowlistBlocked(row)) {
+      return '暂不支持远程连接';
     }
     if (row.state === 'needs-sign-in') {
       return '需要重新登录';
@@ -441,7 +438,15 @@ export struct ConnectorsPage {
                       .layoutWeight(1)
 
                       if (!this.hasPending(row) && this.formId !== row.id && this.clientFor !== row.id) {
-                        if (row.state === 'needs-sign-in') {
+                        if (this.allowlistBlocked(row)) {
+                          // v0.4.15（RN `settings-pages.tsx:374-380`）：allowlist 阻断的远端 MCP
+                          // 不给「连接 / 重新登录」；已登录过（needs-sign-in）只留断开。
+                          if (row.state === 'needs-sign-in') {
+                            actionText(this.disconnectLabel(row), this.app.colors().ink2, this.busyId !== row.id, () => {
+                              this.disconnect(row);
+                            })
+                          }
+                        } else if (row.state === 'needs-sign-in') {
                           actionText('重新登录', this.app.colors().accent, this.busyId !== row.id, () => {
                             this.startConnect(row);
                           })

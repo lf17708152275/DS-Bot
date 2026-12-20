@@ -57,7 +57,11 @@ import { FileFetcher, FetchProgress } from '../services/FileFetcher';
 import { isDocxName, readDocxMarkdown } from '../services/DocxPreview';
 import { ChatCache } from '../data/ChatCache';
 import { DocumentView, escapeBodyText } from '../view/DocumentView';
-import { Composer, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_IMAGE_BYTES } from '../view/Composer';
+import { Composer, ComposerCommand, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_IMAGE_BYTES,
+  commandKept, commandNone, commandRun } from '../view/Composer';
+import { NewPartRequest, newPartCommand, newPartRefusalText, pageArchived, sendPart,
+  SendPartInput } from '../data/NewPart';
+import { canCallEndpoint } from '../common/Permissions';
 import { ModelMenu } from '../view/ModelMenu';
 import { errorText } from '../common/Errors';
 import { Globals } from '../common/Globals';
@@ -392,6 +396,19 @@ export struct ChatPageInternal {
   @Local loadingOlder: boolean = false;
   /** 附件动作 / 发送失败的一行提示（RN `fileError`，贴在输入框上方）。 */
   @Local fileError: string = '';
+  /**
+   * 指令错误的一行提示（v0.4.15，RN `Chat.tsx:766` 的 `commandError`）：`/new-part` 被拒
+   * 或 host 拒绝换段时的文案。`commandErrorKey` 记会话键 —— 只在发生它的那条会话里显示。
+   */
+  @Local commandError: string = '';
+  private commandErrorKey: string = '';
+  /** 本会话刚换出的段（RN `Chat.tsx:706` 的 `startedPart`）：`key` 空 = 没有。 */
+  private startedPartKey: string = '';
+  private startedPartSid: string = '';
+  /** 换段请求在途的会话键（RN `Chat.tsx:764` 的 `startingPart`），同会话只发一次。 */
+  private startingPart: Set<string> = new Set<string>();
+  /** 上次刷新时「当前页是否已是被归档的旧段」（RN `Chat.tsx:553` 的 `archived` 边沿）。 */
+  private pageArchivedFlag: boolean = false;
   /** outbox 里还没被回显的本机发送行（RN 的 `pending`）。 */
   @Local pendingItems: Outgoing[] = [];
   /** 流式通道（RN 的 `streamActive` + `StreamingRow` 的文本订阅）。 */
@@ -575,6 +592,11 @@ export struct ChatPageInternal {
     this.pageLoaded = cached !== undefined && cached.pageLoaded;
     this.errorCode = '';
     this.fileError = '';
+    this.commandError = '';
+    this.commandErrorKey = '';
+    this.startedPartKey = '';
+    this.startedPartSid = '';
+    this.pageArchivedFlag = false;
     this.loadingOlder = false;
     this.drafts = new Map<string, Object>();
     // T023：换会话先擦净敏感草稿再重建登记器（RN `Chat.tsx:376-380` 的
@@ -657,6 +679,87 @@ export struct ChatPageInternal {
     return '';
   }
 
+  /**
+   * 新消息发到哪一段（RN `Chat.tsx:706-712` 的 `sendSessionId`）：语义在
+   * `data/NewPart.ets:sendPart`。本会话刚换出的段先作废判定（换聊 / 页面已显示 / 已被归档），
+   * 然后把 started / 页面段 / Bot 当前段交进去算落点。
+   */
+  private sendSessionId(): string {
+    const key = this.chatKey();
+    const bot = this.kind === 'bot' ? findBot(this.store.team, this.chatId) : undefined;
+    const botSid = bot !== undefined ? bot.sessionId : undefined;
+    const parts = bot !== undefined ? bot.parts : undefined;
+    if (this.startedPartKey.length > 0 && (this.startedPartKey !== key
+      || this.sessionId === this.startedPartSid
+      || pageArchived(this.startedPartSid, botSid, parts))) {
+      this.startedPartKey = '';
+      this.startedPartSid = '';
+    }
+    const input = new SendPartInput();
+    input.started = this.startedPartKey.length > 0 ? this.startedPartSid : undefined;
+    input.shown = this.sessionId.length > 0 ? this.sessionId : undefined;
+    input.current = botSid;
+    input.parts = parts;
+    input.fallback = this.sessionIdOf();
+    return sendPart(input);
+  }
+
+  /**
+   * `/new-part` 指令（v0.4.15，RN `Chat.tsx:765-791` 的 `command`）：
+   * 先由 `data/NewPart.ets:newPartCommand` 判定（群聊 / 附件 / 参数 / 浏览器 → 拒绝并保留草稿）；
+   * `run` 时向 host 发 `new-part`，成功后记下新段并立刻补读。
+   */
+  private command(text: string, attachments: number): ComposerCommand {
+    const request = new NewPartRequest();
+    request.chat = this.kind === 'room' ? 'group' : (this.kind === 'agent' ? 'agent' : 'bot');
+    request.attachments = attachments;
+    request.allowed = canCallEndpoint('new-part', 'harmony');
+    const parsed = newPartCommand(text, request);
+    if (parsed.kind === 'none') {
+      return commandNone();
+    }
+    const key = this.chatKey();
+    if (parsed.kind === 'refuse') {
+      this.commandError = newPartRefusalText(parsed.message);
+      this.commandErrorKey = key;
+      return commandKept();
+    }
+    const bot = this.kind === 'bot' ? findBot(this.store.team, this.chatId) : undefined;
+    if (bot === undefined || this.startingPart.has(key)) {
+      return commandKept();
+    }
+    this.startingPart.add(key);
+    this.commandError = '';
+    this.commandErrorKey = '';
+    const current = this.sendSessionId();
+    return commandRun(this.runNewPart(key, bot.id, current));
+  }
+
+  /** `new-part` 请求（RN `Chat.tsx:776-789`）：成功记新段、补读团队与页面；失败给可见文案。 */
+  private async runNewPart(key: string, botId: string, current: string): Promise<boolean> {
+    try {
+      const started = await this.store.chat.newPart(botId, current);
+      if (started.length > 0 && key === this.chatKey()) {
+        this.startedPartKey = key;
+        this.startedPartSid = started;
+      }
+      this.store.refresh();
+      if (key === this.chatKey()) {
+        void this.refresh(this.generation);
+      }
+      return true;
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : '';
+      if (code !== 'unlock/canceled' && key === this.chatKey()) {
+        this.commandError = failure instanceof Error ? failure.message : '换段失败';
+        this.commandErrorKey = key;
+      }
+      return false;
+    } finally {
+      this.startingPart.delete(key);
+    }
+  }
+
   /** RN `Chat.tsx:101-107`：读戳在读**开始**时落章，缓存页与晚到页都不能退休已确认的发送。 */
   private async readChat(kind: string, id: string, cursor: Object | undefined): Promise<ChatPageModel> {
     const read = ++lastRead;
@@ -711,6 +814,17 @@ export struct ChatPageInternal {
         this.pageRead = next.read;
         if (next.sessionId !== undefined) {
           this.sessionId = next.sessionId;
+        }
+        // v0.4.15（RN `Chat.tsx:553-557`）：这一页是「已被归档的旧段」（Bot 已在别处换段，
+        // 例如 Bot 详情 / 抽屉 / 电脑端）时立刻补读一次，把页面切到新段。只在边沿触发。
+        const bot = this.kind === 'bot' ? findBot(this.store.team, this.chatId) : undefined;
+        const archivedNow = pageArchived(next.sessionId, bot !== undefined ? bot.sessionId : undefined,
+          bot !== undefined ? bot.parts : undefined);
+        if (archivedNow !== this.pageArchivedFlag) {
+          this.pageArchivedFlag = archivedNow;
+          if (archivedNow) {
+            this.again = true;
+          }
         }
         this.ensureStreamStore();
         this.errorCode = '';
@@ -895,8 +1009,13 @@ export struct ChatPageInternal {
    * RN `Chat.tsx:343-363` 的 `loadMore`：向上翻到头再读一页更早的；
    * `older` 与最新页分开存，refresh 不冲掉它。
    */
-  private async loadOlder(): Promise<void> {
+  private async loadOlder(force: boolean = false): Promise<void> {
     if (this.loadingOlder || this.olderCursor === undefined || this.chatId.length === 0) {
+      return;
+    }
+    // v0.4.15（RN `Chat.tsx:1121`）：空的新段保持为空，自动滚到顶不把上一段填进来 ——
+    // 要点顶部「加载更早」才读（`loadEarlierBar`，传 force=true）。
+    if (!force && this.pageItems.length === 0 && this.older.length === 0) {
       return;
     }
     this.loadingOlder = true;
@@ -1148,7 +1267,10 @@ export struct ChatPageInternal {
     const entry = new Outgoing();
     entry.item = optimistic;
     entry.attachments = attachments;
-    entry.sessionId = this.sessionIdOf();
+    // v0.4.15（RN `Chat.tsx:737`）：落点由 `sendPart` 算 —— 刚换出的新段 / Bot 当前段 / 页面段。
+    entry.sessionId = this.sendSessionId();
+    this.commandError = '';
+    this.commandErrorKey = '';
     if (this.kind === 'agent') {
       entry.agentId = this.chatId;
     }
@@ -1228,7 +1350,7 @@ export struct ChatPageInternal {
       if (this.kind === 'agent') {
         await this.store.sendAgentText(target, entry.item.text ?? '', localId);
       } else {
-        await this.store.sendText(this.kind, this.chatId, entry.item.text ?? '', images, files, localId);
+        await this.store.sendText(this.kind, this.chatId, entry.item.text ?? '', images, files, localId, target);
       }
       this.confirmOutbox(key, localId, lastRead);
       if (this.chatKey() === key) {
@@ -1841,10 +1963,36 @@ export struct ChatPageInternal {
     return ref;
   }
 
+  /** RN `Chat.tsx:1134` 的 `hasOlder`：最新页游标非空即可再往上读。 */
+  private hasOlder(): boolean {
+    return this.cursor !== undefined;
+  }
+
+  /** 顶部「加载更早」行（RN `ListFooterComponent` 的 Pressable）：有更早且不在加载中才显示。 */
+  private showLoadEarlier(): boolean {
+    return !this.loadingOlder && this.hasOlder();
+  }
+
+  /** 列表顶部非消息行（加载中占位 / 加载更早按钮）的行数：跳转与近底判定的偏移。 */
+  private topRowCount(): number {
+    return (this.loadingOlder ? 1 : 0) + (this.showLoadEarlier() ? 1 : 0);
+  }
+
+  /** 输入框上方那行提示（RN `ChatAlertToast` 的 `text`）：文件错误优先，其次指令错误。 */
+  private toastText(): string {
+    if (this.fileError.length > 0) {
+      return this.fileError;
+    }
+    if (this.commandError.length > 0 && this.commandErrorKey === this.chatKey()) {
+      return this.commandError;
+    }
+    return '';
+  }
+
   /** 列表子项总数（`onScrollIndex` 的近底判定用）。 */
   private listChildCount(): number {
     return this.items.length + this.pendingItems.length + this.tailCards.length +
-      (this.loadingOlder ? 1 : 0) + (this.streamText.length > 0 ? 1 : 0);
+      this.topRowCount() + (this.streamText.length > 0 ? 1 : 0);
   }
 
   /** 内联视图卡提交 / 关闭成功（RN `Chat.tsx:901-904`）：补读团队与会话。 */
@@ -1867,7 +2015,7 @@ export struct ChatPageInternal {
       return;
     }
     try {
-      this.scroller.scrollToIndex(index + (this.loadingOlder ? 1 : 0), true, ScrollAlign.CENTER);
+      this.scroller.scrollToIndex(index + this.topRowCount(), true, ScrollAlign.CENTER);
     } catch (error) {
       // 目标行在懒加载窗口外暂不可达：忽略本次跳转，下次 team 刷新再试。
     }
@@ -2718,6 +2866,25 @@ export struct ChatPageInternal {
                 .padding(8)
               }
             }
+            // v0.4.15（RN `Chat.tsx:1146-1150` 的 ListFooterComponent）：有更早消息时，
+            // 顶部给一个「加载更早」—— 空的新段不会自动把上一段填进来（见 loadOlder 守卫）。
+            if (this.showLoadEarlier()) {
+              ListItem() {
+                Row() {
+                  Text('加载更早')
+                    .fontSize(FontSize.small)
+                    .fontColor(this.app.colors().accent)
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 44 })
+                .justifyContent(FlexAlign.Center)
+                .padding({ left: 12, right: 12 })
+                .accessibilityText('加载更早')
+                .onClick(() => {
+                  this.loadOlder(true);
+                })
+              }
+            }
             LazyForEach(this.dataSource, (item: ChatItem, index: number) => {
               ListItem() {
                 ChatBubble({ item: item, palette: this.app.colors(), lang: this.app.lang,
@@ -2834,9 +3001,10 @@ export struct ChatPageInternal {
             .padding({ left: Space.lg, right: Space.lg })
         }
 
-        // 附件动作 / 发送失败：输入框上方一行红字（RN `Chat.tsx:692`）。
-        if (this.fileError.length > 0) {
-          Text(this.fileError)
+        // 附件动作 / 发送失败 / 指令错误：输入框上方一行红字
+        //（RN `Chat.tsx:1151-1156` 的 `ChatAlertToast` 链：fileError → commandError → loadError）。
+        if (this.toastText().length > 0) {
+          Text(this.toastText())
             .fontSize(FontSize.caption)
             .fontColor(this.app.colors().danger)
             .textAlign(TextAlign.Center)
@@ -2858,6 +3026,8 @@ export struct ChatPageInternal {
           dark: this.app.isDark(),
           placeholder: this.name.length > 0 ? '发消息给 ' + this.name : this.resStr($r('app.string.chat_say_something')), onSend: (text: string, drafts: DraftAttachment[]) => {
             this.send(text, drafts);
+          }, onCommand: (text: string, attachments: number): ComposerCommand => {
+            return this.command(text, attachments);
           }, onSlashAction: (action: LocalSlashAction) => {
             return this.onSlashAction(action);
           } })

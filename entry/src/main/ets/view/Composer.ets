@@ -41,6 +41,35 @@ import {
   draftSnapshotOf, draftTextOf, draftVersionOf, keepDraftText, subscribeDraftText
 } from '../data/DraftState';
 
+/**
+ * `onCommand` 的返回（v0.4.15，RN composer.tsx:113 的 `'none' | 'kept' | Promise<boolean>`）：
+ * - `none`：不是会话自己执行的指令，按普通流程（`/` 指令 / 发送）继续；
+ * - `kept`：拒绝（群聊换段 / 参数·附件·浏览器不允许），草稿原样保留；
+ * - `run`：会话已接管（`done` 是换段请求的结果）—— 草稿留到 host 接受且内容未改才清。
+ */
+export class ComposerCommand {
+  /** `'none'` | `'kept'` | `'run'`。 */
+  kind: string = 'none';
+  done: Promise<boolean> | undefined = undefined;
+}
+
+export function commandNone(): ComposerCommand {
+  return new ComposerCommand();
+}
+
+export function commandKept(): ComposerCommand {
+  const out = new ComposerCommand();
+  out.kind = 'kept';
+  return out;
+}
+
+export function commandRun(done: Promise<boolean>): ComposerCommand {
+  const out = new ComposerCommand();
+  out.kind = 'run';
+  out.done = done;
+  return out;
+}
+
 /** RN `DEFAULT_MAX_IMAGE_BYTES`：host 没给 `imageLimits` 时的图片上限。 */
 export const DEFAULT_MAX_IMAGE_BYTES: number = 16 * 1024 * 1024;
 /** RN `DEFAULT_MAX_FILE_BYTES`：host 没给 `imageLimits` 时的文件上限。 */
@@ -78,6 +107,12 @@ export struct Composer {
   /** 本地 `/` 指令（侧栏/日程/详情/记忆）；由 ChatPage 执行，返回 Promise 以便 `/side` 锁跨异步。 */
   @Event onSlashAction: (action: LocalSlashAction) => Promise<void> =
     (action: LocalSlashAction): Promise<void> => Promise.resolve();
+  /**
+   * 会话自己执行的指令（v0.4.15，RN `composer.tsx:113` `onCommand`）：`/new-part` 等。
+   * 缺省一律 `none`（普通消息）。
+   */
+  @Event onCommand: (text: string, attachments: number) => ComposerCommand =
+    (text: string, attachments: number): ComposerCommand => commandNone();
   @Local value: string = '';
   /** 光标（`onTextSelectionChange` 更新；同步编辑时由 diff 估算）。 */
   @Local caret: number = 0;
@@ -634,6 +669,32 @@ export struct Composer {
   /** RN `send`（composer.tsx:311-321）：消息立刻上屏，输入卡清空接下一条。 */
   private submit(): void {
     if (!this.ready()) {
+      return;
+    }
+    // v0.4.15（RN composer.tsx:502-516）：会话自己执行的指令先问 —— 拒绝时草稿原样留着；
+    // 接管时草稿也先留着，等 host 接受（且内容没被改过）才清。
+    const draft = this.value.trim();
+    const command = this.onCommand(draft, this.attaches.length);
+    if (command.kind === 'kept') {
+      return;
+    }
+    if (command.kind === 'run' && command.done !== undefined) {
+      this.dismissAllPicker();
+      const typed = this.value;
+      const boundKey = this.boundChatKey;
+      const pending = command.done;
+      pending.then((accepted: boolean): void => {
+        if (!accepted) {
+          return;
+        }
+        if (this.mounted) {
+          if (this.value === typed) {
+            this.changeText('', 0);
+          }
+        } else if (draftTextOf(boundKey) === typed) {
+          keepDraftText(boundKey, '');
+        }
+      }).catch((): void => undefined);
       return;
     }
     // `/` 本地指令：错误留在输入框；本地动作执行后清空；主机指令按普通消息发送。

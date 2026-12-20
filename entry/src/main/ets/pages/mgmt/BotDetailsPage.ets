@@ -580,6 +580,23 @@ export struct BotDetailsPage {
     });
   }
 
+  /**
+   * v0.4.15（RN `manage.tsx:266-270`）：Bot 详情的「开始新段」—— 发 `new-part`
+   * （`manual: true, clean: true`），成功后补读团队并返回列表。
+   * RN 用 `canCallEndpoint('new-part', Platform.OS)` 门控：原生恒真，只有浏览器端隐藏。
+   */
+  private startNewPart(): void {
+    const bot = this.botOrUndefined();
+    if (bot === undefined) {
+      return;
+    }
+    this.runWrite(async (): Promise<void> => {
+      await this.store.chat.newPart(bot.id, this.sessionIdOf(bot));
+      this.store.refresh();
+      this.nav.pop();
+    });
+  }
+
   private pickPermission(value: string): void {
     const bot = this.botOrUndefined();
     if (bot === undefined) {
@@ -839,6 +856,17 @@ export struct BotDetailsPage {
     Column() {
       this.identity(bot)
       this.tabs(bot)
+      // v0.4.15（RN `manage.tsx:264-270`）：开始新段入口（`new-part`，manual + clean）。
+      Column() {
+        MgmtCard() {
+          MgmtRow({ app: this.app, label: '开始新段', showChevron: true,
+            disabled: this.busy || this.isReadOnly(), onTap: () => {
+              this.startNewPart();
+            } })
+        }
+      }
+      .width('100%')
+      .margin({ top: 14 })
       if (this.errorText.length > 0) {
         Text(this.errorText)
           .fontSize(FontSize.caption)
