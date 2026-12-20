@@ -20,36 +20,152 @@
 // 鸿蒙走 ActionSheet），本工程没有调用点，故不建（D-077）。
 
 /**
+ * 把 SVG path 指令按 `k` 等比缩放，并把**墨迹包围盒居中到盒子中心**。
+ *
+ * 为什么多这一步（D-110）：ArkUI 的 `Path` 把盒子算成「(0,0) → 最大坐标」，
+ * 不是墨迹包围盒。托盘这类「画布内偏右下」的图形（墨迹 3.5..16.7 / 3.7..17.8）
+ * 在盒子里就天然偏约 +1.75 单位；父容器再怎么居中，视觉上仍然偏右下。
+ * 这里先算出墨迹 bbox（含曲线控制点，误差对图标可忽略），把中心平移到盒子中心，
+ * 再按 `k` 缩放 —— 于是「图形在盒子里居中」且盒子尺寸仍与 viewBox 比例一致。
+ *
+ * Arc 命令 `A rx ry rot largeArc sweep x y` 里 `rot` 与两个 flag 不参与缩放/平移。
+ */
+/** 拆 token（命令字母与数字），供缩放与 bbox 计算共用。 */
+function pathTokens(cmds: string): string[] {
+  const tokens: string[] = [];
+  const re = new RegExp('[a-zA-Z]|-?(?:\\d+\\.?\\d*|\\.\\d+)', 'g');
+  let match = re.exec(cmds);
+  while (match !== null) {
+    tokens.push(match[0]);
+    match = re.exec(cmds);
+  }
+  return tokens;
+}
+
+function isCmdLetter(token: string): boolean {
+  return token.length === 1 && token.toLowerCase() !== token.toUpperCase();
+}
+
+/**
  * 把 SVG path 指令按 `k` 等比缩放（用于 viewBox 单位 → px）。
  *
  * Arc 命令 `A rx ry rot largeArc sweep x y` 里 `rot` 与两个 flag 不参与缩放。
  */
 export function scalePathCommands(cmds: string, k: number): string {
-  const re = new RegExp('[a-zA-Z]|-?(?:\\d+\\.?\\d*|\\.\\d+)', 'g');
+  const tokens = pathTokens(cmds);
   const out: string[] = [];
   let cmd = '';
   let index = 0;
-  let match = re.exec(cmds);
-  while (match !== null) {
-    const token = match[0];
-    const isLetter = token.length === 1 && token.toLowerCase() !== token.toUpperCase();
-    if (isLetter) {
+  for (const token of tokens) {
+    if (isCmdLetter(token)) {
       cmd = token;
       index = 0;
       out.push(token);
-    } else {
-      const arc = cmd === 'A' || cmd === 'a';
-      const slot = index % 7;
-      const keep = arc && (slot === 2 || slot === 3 || slot === 4);
-      const value = Number(token);
-      out.push(keep ? String(value) : String(Math.round(value * k * 1000) / 1000));
-      index += 1;
+      continue;
     }
-    match = re.exec(cmds);
+    const arc = cmd === 'A' || cmd === 'a';
+    const slot = index % 7;
+    const keep = arc && (slot === 2 || slot === 3 || slot === 4);
+    const value = Number(token);
+    out.push(keep ? String(value) : String(Math.round(value * k * 1000) / 1000));
+    index += 1;
   }
   return out.join(' ');
 }
 
+/**
+ * 图标视觉补偿（vp，D-110）。
+ *
+ * 背景：ArkUI 的 `Path` 盒子取「(0,0) → 最大坐标」而不是墨迹包围盒，于是墨迹在盒子里
+ * 天然偏右下（托盘墨迹 3.5..16.5 / 3.7..16.3，实测偏约 1.9vp）。父容器再居中，也只能
+ * 居中「盒子」，视觉上图标仍偏右下 —— 这就是「收件箱图标没居中对齐」的根因。
+ *
+ * 补偿量 = 盒子中心 − 墨迹中心（viewBox 用户单位）× (markSize / viewBox)。
+ * 用 `translate` 施加，不参与命令串解析，绝不会弄坏图形。
+ */
+export function pathCenterShift(cmds: string, viewBox: number, markSize: number): number[] {
+  const tokens = pathTokens(cmds);
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let i = 0;
+  const touch = (x: number, y: number): void => {
+    if (x < minX) {
+      minX = x;
+    }
+    if (x > maxX) {
+      maxX = x;
+    }
+    if (y < minY) {
+      minY = y;
+    }
+    if (y > maxY) {
+      maxY = y;
+    }
+  };
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (isCmdLetter(token)) {
+      cmd = token;
+      i += 1;
+      continue;
+    }
+    const lower = cmd === cmd.toLowerCase();
+    const at = (offset: number): number => (i + offset < tokens.length ? Number(tokens[i + offset]) : 0);
+    if (cmd === 'M' || cmd === 'm' || cmd === 'L' || cmd === 'l' || cmd === 'T' || cmd === 't') {
+      const x = lower ? cx + at(0) : at(0);
+      const y = lower ? cy + at(1) : at(1);
+      touch(x, y);
+      cx = x;
+      cy = y;
+      i += 2;
+      continue;
+    }
+    if (cmd === 'H' || cmd === 'h') {
+      cx = lower ? cx + at(0) : at(0);
+      touch(cx, cy);
+      i += 1;
+      continue;
+    }
+    if (cmd === 'V' || cmd === 'v') {
+      cy = lower ? cy + at(0) : at(0);
+      touch(cx, cy);
+      i += 1;
+      continue;
+    }
+    if (cmd === 'A' || cmd === 'a') {
+      const x = lower ? cx + at(5) : at(5);
+      const y = lower ? cy + at(6) : at(6);
+      touch(x, y);
+      cx = x;
+      cy = y;
+      i += 7;
+      continue;
+    }
+    if (cmd === 'C' || cmd === 'c' || cmd === 'S' || cmd === 's' || cmd === 'Q' || cmd === 'q') {
+      const c1x = lower ? cx + at(0) : at(0);
+      const c1y = lower ? cy + at(1) : at(1);
+      const c2x = lower ? cx + at(2) : at(2);
+      const c2y = lower ? cy + at(3) : at(3);
+      touch(c1x, c1y);
+      touch(c2x, c2y);
+      cx = c2x;
+      cy = c2y;
+      i += 4;
+      continue;
+    }
+    i += 1;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || maxX <= minX || maxY <= minY) {
+    return [0, 0];
+  }
+  const unit = markSize / viewBox;
+  return [(maxX / 2 - (minX + maxX) / 2) * unit, (maxY / 2 - (minY + maxY) / 2) * unit];
+}
 /** 描边图标的公共实现：viewBox 坐标 → px，`fill` 关掉、圆头圆角描边。 */
 @ComponentV2
 struct StrokeIcon {
@@ -61,14 +177,26 @@ struct StrokeIcon {
   @Param strokeUnits: number = 1.6;
 
   build() {
-    Path({
-      commands: scalePathCommands(this.cmds, this.getUIContext().vp2px(this.markSize) / this.viewBox)
-    })
-      .fill(Color.Transparent)
-      .stroke(this.color)
-      .strokeWidth(this.markSize * this.strokeUnits / this.viewBox)
-      .strokeLineCap(LineCapStyle.Round)
-      .strokeLineJoin(LineJoinStyle.Round)
+    // 画布盒子：按 viewBox 尺寸固定一块方盒，父容器居中它；
+    // 图形在盒子里的固有偏移（Path 盒子取 0..max，不是墨迹包围盒）由 `pathCenterShift`
+    // 用 translate 补偿 —— 否则托盘这类「画布内偏右下」的图形永远看着没居中（D-110）。
+    Stack() {
+      Path({
+        commands: scalePathCommands(this.cmds, this.getUIContext().vp2px(this.markSize) / this.viewBox)
+      })
+        .fill(Color.Transparent)
+        .stroke(this.color)
+        .strokeWidth(this.markSize * this.strokeUnits / this.viewBox)
+        .strokeLineCap(LineCapStyle.Round)
+        .strokeLineJoin(LineJoinStyle.Round)
+        .translate({
+          x: pathCenterShift(this.cmds, this.viewBox, this.markSize)[0],
+          y: pathCenterShift(this.cmds, this.viewBox, this.markSize)[1]
+        })
+    }
+    .width(this.markSize)
+    .height(this.markSize)
+    .alignContent(Alignment.Center)
   }
 }
 
@@ -81,12 +209,21 @@ struct FillIcon {
   @Param viewBox: number = 16;
 
   build() {
-    Path({
-      commands: scalePathCommands(this.cmds, this.getUIContext().vp2px(this.markSize) / this.viewBox)
-    })
-      .fill(this.color)
-      // ArkUI 的 Path 默认带一条黑色描边，实心图标必须显式关掉，否则会有一圈黑边。
-      .strokeWidth(0)
+    Stack() {
+      Path({
+        commands: scalePathCommands(this.cmds, this.getUIContext().vp2px(this.markSize) / this.viewBox)
+      })
+        .fill(this.color)
+        // ArkUI 的 Path 默认带一条黑色描边，实心图标必须显式关掉，否则会有一圈黑边。
+        .strokeWidth(0)
+        .translate({
+          x: pathCenterShift(this.cmds, this.viewBox, this.markSize)[0],
+          y: pathCenterShift(this.cmds, this.viewBox, this.markSize)[1]
+        })
+    }
+    .width(this.markSize)
+    .height(this.markSize)
+    .alignContent(Alignment.Center)
   }
 }
 
@@ -199,13 +336,22 @@ export struct MainStarIcon {
   build() {
     // RN 是**单条 path**：`fill` 主色 + `stroke` 描一圈不透明底色把星从头像上「托」出来
     // （strokeWidth 2.6@20，round join）。拆成两条 path 会因为 `fill` 关不掉而多出黑边。
-    Path({
-      commands: scalePathCommands(MAIN_STAR_PATH, this.getUIContext().vp2px(this.markSize) / 20)
-    })
-      .fill(this.color)
-      .stroke(this.rim.length > 0 ? this.rim : '#00000000')
-      .strokeWidth(this.rim.length > 0 ? this.markSize * 2.6 / 20 : 0)
-      .strokeLineJoin(LineJoinStyle.Round)
+    Stack() {
+      Path({
+        commands: scalePathCommands(MAIN_STAR_PATH, this.getUIContext().vp2px(this.markSize) / 20)
+      })
+        .fill(this.color)
+        .stroke(this.rim.length > 0 ? this.rim : '#00000000')
+        .strokeWidth(this.rim.length > 0 ? this.markSize * 2.6 / 20 : 0)
+        .strokeLineJoin(LineJoinStyle.Round)
+        .translate({
+          x: pathCenterShift(MAIN_STAR_PATH, 20, this.markSize)[0],
+          y: pathCenterShift(MAIN_STAR_PATH, 20, this.markSize)[1]
+        })
+    }
+    .width(this.markSize)
+    .height(this.markSize)
+    .alignContent(Alignment.Center)
   }
 }
 
@@ -232,6 +378,9 @@ export struct IconGoogle {
           .strokeWidth(0)
       }, (cmds: string) => cmds)
     }
+    .width(this.markSize)
+    .height(this.markSize)
+    .alignContent(Alignment.Center)
   }
 }
 
