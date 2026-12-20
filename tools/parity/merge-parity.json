@@ -1,0 +1,281 @@
+{
+  "cases": [
+    {
+      "name": "activityKeyRemoved",
+      "prev": {
+        "revision": 10,
+        "bots": [
+          {
+            "id": "chief",
+            "name": "Chief"
+          },
+          {
+            "id": "dsh",
+            "name": "DSH"
+          }
+        ],
+        "activity": {
+          "chief": "working",
+          "dsh": "thinking"
+        },
+        "botTails": {
+          "chief": {
+            "lastAt": 100,
+            "preview": "跑着呢"
+          },
+          "dsh": {
+            "lastAt": 90,
+            "preview": "旧尾巴"
+          }
+        },
+        "work": {
+          "bots": {
+            "chief": {
+              "sessionId": "s1",
+              "since": 1
+            }
+          },
+          "rooms": {},
+          "turns": {
+            "chief": 3
+          }
+        }
+      },
+      "next": {
+        "revision": 10,
+        "unchanged": true,
+        "activity": {
+          "dsh": "thinking"
+        }
+      },
+      "expect": {
+        "activityKeys": [
+          "dsh"
+        ]
+      }
+    },
+    {
+      "name": "botTailsKeyRemoved",
+      "prev": {
+        "revision": 10,
+        "bots": [
+          {
+            "id": "chief",
+            "name": "Chief"
+          },
+          {
+            "id": "dsh",
+            "name": "DSH"
+          }
+        ],
+        "activity": {
+          "chief": "working",
+          "dsh": "thinking"
+        },
+        "botTails": {
+          "chief": {
+            "lastAt": 100,
+            "preview": "跑着呢"
+          },
+          "dsh": {
+            "lastAt": 90,
+            "preview": "旧尾巴"
+          }
+        },
+        "work": {
+          "bots": {
+            "chief": {
+              "sessionId": "s1",
+              "since": 1
+            }
+          },
+          "rooms": {},
+          "turns": {
+            "chief": 3
+          }
+        }
+      },
+      "next": {
+        "revision": 10,
+        "unchanged": true,
+        "botTails": {
+          "dsh": {
+            "lastAt": 95,
+            "preview": "新尾巴"
+          }
+        }
+      },
+      "expect": {
+        "tailKeys": [
+          "dsh"
+        ]
+      }
+    },
+    {
+      "name": "workCleared",
+      "prev": {
+        "revision": 10,
+        "bots": [
+          {
+            "id": "chief",
+            "name": "Chief"
+          },
+          {
+            "id": "dsh",
+            "name": "DSH"
+          }
+        ],
+        "activity": {
+          "chief": "working",
+          "dsh": "thinking"
+        },
+        "botTails": {
+          "chief": {
+            "lastAt": 100,
+            "preview": "跑着呢"
+          },
+          "dsh": {
+            "lastAt": 90,
+            "preview": "旧尾巴"
+          }
+        },
+        "work": {
+          "bots": {
+            "chief": {
+              "sessionId": "s1",
+              "since": 1
+            }
+          },
+          "rooms": {},
+          "turns": {
+            "chief": 3
+          }
+        }
+      },
+      "next": {
+        "revision": 10,
+        "unchanged": true,
+        "work": {
+          "bots": {},
+          "rooms": {},
+          "turns": {}
+        }
+      },
+      "expect": {
+        "workBotKeys": []
+      }
+    },
+    {
+      "name": "absentFieldsKept",
+      "prev": {
+        "revision": 10,
+        "bots": [
+          {
+            "id": "chief",
+            "name": "Chief"
+          },
+          {
+            "id": "dsh",
+            "name": "DSH"
+          }
+        ],
+        "activity": {
+          "chief": "working",
+          "dsh": "thinking"
+        },
+        "botTails": {
+          "chief": {
+            "lastAt": 100,
+            "preview": "跑着呢"
+          },
+          "dsh": {
+            "lastAt": 90,
+            "preview": "旧尾巴"
+          }
+        },
+        "work": {
+          "bots": {
+            "chief": {
+              "sessionId": "s1",
+              "since": 1
+            }
+          },
+          "rooms": {},
+          "turns": {
+            "chief": 3
+          }
+        }
+      },
+      "next": {
+        "revision": 10,
+        "unchanged": true,
+        "liveKey": "k2"
+      },
+      "expect": {
+        "activityKeys": [
+          "chief",
+          "dsh"
+        ],
+        "tailKeys": [
+          "chief",
+          "dsh"
+        ]
+      }
+    },
+    {
+      "name": "fullReplaces",
+      "prev": {
+        "revision": 10,
+        "bots": [
+          {
+            "id": "chief",
+            "name": "Chief"
+          },
+          {
+            "id": "dsh",
+            "name": "DSH"
+          }
+        ],
+        "activity": {
+          "chief": "working",
+          "dsh": "thinking"
+        },
+        "botTails": {
+          "chief": {
+            "lastAt": 100,
+            "preview": "跑着呢"
+          },
+          "dsh": {
+            "lastAt": 90,
+            "preview": "旧尾巴"
+          }
+        },
+        "work": {
+          "bots": {
+            "chief": {
+              "sessionId": "s1",
+              "since": 1
+            }
+          },
+          "rooms": {},
+          "turns": {
+            "chief": 3
+          }
+        }
+      },
+      "next": {
+        "revision": 11,
+        "activity": {
+          "dsh": "idle"
+        },
+        "botTails": {}
+      },
+      "expect": {
+        "activityKeys": [
+          "dsh"
+        ],
+        "tailKeys": []
+      }
+    }
+  ]
+}

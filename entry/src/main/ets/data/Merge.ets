@@ -34,9 +34,15 @@ function mergeKeyed<T>(prev: Map<string, T> | undefined, next: Map<string, T> | 
   return out;
 }
 
-/** `botTails` 的按 key 覆盖（对拍 RN 的 `{...prev.botTails, ...next.botTails}`）。 */
+/**
+ * `botTails`：**整块替换**（next 带了就用 next，没带才保留 prev）。
+ *
+ * 与上游 `mergeTeamState` 的 `{ ...prev, ...next }` 语义一致 —— 上游是字段级浅覆盖，
+ * `next.botTails` 一旦出现就整体替换。早先这里按 key 合并，导致「尾巴消失的会话」
+ * 会一直保留旧的 `preview/lastAt`（D-103）。
+ */
 export function mergeBotTails(prev: Map<string, BotTail> | undefined, next: Map<string, BotTail> | undefined): Map<string, BotTail> | undefined {
-  return mergeKeyed<BotTail>(prev, next);
+  return mergeBlock<Map<string, BotTail>>(prev, next);
 }
 
 /**
@@ -119,14 +125,12 @@ export function mergeTeamState(prev: TeamState | undefined, next: TeamState): Te
 
   // T3 工作态
   merged.computerLive = mergeBlock(prev.computerLive, next.computerLive);
-  if (merged.work !== undefined && prev.work !== undefined) {
-    // work 整块替换，但 `turns` 是按 key 的增量，单独合。
-    merged.work.turns = mergeKeyed<number>(prev.work.turns, next.work === undefined ? undefined : next.work.turns) ??
-      merged.work.turns;
-  } else {
-    merged.work = mergeBlock(prev.work, next.work);
-  }
-  merged.activity = mergeKeyed<string>(prev.activity, next.activity);
+  // `work` 整块替换（上游 `{ ...prev, ...next }` 是字段级浅覆盖，`work` 整个换掉）。
+  // 早先这里对 `turns` 做了按 key 合并、对 `activity`/`botTails` 也按 key 合并，
+  // 会让「已结束」的条目永远留在本地 —— 典型症状是会话页输入框上方的
+  // 「工作中」状态在 Bot 干完活后不消失，只有杀进程重启才清（D-103）。
+  merged.work = mergeBlock(prev.work, next.work);
+  merged.activity = mergeBlock(prev.activity, next.activity);
   merged.botTails = mergeBotTails(prev.botTails, next.botTails);
   merged.exchangeTurns = mergeBlock(prev.exchangeTurns, next.exchangeTurns);
 

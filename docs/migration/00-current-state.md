@@ -25,7 +25,7 @@
 | 鸿蒙版本号 | **`0.4.14` / `401499`**（2026-12-20 对齐：跟随**手机 App 实际构建点**而非仓库 tag —— 安卓发布流程只在 mobile/link 等手机相关代码变更时重打 APK，`v0.4.12→v0.4.13` 手机端零变更（v0.4.13 为桌面端版本），`v0.4.14` 命中 95 个手机相关文件才重打；详见 04 §D-085） |
 | 鸿蒙 `entry` | **142** 个 `.ets` / 64747 行（主模块；2026-12-20 遗留修复后实测，较上轮 +25 文件：LiveActivity / ComposerPicker / ModelPicker / FailureCopy / FailureReason / FailureReasonText / SideSend / SyncGeneration / Permissions / LiveView / ModelMenu 及对应数据/视图） |
 | 路由（`router_map.json`） | **28 条**（本轮无新增路由，复用 Side/Settings 等既有页） |
-| 单测（`ohosTest`） | **169 个用例**（22 个套件，全静态声明；本轮新增 LiveActivityParity 5 / ComposerPickerParity 6 / SyncGenerationParity 2 / ModelPickerParity 5 / PermissionGuardParity 4 / FailureCopyParity 6 / DraftSideSendParity 4 / NoticeLiveParity 3。设备实测数以 `aa test` 为准） |
+| 单测（`ohosTest`） | **171 个用例**（23 个套件，全静态声明；本轮新增 LiveActivityParity 5 / ComposerPickerParity 6 / SyncGenerationParity 2 / ModelPickerParity 5 / PermissionGuardParity 4 / FailureCopyParity 6 / DraftSideSendParity 4 / NoticeLiveParity 3。设备实测数以 `aa test` 为准） |
 | 形态 | 可编译、可装模拟器；主链路（配对 → 加密链路 → 团队/会话 → 通知 → 管理台 → 云端登录）已通 |
 | 签名 | **已配** `signingConfig: default`（debug profile 来自本机 `.sign/`，产 `entry-default-signed.hap`）；仓库**不含**签名材料 |
 
@@ -156,7 +156,7 @@ hdc shell "bm install -r -d -p /data/local/tmp/entry-default-signed.hap"
 "$HDC" shell "aa test -b io.github.fei2411.dsbot -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 180000"
 ```
 
-期望末行：`Tests run: 169, Failure: 0, Error: 0, Pass: 169`（2026-12-20 v0.4.14 收口静态口径；历史值：v0.4.12 验证批次 118、T042 收口 102、D-041 清理后 40、再早 51）。
+期望末行：`Tests run: 171, Failure: 0, Error: 0, Pass: 171`（2026-12-20 v0.4.14 收口静态口径；历史值：v0.4.12 验证批次 118、T042 收口 102、D-041 清理后 40、再早 51）。
 
 ---
 

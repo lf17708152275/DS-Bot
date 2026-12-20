@@ -2127,3 +2127,25 @@ Android 是「实时更新与灵动岛」；另有通知渠道/UnifiedPush/后�
 **验证**：`arkts_check` 0 error；`devecocli build` + `--modules entry@ohosTest` BUILD SUCCESSFUL；
 设备 `aa test` 见本轮报告。
 
+
+### D-103：合并语义修正 —— Bot 干完活后「工作中」状态不消失（历史 bug）
+
+**现象**：发消息 → 输入框上方出现「工作中」活动行；Bot 干完活后该行**一直不消失**，只有杀进程重启才清。
+
+**根因**：`data/Merge.ets` 里 `activity` / `botTails` 用了**按 key 合并**（`mergeKeyed`，prev 独有的 key 保留），
+而上游 `mobile/src/team/mark-state.ts:mergeTeamState` 是**字段级浅覆盖** `{ ...prev, ...next }`
+（字段一旦出现就整体替换）。host 的 live 轮询里 `activity` 会**去掉已空闲的 Bot 键**，
+我们的合并把旧键 `chief: 'working'` 永久保留 → `ownWorkOf` 走到 `runningActivityOf(activity[botId])` 兜底，
+活动行永远显示；重启后从空状态重建才清。
+
+**修法**（`data/Merge.ets`）：
+- `activity` / `botTails` / `work` 改为 `mergeBlock`（next 带了就整块替换，没带才保留 prev），
+  与上游浅覆盖语义一致；
+- 移除 `work.turns` 的按 key 合并（上游同样是整块替换 `work`）。
+
+**回归防护**：新增 `tools/parity/gen-merge-parity.mjs`（Node 直跑上游 `mergeTeamState`，5 类场景：
+activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全量替换）+ `MergeParity.test.ets`
+（含一条直接复现该现象的用例）。设备实测 171/171 全绿。
+
+**残留**：`mergeKeyed` 仍保留给其他按 key 增量的块（若后续发现有同样「键消失」语义的 live 字段，
+按本条一并改为整块替换）。
