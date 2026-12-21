@@ -199,8 +199,17 @@ class ChatWindowCache {
   pageLoaded: boolean = false;
 }
 
-/** B-05：16 页 LRU（上游 `createChatCache(limit = 16)`）。 */
-const CHAT_CACHE: ChatCache<ChatWindowCache> = new ChatCache<ChatWindowCache>(16);
+/** B-05：会话窗口 LRU，容量按设备档位（low 4 / medium 8 / high 16，高档 = 上游 `createChatCache(16)`）。 */
+const CHAT_CACHE: ChatCache<ChatWindowCache> = new ChatCache<ChatWindowCache>(byTier(4, 8, 16));
+
+/**
+ * 后台窗口（切走过的会话）里 `older` 的行数上限，按设备档位取值。
+ *
+ * 超出就**整段丢掉** `older` 并把翻页游标退回最新页游标 —— 等价于「这次缓存没命中」，
+ * 用户往上翻会重新分页，宁可多一次读取也不能出现「中间少了一截」的空洞：
+ * 半截裁剪会留下无法再读取的空档（`olderCursor` 只能往前走）。
+ */
+const WINDOW_OLDER_ROWS: number = byTier(80, 160, 400);
 
 /**
  * D-119：每次上滑露出的更早消息条数。host 一页可能是一整个 part，整页一次铺进
@@ -1010,12 +1019,21 @@ export struct ChatPageInternal {
       return;
     }
     const window = new ChatWindowCache();
-    window.older = this.older;
+    if (this.older.length > WINDOW_OLDER_ROWS) {
+      // 后台窗口的翻页历史超预算：整段丢掉，游标退回最新页（当作缓存未命中）。
+      // 见 `WINDOW_OLDER_ROWS`：半截裁剪会留下再也读不到的空洞。
+      window.older = [];
+      window.olderQueue = [];
+      window.olderCursor = this.cursor;
+      window.olderExhausted = false;
+    } else {
+      window.older = this.older;
+      window.olderCursor = this.olderCursor;
+      window.olderQueue = this.olderQueue;
+      window.olderExhausted = this.olderExhausted;
+    }
     window.pageItems = this.pageItems;
     window.cursor = this.cursor;
-    window.olderCursor = this.olderCursor;
-    window.olderQueue = this.olderQueue;
-    window.olderExhausted = this.olderExhausted;
     window.historyEpoch = this.historyEpoch;
     window.sessionId = this.sessionId;
     window.pageRead = this.pageRead;

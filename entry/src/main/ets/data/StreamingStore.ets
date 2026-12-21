@@ -12,6 +12,7 @@
 // 重放重建同一批基线之前把它们全部清空。
 
 import { at, asRecord } from './Parse';
+import { byTier } from '../common/DeviceTier';
 
 /** 一条流事件的有效载荷（RN `StreamingFrame`）。字段缺省 = RN 的 `undefined`。 */
 export class StreamingFrame {
@@ -140,17 +141,56 @@ export class StreamingStore {
     this.text = '';
     this.setActive(false);
   }
+
+  /**
+   * 是否还有订阅者（会话页挂着的时候订阅）。从 `stores` 表里淘汰前必须确认没人订阅 ——
+   * 否则新的 token 会喂到另一个新建实例上，页面挂着的那个永远收不到更新。
+   */
+  attached(): boolean {
+    return this.textListeners.size > 0 || this.activeListeners.size > 0;
+  }
 }
 
-// 按会话共享的 store 表（模块级，RN `stores`）。
+// 按会话共享的 store 表（模块级，RN `stores`）。RN 只增不减，鸿蒙侧加个上限：
+// 换段会给会话造新的 sessionId，长会话里每条流式回复的全文都留在表里，低端机吃不消。
 const stores: Map<string, StreamingStore> = new Map<string, StreamingStore>();
 
-export function streamingStoreFor(sessionId: string): StreamingStore {
-  let store = stores.get(sessionId);
-  if (store === undefined) {
-    store = new StreamingStore(sessionId);
-    stores.set(sessionId, store);
+/** 表容量按设备档位（low 4 / medium 6 / high 8）。 */
+const STORE_LIMIT: number = byTier(4, 6, 8);
+
+/**
+ * 超出容量时淘汰最久未用的**空闲** store：文本已空（attempts 被 `end` 清空）且没人订阅。
+ * 在途的流（有文本）和页面上挂着的（有订阅者）都保留 —— 淘汰它们会丢内容或喂错实例。
+ */
+function trimStores(keep: string): void {
+  if (stores.size <= STORE_LIMIT) {
+    return;
   }
+  const idle: string[] = [];
+  stores.forEach((store: StreamingStore, key: string) => {
+    if (key !== keep && !store.attached() && store.getSnapshot() === '') {
+      idle.push(key);
+    }
+  });
+  for (let i = 0; i < idle.length; i += 1) {
+    if (stores.size <= STORE_LIMIT) {
+      break;
+    }
+    stores.delete(idle[i]);
+  }
+}
+
+export function streamingStoreFor(sessionId: string): StreamingStore {
+  const hit: StreamingStore | undefined = stores.get(sessionId);
+  if (hit !== undefined) {
+    // 命中即提升为最近使用（Map 保持插入序，删了再插回到队尾）。
+    stores.delete(sessionId);
+    stores.set(sessionId, hit);
+    return hit;
+  }
+  const store: StreamingStore = new StreamingStore(sessionId);
+  stores.set(sessionId, store);
+  trimStores(sessionId);
   return store;
 }
 

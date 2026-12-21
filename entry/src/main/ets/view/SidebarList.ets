@@ -9,6 +9,7 @@ import { hasUnreadBotReply, roomHasPending } from '../data/Pending';
 import { botMarkState } from '../data/WorkMarks';
 import { isUnread } from '../data/Seen';
 import { Space, Radius } from '../common/Theme';
+import { byTier } from '../common/DeviceTier';
 import { AvatarView, storedShape, storedColor } from './Avatar';
 import { RoomAvatarView, RoomMember, membersOfRoom } from './RoomAvatar';
 import { lookColor, lookShape } from '../common/Characters';
@@ -632,6 +633,8 @@ export struct SidebarList {
       }, (entry: SidebarEntry) => entry.kind + ':' + entry.id)
     }
     .width('100%')
+    // 抽屉列表的屏外预渲染行数按设备档位取（简单行：low 1 / medium 2 / high 3）。
+    .cachedCount(byTier(1, 2, 3))
     .layoutWeight(1)
     .padding({ left: 8, right: 8 })
     .scrollBar(BarState.Off)

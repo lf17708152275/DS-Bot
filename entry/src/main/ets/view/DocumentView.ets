@@ -78,4 +78,19 @@ export struct DocumentView {
         this.load();
       })
   }
+
+  /**
+   * 低端机内存：阅读器关掉时把这个 Web 实例的加载停掉。
+   *
+   * ArkWeb 没有显式的 `destroy()`，引擎跟着 `Web` 组件卸载一起回收；这里能做的、也确实有用的一步
+   * 是把还在进行的加载停住（`stop()`），避免刚关掉预览时内核还在解析/排版刚载入的 HTML，
+   * 那段时间的渲染内存会白占着。未附着控制器时调用会抛 17100001，忽略即可。
+   */
+  aboutToDisappear(): void {
+    try {
+      this.controller.stop();
+    } catch (error) {
+      // 组件已卸载 / 控制器未附着：无需处理。
+    }
+  }
 }
