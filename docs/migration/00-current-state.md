@@ -23,9 +23,9 @@
 | 安卓仓库 | `E:/ai/ds-bot/DS-Bot`（不是 `E:/ai/ds-bot`） |
 | 基线 commit | `e818174f1d48b06150989ee21239c2ed5bf05e66`（tag `v0.4.15`，2026-12-20；2026-12-21 起同步批次基线；上一基线 `473d9381a` / `v0.4.14`、`f45bf59c9` / `v0.4.12`，更早 `75ad7f7bd` / `v0.4.7`） |
 | 鸿蒙版本号 | **`0.4.15` / `401599`**（2026-12-21 对齐：跟随**手机 App 实际构建点**而非仓库 tag —— `v0.4.15` 命中 `mobile/src` 19 文件（`/new-part`、连接器 allowlist 等）故重打 APK；详见 04 §D-085 / D-113） |
-| 鸿蒙 `entry` | **149** 个 `.ets` / **67518** 行（主模块，非空行口径；2026-12-21 v0.4.15 批实测：总行 72360；新增 `data/NewPart.ets`、`data/Connectors.ets`，ReleaseNotesData 再生成 +55 行） |
+| 鸿蒙 `entry` | **149** 个 `.ets` / **67597** 行（主模块，非空行口径；2026-12-21 D-117/D-118 后实测：总行 72442） |
 | 路由（`router_map.json`） | **28 条**（本轮无新增路由：`/new-part` 与「开始新段」都落在既有 Chat/BotDetails 页） |
-| 单测（`ohosTest`） | **194 个用例**（47 个文件，设备实测 `aa test` 194/194；v0.4.15 新增 `NewPartParity` 5 + `ConnectorRulesParity` 2，`US9Parity` 的捆绑说明条数断言 36 → 39） |
+| 单测（`ohosTest`） | **196 个用例**（49 个文件，设备实测 `aa test` 196/196；v0.4.15 新增 `NewPartParity` 5 + `ConnectorRulesParity` 2 + `StreamingParity` 2，`US9Parity` 的捆绑说明条数断言 36 → 39；D-117/D-118 修复附带） |
 | 形态 | 可编译、可装模拟器；主链路（配对 → 加密链路 → 团队/会话 → 通知 → 管理台 → 云端登录）已通 |
 | 签名 | **已配** `signingConfig: default`（debug profile 来自本机 `.sign/`，产 `entry-default-signed.hap`）；仓库**不含**签名材料 |
 
@@ -156,7 +156,7 @@ hdc shell "bm install -r -d -p /data/local/tmp/entry-default-signed.hap"
 "$HDC" shell "aa test -b io.github.fei2411.dsbot -m entry_test -s unittest OpenHarmonyTestRunner -s timeout 180000"
 ```
 
-期望末行：`Tests run: 194, Failure: 0, Error: 0, Pass: 194`（2026-12-21 v0.4.15 批实测；历史值：D-112 后 187、v0.4.14 收口 182、v0.4.12 验证批次 118、T042 收口 102、D-041 清理后 40、再早 51）。
+期望末行：`Tests run: 196, Failure: 0, Error: 0, Pass: 196`（2026-12-21 D-117/D-118 实测；历史值：v0.4.15 批 194、D-112 后 187、v0.4.14 收口 182、v0.4.12 验证批次 118、T042 收口 102、D-041 清理后 40、再早 51）。
 
 ---
 

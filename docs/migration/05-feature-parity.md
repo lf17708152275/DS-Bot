@@ -22,7 +22,7 @@
 | 安卓版本号来源 | `ds-bot/package.json` 的 `version` | `mobile/app.config.js` 读取它，不读 `mobile/package.json` 的 `0.1.0` |
 | 安卓 versionCode 算法 | `((major*1000+minor)*1000+patch)*100 + (pre ?? 99)` | `0.4.7` → `400799`；预发布 `0.4.0-rc.1` → `400000 + 1` |
 | 鸿蒙版本号 | **`0.4.15` / `401599`** | 2026-12-21 对齐 v0.4.15（D-113）；`AppScope/app.json5` |
-| 鸿蒙代码水位 | 149 个 `.ets` / 67518 行（非空行）/ 28 条路由 / 194 个单测（47 文件） | 2026-12-21 v0.4.15 批实测 |
+| 鸿蒙代码水位 | 149 个 `.ets` / 67597 行（非空行）/ 28 条路由 / 196 个单测（49 文件） | 2026-12-21 v0.4.15 批 + D-117/D-118 实测 |
 
 ### 1.1 基线历史（只追加，不覆盖）
 
@@ -149,7 +149,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | B-17 | 通知抑制当前会话 | `team/context.tsx`、`ShellB.tsx` | `common/AppState.ets`、`NoticeCenter` | ✅ | 真机；`activeChatId` 精确匹配 | 0.4.7 | v2.8 |
 | B-18 | 待发队列（排队可见 / 恢复按序补发 / 失败重试） | `nav/pending.ts`（+255） | `data/Pending.ets` | ✅ | arkts_check 0 错（T014/T019）：Inbox 待办扩展 + outbox 队列（`data/Outbox.ets`）；断线排队可见 | 0.4.8 | v4.1 |
 | B-19 | 一次发送一条气泡（requestId 对账去重） | `nav/pending.ts`、`chat/settled.ts`、`outbox.test.ts` | `data/Outbox.ets`、`pages/ChatPage.ets` | ✅ | arkts_check 0 错（T019）：settled 对账（sendBaseline/confirmedAfter 读戳/漏页扫描），跨 chat rollover 幂等；对拍 T020 | 0.4.8 | v4.1 |
-| B-20 | 流式恢复续传 | `chat/streaming-store.ts`、`streaming.test.ts` | `data/StreamingStore.ets`、`ChatPage` | ✅ | arkts_check 0 错（T015/T019）：双通道 store + `ensureStreamStore` 换绑；重连续传不重头；对拍 T020 | 0.4.10 | v4.1 |
+| B-20 | 流式恢复续传 | `chat/streaming-store.ts`、`streaming.test.ts` | `data/StreamingStore.ets`、`ChatPage` | ✅ | arkts_check 0 错（T015/T019）：双通道 store + `ensureStreamStore` 换绑；重连续传不重头；对拍 T020。**D-117**：流式气泡改 `streamRowVisible()`（= `streamActive && text`）+ 活动通道回调同步文本快照（修「流结束后气泡残留 → 回复重复两份」）+ `followStream()` 贴底跟随（RN `autoscrollToTopThreshold` 对齐）；`StreamingParity` 9 组事件脚本对拍（含「end 只响 active 通道」语义固化），真机长/短回复均单份 | 0.4.10 | v4.1 / D-117 |
 | B-21 | 聊天尾部合并模型 | `chat/tail-model.ts` | `data/TailModel.ets` | ✅ | 模型（T016，13 分支 → TailCard 判别类）+ 渲染接线（ChatPage `tailCards` ForEach）均完成 | 0.4.10 | v5.0 |
 | B-22 | 行分组（rows） | `chat/rows.ts` | `data/Outbox.ets`（纯逻辑） | ✅ | rows.ts 纯逻辑（T019）+ 行键/分组渲染接线（T023）已完成；`US1Parity` 覆盖 keysOf/窗口/对账 | 0.4.8 | v5.0 |
 | B-23 | ActionRow 空闲卸载 | `chat/action-row.tsx` | `view/ActionRow.ets` | ✅ | arkts_check 0 错（T018/T019）：无待操作不挂载；shimmer `animateTo` 近似见 D-048 | 0.4.10 | v4.1 |

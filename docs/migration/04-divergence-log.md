@@ -2362,3 +2362,42 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 **验证**：模拟器升级安装后首启弹出「v0.4.15 更新内容 / 2026-12-20」并列出 9 条中文条目（`devecocli ui layout` 实测），点「知道了」关闭；`aa test` 194/194。
 
 **未覆盖**：`release-notes` 的赞助块（ModelGo）本轮上游无变化；`outro` 字段上游数据为空，生成器保留能力但当前不产出。
+
+### D-117：Bot 回复重复的真正根因 —— 流式气泡在流结束后不撤（补贴底跟随）
+
+**现象**：发送消息后，Bot 的回复**出现两份**（一份无时间戳、一份带时间戳），且回复较长时流式期间画面停在开头、落盘时整段跳出来。
+
+**根因**（对 0.4.14 一直存在，与 D-112 无关；D-112 修的是上翻页重叠，不是这个）：
+
+1. `StreamingStore.feed` 在流 `end` 时清空文本，但**只通知活动通道**（`activeListeners`），文本通道不响（上游同语义，RN 靠「流式行随 `streamActive` 移除」兜底）。鸿蒙 `ChatPage` 的流式气泡按 `streamText.length > 0` 渲染，而 `streamText` 停在上一段的完整文本 → 气泡永不撤掉，与落盘行叠成两份。
+2. 流式气泡长高时列表不跟随：RN 用倒置列表 + `maintainVisibleContentPosition.autoscrollToTopThreshold: 60` 自动钉底；鸿蒙只在发送/落盘时刻 `scrollToBottom()`（900ms 窗口），token 增长发生在窗口之外 → 用户看到开头一屏不动，落盘时才跳到底部（观感即「回复后不能马上渲染」）。
+
+**实现**（`pages/ChatPage.ets`）：
+
+- 渲染门改 `streamRowVisible()` = `streamActive && streamText.length > 0`（对齐 RN `buildChatRows(…, streamActive)` + `StreamingRow` 的 `text === '' → null`）；`listChildCount` / 空态判定同步（空态用 `!streamActive`）。
+- `subscribeActive` 回调里**同步文本快照**（`streamText = getSnapshot()`）：流结束时文本通道不响，这里是唯一的同步点。
+- 新增 `followStream()`（80ms 节流）：流式气泡增长且 `streamPinned` 时 `scrollEdge(Bottom)`；`streamPinned` 在流开始时按 `nearEnd || stickBottom` 置位，用户上翻（`onScroll` 负向偏移 >12px）即解除；换会话/卸载清定时器。
+
+**对拍**：`tools/parity/gen-streaming-parity.mjs` 直跑上游 `streaming-store.ts` → `streaming-parity.json` + `StreamingParityData.ets`（9 组事件脚本 × 每步 text/active/两通道通知计数）；`StreamingParity.test.ets` 2 用例 —— 其中 `endClearsTextWithoutNotifyingTextChannel` 直接固化「end 只响 active 通道」这条引发 bug 的语义。
+
+**实测**（Mate 90 Pro / API 20，host 在线）：
+- 短回复（hi → 「嗨，在的。…」）：10s 后屏幕上回复仅一份；
+- 长回复（350 词作文）：流式期间末段始终贴列表底（`gap=42px`，`bug1_verify.txt` t+2~t+14），全程按序扫描 11 段（秋+冬两篇）**各出现一次**、无任何段落重复（`bug1_verify3.txt`）；
+- 修复前同一场景：流式停在开头一屏不动、落盘后流式副本 + 落盘副本并存（`bug1_timeline.txt` / `bug1_verify2.ps1` 前置状态）。
+
+**未覆盖**：`streamPinned` 的解除阈值是「单次滚动偏移 >12px」的近似（RN 是像素级 60px 阈值 + 恒定跟随），长气泡内上翻仍可能被判定为「还在底部」；`scrollEdge` 每帧偏移若被 ArkUI 报成负向会误停跟随（实测未发生，留观察）。
+
+### D-118：sheet 根页漏接系统返回 —— 覆盖层留空白 Navigation（整页白屏）
+
+**现象**：从抽屉打开「收件箱」（及新建 Bot / 新建群）后按**系统返回**，页面变成纯白（布局树还在、`ui layout` 读得到节点，但整屏没有被绘制的内容，只剩状态栏）；「完成」按钮关闭则正常。
+
+**根因**：ArkUI 的系统返回先被覆盖层里的 `Navigation` 消费（默认行为 = 弹出栈顶 `NavDestination`），**不会**走到外层 `Index.onBackPress`。`SettingsHomePage` 早已用 `.onBackPressed` 接住（其注释就是为这个坑写的），但同为 sheet 根页的 **NeedsYouPage / BotNewPage / GroupNewPage 漏接** —— 系统返回只把根页弹走，`sheetOpen` 仍为 true，覆盖层留下一个没有路由内容的空白 `Navigation`（背景 = 主题 `bg`），即用户看到的白屏。
+
+**复现**（修复前，`bug2_flow.ps1`）：收件箱 → 系统返回 → 截图白色占比 99.7% / 暗色 0.0%（新启动的正常画面是 47.0% / 4.4%）；「完成」路径 47.0% / 4.4% 正常。
+
+**实现**：三个 sheet 根页的 `NavDestination` 补 `.onBackPressed`（与 `SettingsHomePage` 同构）：栈里还有子页就 `pop()` 一层，已在根页则关闭覆盖层（`SheetParam.onClose` / `cancel()`）——`NeedsYouPage`（`this.close()`）、`BotNewPage`（`this.cancel()`）、`GroupNewPage`（`this.cancel()`）。
+
+**实测**（修复后，同脚本）：收件箱系统返回 47.0% / 4.4%；新建 Bot、新建群聊系统返回后同样恢复 47.0% / 4.4%（`bug2_tB2_*` / `bug2_tNB_*` / `bug2_tNG_*` 截图）。
+
+**未覆盖**：主栈（Chat/BotDetails 等 `navStack` 路由页）不受影响——它们不是 sheet 根页；若后续新增 `openSheet` 路由，根页必须带 `.onBackPressed`（已在 08 清单 G 组提示）。
+
