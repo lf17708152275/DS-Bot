@@ -21,7 +21,8 @@ import {
   Bot, EffortChoice, EffortsView, MemoryView, ModelRef, PermissionOption,
   RunStats, SchedulesView, ScheduleTaskView
 } from '../../data/Models';
-import { effortStops, EffortStop, Reasoning, ReasonItem } from '../../data/ModelPicker';
+import { Reasoning, ReasonItem } from '../../data/ModelPicker';
+import { EffortBarView } from '../../view/EffortBar';
 import { FontSize, Palette, Space } from '../../common/Theme';
 import { AvatarView, storedShape, storedColor } from '../../view/Avatar';
 import { lookColor, lookShape } from '../../common/Characters';
@@ -129,13 +130,10 @@ struct DetailDropdown {
   @BuilderParam content: () => void;
 
   build() {
+    // 内容直接铺在 Row 里：首项 `flexGrow(1)` 吃掉剩余宽，尾元素（箭头/「管理」）
+    // 自然靠到卡片**右侧**（v0.4.15 走查反馈：尾元素曾跟在文字后面挤在左边）。
     Row({ space: 8 }) {
-      Column() {
-        this.content()
-      }
-      .alignItems(HorizontalAlign.Start)
-      .flexGrow(1)
-      .constraintSize({ minWidth: 0 })
+      this.content()
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -172,15 +170,12 @@ export struct BotDetailsPage {
   /** 「没有任务」那行的文案（RN：available=false → 启用提示；否则「还没有定时任务，去添加」）。 */
   @Local scheduleEmptyLabel: string = '还没有定时任务，去添加';
   @Local modelOpen: boolean = false;
-  /** 模型菜单（T028）全屏面板开关。 */
+  /** 模型菜单半屏面板开关（bindSheet）。 */
   @Local menuOpen: boolean = false;
   @Local efforts: EffortChoice[] = [];
   /** 模型自己点名的默认档位（`efforts.defaultEffort`）；空 = 模型没指定。 */
   @Local defaultEffortId: string = '';
-  /** 内联思考档位的预览档（RN `EffortBar.picked`；`pickedSet=false` = 跟随模型默认）。 */
-  @Local effortPicked: string = '';
-  @Local effortPickedSet: boolean = false;
-  /** 档位保存失败后把预览打回当前值（RN `effortReset`）。 */
+  /** 档位保存失败计数 → EffortBarView 把预览打回当前值（RN `effortReset`）。 */
   @Local effortReset: number = 0;
   @Local avatarImage: string = '';
 
@@ -224,6 +219,11 @@ export struct BotDetailsPage {
         store: this.store,
         botId: this.botId,
         readOnly: this.isReadOnly(),
+        hasManage: true,
+        onManage: (): void => {
+          this.menuOpen = false;
+          this.nav.pushPathByName('SetProviders', new Object());
+        },
         onClose: () => {
           this.menuOpen = false;
         }
@@ -455,48 +455,6 @@ export struct BotDetailsPage {
     return reasoning;
   }
 
-  private effortStopsOf(bot: Bot): EffortStop[] {
-    return effortStops(this.reasoningOf(bot));
-  }
-
-  /** RN `hasDefault`：模型点名的默认档确实在档位表里。 */
-  private hasNamedDefault(): boolean {
-    for (let i = 0; i < this.efforts.length; i += 1) {
-      if (this.efforts[i].id === this.defaultEffortId && this.defaultEffortId.length > 0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** 当前档的展示名（RN `stops[activeIndex].label`）：预览档 → 模型默认档 → 哨兵「默认」。 */
-  private effortStopLabelOf(bot: Bot): string {
-    const stops = this.effortStopsOf(bot);
-    if (stops.length === 0) {
-      return '';
-    }
-    const activeEffort = this.effortPickedSet ? this.effortPicked
-      : (this.hasNamedDefault() ? this.defaultEffortId : '');
-    for (let i = 0; i < stops.length; i += 1) {
-      if (stops[i].effort === activeEffort) {
-        return stops[i].label;
-      }
-    }
-    return stops[0].label;
-  }
-
-  private effortActiveIndexOf(bot: Bot): number {
-    const stops = this.effortStopsOf(bot);
-    const activeEffort = this.effortPickedSet ? this.effortPicked
-      : (this.hasNamedDefault() ? this.defaultEffortId : '');
-    for (let i = 0; i < stops.length; i += 1) {
-      if (stops[i].effort === activeEffort) {
-        return i;
-      }
-    }
-    return 0;
-  }
-
   /**
    * 换思考档位（RN `EffortBar.commit` → `saveEffort`）。哨兵空串 = 回默认：必须发 `null`
    * （电脑端判空是 `effort === null || effort === ''`，`roster.js:954`）。失败把预览打回当前值。
@@ -517,10 +475,8 @@ export struct BotDetailsPage {
     this.runWrite(async (): Promise<void> => {
       await this.store.mgmt.updateBot(bot.id, { effort: next });
     }).then((): void => {
-      // 失败（errorText 非空）→ 打回当前值并 bump reset（RN `setEffortReset(n => n + 1)`）。
+      // 失败（errorText 非空）→ EffortBarView 收到 resetToken 自增后把预览打回当前值。
       if (this.errorText.length > 0) {
-        this.effortPicked = bot.effort;
-        this.effortPickedSet = bot.effort.length > 0;
         this.effortReset += 1;
       }
     });
@@ -837,87 +793,15 @@ export struct BotDetailsPage {
     })
   }
 
-  /** RN `EffortBar`（inlineEffort 卡）：标题行 + 离散滑杆；松手提交、失败打回。 */
+  /** RN `EffortBar`（inlineEffort 卡）：共享组件 `EffortBarView`（加粗轨道 + 停点圆点）。 */
   @Builder
   effortBar(bot: Bot) {
-    Column({ space: 6 }) {
-      Row() {
-        Text('思考强度')
-          .fontSize(FontSize.caption)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.colors().sub)
-        Blank()
-        Row({ space: 6 }) {
-          if (!this.effortPickedSet && this.hasNamedDefault()) {
-            Text('默认')
-              .fontSize(FontSize.caption)
-              .fontColor(this.colors().sub)
-          }
-          Text(this.effortStopLabelOf(bot))
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.colors().accent)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 180 })
-          if (this.effortPickedSet || !this.hasNamedDefault()) {
-            Text('↺')
-              .fontSize(13)
-              .fontColor(this.colors().ink2)
-              .width(28)
-              .height(28)
-              .textAlign(TextAlign.Center)
-              .borderRadius(14)
-              .backgroundColor(this.colors().hover)
-              .opacity(this.effortPickedSet ? 1 : 0.35)
-              .accessibilityText('默认')
-              .onClick(() => {
-                if (this.effortPickedSet) {
-                  this.effortPickedSet = false;
-                  this.effortPicked = '';
-                  this.pickEffort('');
-                }
-              })
-          }
-        }
-        .alignItems(VerticalAlign.Center)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
-      .constraintSize({ minHeight: 28 })
-
-      if (this.effortStopsOf(bot).length > 1) {
-        // 美化（D-119 追加）：Slider 组件默认带 40vp 的触摸高度，收紧到 36 让滑杆
-        // 与上方标签行的间距节奏一致（RN 轨道高 20）。
-        Slider({ value: this.effortActiveIndexOf(bot), min: 0, max: this.effortStopsOf(bot).length - 1, step: 1 })
-          .selectedColor(this.colors().accent)
-          .trackColor(this.colors().hover)
-          .blockColor(Color.White)
-          .trackThickness(18)
-          .trackBorderRadius(9)
-          .blockSize({ width: 18, height: 18 })
-          .showSteps(true)
-          .width('100%')
-          .height(36)
-          .enabled(!this.isReadOnly())
-          .onChange((value: number, mode: SliderChangeMode) => {
-            const stops = this.effortStopsOf(bot);
-            if (stops.length === 0) {
-              return;
-            }
-            const index = Math.max(0, Math.min(stops.length - 1, Math.round(value)));
-            if (mode === SliderChangeMode.End) {
-              this.effortPicked = stops[index].effort;
-              this.effortPickedSet = true;
-              this.pickEffort(stops[index].effort);
-            }
-          })
-      }
-    }
-    .alignItems(HorizontalAlign.Start)
-    .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .opacity(this.isReadOnly() ? 0.55 : 1)
+    EffortBarView({ app: this.app, reasoning: this.reasoningOf(bot),
+      currentEffort: bot.effort,
+      readOnly: this.isReadOnly(), resetToken: this.effortReset,
+      onPick: (id: string): void => {
+        this.pickEffort(id);
+      } })
   }
 
   /** RN `PermissionPicker`：轨道 radius 10 padding 2 bg hover；>3 档换两列（48% 宽）。 */
@@ -996,7 +880,7 @@ export struct BotDetailsPage {
           .width('100%')
           .margin({ top: 6 })
       }
-      if (this.effortStopsOf(bot).length > 0) {
+      if (this.efforts.length > 0) {
         Column() {
           this.effortBar(bot)
         }
@@ -1026,7 +910,7 @@ export struct BotDetailsPage {
           this.openFolder(bot);
         }
       }) {
-        Text(bot.workDir.length > 0 ? folderNameOf(bot.workDir) : '团队工作区')
+        Text(bot.workDir.length > 0 ? folderNameOf(bot.workDir) : '总工作区')
           .fontSize(FontSize.body)
           .fontColor(this.colors().ink)
           .maxLines(1)
@@ -1167,8 +1051,11 @@ export struct BotDetailsPage {
       .width('100%')
       .height('100%')
       .backgroundColor(this.colors().bg)
-      .bindContentCover(this.menuOpen, this.modelMenuOverlay(), {
-        modalTransition: ModalTransition.DEFAULT,
+      // v0.4.15（RN 为底部滑出的半屏 Modal）：模型面板用半模态 sheet（可下拉关闭），
+      // 不再全屏覆盖。
+      .bindSheet(this.menuOpen, this.modelMenuOverlay(), {
+        height: SheetSize.MEDIUM,
+        dragBar: true,
         backgroundColor: this.colors().bg,
         onDisappear: () => {
           this.menuOpen = false;

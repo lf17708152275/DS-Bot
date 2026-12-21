@@ -16,6 +16,8 @@ import {
 } from '../data/ModelPicker';
 import { FontSize, Palette, Radius, Space } from '../common/Theme';
 import { MgmtSegmented, SegOption } from './MgmtUI';
+import { EffortBarView } from './EffortBar';
+import { IconChevronRight } from './Icons';
 
 const MENU_TABS: SegOption[] = [new SegOption('models', '模型'), new SegOption('local', '本地 Agent')];
 
@@ -30,7 +32,10 @@ export struct ModelMenu {
   @Param store: TeamStore = TeamStore.instance;
   @Param botId: string = '';
   @Param readOnly: boolean = false;
-  @Param onClose: () => void = () => undefined;
+  /** 「模型和服务商…」跳转（RN `onManage`）；给了才显示底部门（ChatPage 的失败卡入口不传）。 */
+  @Param hasManage: boolean = false;
+  @Event onManage: () => void = () => undefined;
+  @Event onClose: () => void = () => undefined;
 
   @Local tab: string = 'models';
   @Local query: string = '';
@@ -45,6 +50,8 @@ export struct ModelMenu {
   @Local busy: boolean = false;
   @Local errorText: string = '';
   @Local loadedRoutes: string[] = [];
+  /** 思考强度保存失败计数 → 滑杆预览打回当前值（RN `effortReset`）。 */
+  @Local effortReset: number = 0;
 
   aboutToAppear(): void {
     this.loadEfforts();
@@ -252,6 +259,8 @@ export struct ModelMenu {
       this.store.refresh();
     } catch (err) {
       this.errorText = this.errorOf(err);
+      // 思考强度滑杆的预览打回当前值（RN `setEffortReset(n => n + 1)`）。
+      this.effortReset += 1;
     } finally {
       this.busy = false;
     }
@@ -501,29 +510,12 @@ export struct ModelMenu {
   effortSection() {
     if (effortStops(this.reasoningOf()).length > 0) {
       Column() {
-        Text('思考强度')
-          .fontSize(FontSize.caption)
-          .fontColor(this.colors().ink2)
-          .width('100%')
-          .padding({ left: Space.lg, right: Space.lg, top: Space.sm, bottom: Space.xs })
-        Row({ space: Space.xs }) {
-          ForEach(effortStops(this.reasoningOf()), (stop: EffortStop) => {
-            Text(stop.label)
-              .fontSize(FontSize.small)
-              .fontColor(this.botOrEmpty().effort === stop.effort ? this.colors().card : this.colors().ink)
-              .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-              .backgroundColor(this.botOrEmpty().effort === stop.effort ? this.colors().accent : this.colors().hover)
-              .borderRadius(Radius.sm)
-              .opacity(this.readOnly ? 0.45 : 1)
-              .onClick(() => {
-                if (!this.readOnly) {
-                  this.pickEffort(stop.effort);
-                }
-              })
-          }, (stop: EffortStop) => 'es:' + stop.effort)
-        }
-        .width('100%')
-        .padding({ left: Space.lg, right: Space.lg, bottom: Space.sm })
+        EffortBarView({ app: this.app, reasoning: this.reasoningOf(),
+          currentEffort: this.botOrEmpty().effort,
+          readOnly: this.readOnly, resetToken: this.effortReset,
+          onPick: (id: string): void => {
+            this.pickEffort(id);
+          } })
       }
       .width('100%')
     }
@@ -587,6 +579,26 @@ export struct ModelMenu {
       .width('100%')
       .align(Alignment.Top)
       .scrollBar(BarState.Off)
+
+      // v0.4.15（RN sheet 底部的 onManage 行）：跳转「模型与服务商」管理页。
+      if (this.hasManage && this.tab === 'models') {
+        Row() {
+          Text('模型和服务商…')
+            .fontSize(FontSize.body)
+            .fontColor(this.colors().ink)
+            .layoutWeight(1)
+          IconChevronRight({ markSize: 20, color: this.colors().sub })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        .constraintSize({ minHeight: 48 })
+        .padding({ left: Space.lg, right: Space.lg })
+        .border({ width: 0.5, color: this.colors().line })
+        .accessibilityText('模型和服务商')
+        .onClick(() => {
+          this.onManage();
+        })
+      }
     }
     .width('100%')
     .height('100%')

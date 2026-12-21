@@ -2784,8 +2784,10 @@ export struct ChatPageInternal {
     .width('100%')
     .padding({ left: 10, right: 10, top: Space.xs, bottom: Space.sm })
     .backgroundColor(this.app.colors().bg)
-    .bindContentCover(this.modelMenuOpen, this.modelMenuOverlay(), {
-      modalTransition: ModalTransition.DEFAULT,
+    // v0.4.15：模型面板统一为半模态 sheet（与 Bot 详情页一致），不再全屏覆盖。
+    .bindSheet(this.modelMenuOpen, this.modelMenuOverlay(), {
+      height: SheetSize.MEDIUM,
+      dragBar: true,
       backgroundColor: this.app.colors().bg,
       onDisappear: () => {
         this.modelMenuOpen = false;

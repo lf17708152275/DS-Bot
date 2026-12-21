@@ -2432,6 +2432,16 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **追加（视觉美化，按「观感优先」有意偏离上游数值）**：④「换到新的一段」整宽按钮文字**居中** + Medium 字重（照抄左对齐会让右侧整片留白，观感像残缺列表行）；⑤ 工作文件夹卡的字符 `⌄` 换成 `IconChevronDown`（字符图标缺字形/发虚，00 台账同款坑）；⑥ 指令空态从英文原文 `Add instructions in Bot settings` 改为中文「在成员设置里添加指令」+ accent 色（中文界面里整行英文突兀；上游缺 zh 词条是上游的事，H-13 i18n 落地后收敛回词典）；⑦ 模型卡副标题加 2vp 呼吸感；⑧ 思考强度 Slider 高度收紧到 36vp（组件默认触摸区 40vp 显松）。视觉自检：`devecocli ui screenshot` + `recognize_ui_components` 逐项过检 + 布局树复核，`aa test` 196/196。
 
-**附注**：模拟器 faultlogger 里的 appfreeze（`THREAD_BLOCK_6S`，今天 13:58/12:39、12-20 两条）主线程栈都在 `libark_jsruntime` 的 GC/memset（SharedHeap 370MB）—— 模拟器 debug 包启动期偶发长 GC，重启即恢复，与页面改动无关，勿误判为回归。UI 还原走查流程已沉淀进 skill（`rn-to-harmony-replica` §5.5「UI 还原必须装机走查」）。
+**附注**：模拟器 faultlogger 里的 appfreeze（`THREAD_BLOCK_6S`，今天 13:58/12:39/18:17、12-20 两条）主线程栈都在 `libark_jsruntime` 的 GC/memset（SharedHeap 370MB，`GC Status … lastType Shared GC`）—— 模拟器 debug 包启动/跑测期偶发长 GC，重启即恢复，与页面改动无关，勿误判为回归。UI 还原走查流程已沉淀进 skill（`rn-to-harmony-replica` §5.5「UI 还原必须装机走查」）。
+
+**追加（第二次 UI 走查，四项整改）**：
+1. **思考强度滑杆加粗 + 等级节点**：`trackThickness` 20、`blockSize` 22、`showSteps(true)`；`showSteps` 的刻度点太小且颜色不可控，**再叠一层手工停点圆点**（已过段白点 `#B8FFFFFF`、未过段 `sub` 点，`hitTestBehavior(HitTestMode.None)` 不挡手势）。滑杆抽成共享组件 `view/EffortBar.ets:EffortBarView`（Bot 详情页内联 + 模型面板底部共用，避免两份实现漂移；`resetToken` 驱动失败打回）。
+2. **「团队工作区」→「总工作区」**：上游 `t()` 先查桌面词典（`'Team workspace': '总工作区'`），`MOBILE_ZH` 那条「团队工作区」实际不会被命中 —— 之前取错了表。
+3. **卡片尾部元素靠右**：`DetailDropdown` 原来把内容包在 `Column(alignItems Start)` 里，尾部箭头/「管理」跟着文字挤在左边；改为内容**直接铺在 Row** 里、首项 `flexGrow(1)` 吃剩余宽 → 箭头与「管理」自然靠右（工作文件夹、记忆两处都修好）。
+4. **模型面板改半屏 sheet**：`bindContentCover`（全屏）→ `bindSheet(..., { height: SheetSize.MEDIUM, dragBar: true })`，与 RN 的底部 Modal 同形态；面板底部补 **思考强度滑杆**（`hasEfforts` 时）与 **「模型和服务商…」跳转行**（`hasManage` 门控，跳 `SetProviders`）；ChatPage 失败卡的「换模型」入口同步改半屏。
+
+**实测**：详情页 `ui layout` 复核 —— 换段卡文字居中 `[462..819]`、「总工作区」、滑杆 4 档停点可点；点模型卡 → `SheetPage [0,1132..]`（≈60% 高）内含 模型/本地 Agent 页签 + 搜索 + 供应商分组（DeepSeek Account ▾ / V4.1-Flash ✓ / V4-Pro / 蚂蚁数科 ▸）+ 思考强度（默认/High/滑杆）+ 底部「模型和服务商…」；点该行进入 Providers 页（模型供应商 · 3）。`arkts_check` 0 error、`aa test` 196/196（前两次被模拟器 appfreeze 打断，重跑通过）。
+
+**残留**：面板底部「模型和服务商…」贴屏幕底部时，自动化点击 y≈2747 会误触系统手势区的「小艺对话」引导 —— 手工测试请点行的中上部；`SheetSize.MEDIUM` 是系统默认半屏比例（约 60%），如需 RN 的固定高度需换成显式 `height: '62%'` 之类再对拍。
 
 
