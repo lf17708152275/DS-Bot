@@ -732,36 +732,40 @@ export struct BotDetailsPage {
 
   @Builder
   tabs(bot: Bot) {
-    // RN `styles.tabs`：alignSelf center（不铺满）、radius 10、padding 2、marginTop 14。
+    // RN `styles.tabs`：alignSelf center（内容宽、整块居中）、radius 10、padding 2、marginTop 14。
     Row() {
-      Text('详情')
-        .fontSize(FontSize.small)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors().ink)
-        .textAlign(TextAlign.Center)
-        .constraintSize({ minWidth: 64 })
-        .height(32)
-        .padding({ left: 12, right: 12 })
-        .backgroundColor(this.colors().card)
-        .borderRadius(8)
+      Row() {
+        Text('详情')
+          .fontSize(FontSize.small)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors().ink)
+          .textAlign(TextAlign.Center)
+          .constraintSize({ minWidth: 64 })
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .backgroundColor(this.colors().card)
+          .borderRadius(8)
 
-      Text('浏览器')
-        .fontSize(FontSize.small)
-        .fontColor(this.colors().ink2)
-        .textAlign(TextAlign.Center)
-        .constraintSize({ minWidth: 64 })
-        .height(32)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(8)
-        .accessibilityText('打开浏览器面板')
-        .onClick(() => {
-          this.openBrowser(bot);
-        })
+        Text('浏览器')
+          .fontSize(FontSize.small)
+          .fontColor(this.colors().ink2)
+          .textAlign(TextAlign.Center)
+          .constraintSize({ minWidth: 64 })
+          .height(32)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(8)
+          .accessibilityText('打开浏览器面板')
+          .onClick(() => {
+            this.openBrowser(bot);
+          })
+      }
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(10)
+      .padding(2)
+      .backgroundColor(this.colors().hover)
     }
+    .width('100%')
     .justifyContent(FlexAlign.Center)
-    .borderRadius(10)
-    .padding(2)
-    .backgroundColor(this.colors().hover)
     .margin({ top: 14 })
   }
 
@@ -949,10 +953,12 @@ export struct BotDetailsPage {
       .maxLines(wrapped ? 2 : 1)
       .textAlign(TextAlign.Center)
       .constraintSize({ minWidth: wrapped ? 0 : 44, minHeight: 36 })
-      .flexGrow(wrapped ? 0 : 1)
-      .width(wrapped ? '48%' : '100%')
-      .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-      .borderRadius(8)
+        .flexGrow(wrapped ? 0 : 1)
+        .width(wrapped ? '48%' : '100%')
+        .padding({ left: 6, right: 6, top: 6, bottom: 6 })
+        // RN `segmentsWrap` 的 rowGap: 2（Flex 无 rowGap 参数，用底边距替代）。
+        .margin({ bottom: wrapped ? 2 : 0 })
+        .borderRadius(8)
       .backgroundColor(option.value === saved ? this.colors().card : Color.Transparent)
       .onClick(() => {
         if (!disabled && option.value !== saved) {

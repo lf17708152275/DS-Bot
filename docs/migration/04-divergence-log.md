@@ -2428,4 +2428,6 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **未覆盖**：权限目录为空（`permissions=null`）时整块隐藏 —— 未在无目录的 host 上实测；完全权限确认弹窗真机点击路径待走查（逻辑与 MemoryPage 同款 `showAlertDialog`）。
 
+**追加（同日实测反馈）**：① 聊天页头部移除自造的「模型 chip」（上游头部只有 抽屉钮 / 头像+名字胶囊（点按进详情）/ 侧聊钮，模型入口在详情页触发卡；`modelChipLabel` 死代码一并删除）——`ShellB.tsx:234-275` 的 `Header` 为准；② 详情页页签改为「内容宽 + 整块居中」（原先靠左铺开 448px，`styles.tabs` 是 `alignSelf: 'center'`）；③ 权限两列补 2px 行距（RN `segmentsWrap.rowGap: 2`，Flex 无 rowGap 用底边距替代）。修后布局树复核：胶囊居中（475..805）、页签整块居中（416..864）、权限两行间距 7px。
+
 

@@ -2119,31 +2119,6 @@ export struct ChatPageInternal {
 
   // ------------------------------------------------------------ 模型菜单（T028）
 
-  /** 头部模型胶囊的短名：直连 Bot 且选定模型时显示（用于打开模型菜单）。 */
-  private modelChipLabel(): string {
-    if (this.kind !== 'bot') {
-      return '';
-    }
-    const bot = findBot(this.store.team, this.chatId);
-    if (bot === undefined) {
-      return '';
-    }
-    const ref = bot.model.length > 0 ? bot.model : bot.appliedModel;
-    if (ref.length === 0) {
-      return '';
-    }
-    const team = this.store.team;
-    if (team !== undefined && team.models !== undefined) {
-      for (let i = 0; i < team.models.length; i += 1) {
-        if (team.models[i].ref === ref) {
-          return team.models[i].name;
-        }
-      }
-    }
-    const slash = ref.indexOf('/');
-    return slash >= 0 ? ref.substring(slash + 1) : ref;
-  }
-
   private isReadOnly(): boolean {
     return this.store.hello !== undefined && this.store.hello.readOnly;
   }
@@ -2778,22 +2753,7 @@ export struct ChatPageInternal {
             this.openDetail();
           })
         }
-        if (this.modelChipLabel().length > 0) {
-          Text(this.modelChipLabel())
-            .fontSize(11)
-            .fontColor(this.app.colors().ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 110, minHeight: 28 })
-            .padding({ left: 8, right: 8 })
-            .borderRadius(14)
-            .backgroundColor(this.app.colors().hover)
-            .margin({ left: 6 })
-            .accessibilityText('打开模型菜单')
-            .onClick(() => {
-              this.modelMenuOpen = true;
-            })
-        }
+        // 上游头部没有模型入口（模型选择在 Bot 详情触发卡 / 侧栏），这里不放 chip。
       }
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
