@@ -11,7 +11,8 @@
 //   2. RN 触发卡对本机 CLI agent 显示 AgentMark 徽标；鸿蒙不画（本机 agent 图标库未移植）；
 //   3. RN 头像 `pokeable`（戳一戳/抚摸动效）不移植 —— 依赖 LiveMark 动效能力（D-077 系）；
 //   4. 思考档位滑杆用 ArkUI `Slider`（离散停点、松手提交）近似 RN 的自绘拖拽轨；
-//   5. `Add instructions in Bot settings` 上游词典无 zh 词条，Android 上同样显示英文原文，这里保持一致。
+//   5. 「在成员设置里添加指令」用中文文案（上游词典无 zh 词条、Android 上是英文原文；
+//      中文界面里整行英文观感突兀，按「体验优先」有意偏离，H-13 i18n 落地后收敛回词典）。
 
 import { AppState } from '../../common/AppState';
 import { TeamStore } from '../../data/TeamStore';
@@ -769,24 +770,25 @@ export struct BotDetailsPage {
     .margin({ top: 14 })
   }
 
-  /** RN 「Start a new part」：dropdown 卡 + 单行文字（无 chevron），busy 0.6。 */
+  /** RN 「Start a new part」：整宽按钮卡。美化（D-119 追加）：无箭头的按钮文字**水平居中**，
+   *  左对齐会让右侧整片留白，观感像残缺的列表行。 */
   @Builder
   newPartCard() {
     Column() {
       Text('换到新的一段')
         .fontSize(FontSize.body)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.colors().ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
     .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Start)
+    .alignItems(HorizontalAlign.Center)
     .constraintSize({ minHeight: 48 })
     .borderRadius(12)
     .border({ width: 0.5, color: this.colors().line })
     .backgroundColor(this.colors().card)
-    .padding({ left: 14, right: 14 })
     .opacity(this.busy ? 0.6 : 1)
     .accessibilityText('换到新的一段')
     .onClick(() => {
@@ -813,6 +815,7 @@ export struct BotDetailsPage {
             .fontColor(this.colors().sub)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 2 })
         }
       }
       .alignItems(HorizontalAlign.Start)
@@ -884,15 +887,18 @@ export struct BotDetailsPage {
       .constraintSize({ minHeight: 28 })
 
       if (this.effortStopsOf(bot).length > 1) {
+        // 美化（D-119 追加）：Slider 组件默认带 40vp 的触摸高度，收紧到 36 让滑杆
+        // 与上方标签行的间距节奏一致（RN 轨道高 20）。
         Slider({ value: this.effortActiveIndexOf(bot), min: 0, max: this.effortStopsOf(bot).length - 1, step: 1 })
           .selectedColor(this.colors().accent)
           .trackColor(this.colors().hover)
           .blockColor(Color.White)
-          .trackThickness(20)
-          .trackBorderRadius(10)
+          .trackThickness(18)
+          .trackBorderRadius(9)
           .blockSize({ width: 18, height: 18 })
           .showSteps(true)
           .width('100%')
+          .height(36)
           .enabled(!this.isReadOnly())
           .onChange((value: number, mode: SliderChangeMode) => {
             const stops = this.effortStopsOf(bot);
@@ -1026,11 +1032,13 @@ export struct BotDetailsPage {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexGrow(1)
-        Text('⌄')
-          .fontSize(12)
-          .fontColor(this.colors().sub)
+        // 美化（D-119 追加）：RN 用字符 '⌄'，字符图标在缺字形字体上会发虚 → 统一用
+        // 与模型触发卡同款的 IconChevronDown。
+        IconChevronDown({ markSize: 14, color: this.colors().sub })
       }
       // 指令：有 → 5 行截断的正文；没有 → 居中的「去设置里添加」链接。
+      // 美化（D-119 追加，有意偏离上游）：上游词典无 zh 词条、Android 上显示英文原文，
+      // 但中文界面里一整行英文观感突兀，这里用中文文案（H-13 i18n 落地后收敛回词典）。
       if (bot.instructions.length > 0) {
         Text(bot.instructions)
           .fontSize(FontSize.small)
@@ -1040,9 +1048,9 @@ export struct BotDetailsPage {
           .width('100%')
           .margin({ top: 14 })
       } else {
-        Text('Add instructions in Bot settings')
+        Text('在成员设置里添加指令')
           .fontSize(FontSize.small)
-          .fontColor(this.colors().sub)
+          .fontColor(this.colors().accent)
           .width('100%')
           .textAlign(TextAlign.Center)
           .padding({ top: 14, bottom: 14 })

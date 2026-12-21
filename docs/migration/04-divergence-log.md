@@ -2430,4 +2430,8 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **追加（同日实测反馈）**：① 聊天页头部移除自造的「模型 chip」（上游头部只有 抽屉钮 / 头像+名字胶囊（点按进详情）/ 侧聊钮，模型入口在详情页触发卡；`modelChipLabel` 死代码一并删除）——`ShellB.tsx:234-275` 的 `Header` 为准；② 详情页页签改为「内容宽 + 整块居中」（原先靠左铺开 448px，`styles.tabs` 是 `alignSelf: 'center'`）；③ 权限两列补 2px 行距（RN `segmentsWrap.rowGap: 2`，Flex 无 rowGap 用底边距替代）。修后布局树复核：胶囊居中（475..805）、页签整块居中（416..864）、权限两行间距 7px。
 
+**追加（视觉美化，按「观感优先」有意偏离上游数值）**：④「换到新的一段」整宽按钮文字**居中** + Medium 字重（照抄左对齐会让右侧整片留白，观感像残缺列表行）；⑤ 工作文件夹卡的字符 `⌄` 换成 `IconChevronDown`（字符图标缺字形/发虚，00 台账同款坑）；⑥ 指令空态从英文原文 `Add instructions in Bot settings` 改为中文「在成员设置里添加指令」+ accent 色（中文界面里整行英文突兀；上游缺 zh 词条是上游的事，H-13 i18n 落地后收敛回词典）；⑦ 模型卡副标题加 2vp 呼吸感；⑧ 思考强度 Slider 高度收紧到 36vp（组件默认触摸区 40vp 显松）。视觉自检：`devecocli ui screenshot` + `recognize_ui_components` 逐项过检 + 布局树复核，`aa test` 196/196。
+
+**附注**：模拟器 faultlogger 里的 appfreeze（`THREAD_BLOCK_6S`，今天 13:58/12:39、12-20 两条）主线程栈都在 `libark_jsruntime` 的 GC/memset（SharedHeap 370MB）—— 模拟器 debug 包启动期偶发长 GC，重启即恢复，与页面改动无关，勿误判为回归。UI 还原走查流程已沉淀进 skill（`rn-to-harmony-replica` §5.5「UI 还原必须装机走查」）。
+
 
