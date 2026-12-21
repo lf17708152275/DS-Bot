@@ -311,6 +311,8 @@ export struct MemoryPage {
             .fontColor(this.app.colors().ink)
             .placeholderColor(this.app.colors().sub)
             .backgroundColor(Color.Transparent)
+            // TextInput 默认带胶囊圆角，圆角会裁掉首末字符（D-119 追加：输入被遮挡）。
+            .borderRadius(0)
             .padding(0)
             .layoutWeight(1)
             .onChange((next: string) => {
@@ -327,10 +329,11 @@ export struct MemoryPage {
           .fontColor(this.app.colors().ink)
           .placeholderColor(this.app.colors().sub)
           .backgroundColor(Color.Transparent)
-          .padding(0)
+          // TextArea 默认圆角会把首行/末行文字裁掉；清掉圆角，留白改由自身 padding 提供。
+          .borderRadius(0)
+          .padding({ left: Space.lg, right: Space.lg, top: 10, bottom: 10 })
           .constraintSize({ minHeight: 96, maxHeight: 180 })
           .width('100%')
-          .margin({ left: Space.lg, right: Space.lg })
           .onChange((next: string) => {
             this.editorText = next;
           })

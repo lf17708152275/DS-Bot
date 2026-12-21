@@ -1053,14 +1053,16 @@ export struct BotDetailsPage {
       .backgroundColor(this.colors().bg)
       // v0.4.15（RN 为底部滑出的半屏 Modal）：模型面板用半模态 sheet（可下拉关闭），
       // 不再全屏覆盖。
-      .bindSheet(this.menuOpen, this.modelMenuOverlay(), {
-        height: SheetSize.MEDIUM,
-        dragBar: true,
-        backgroundColor: this.colors().bg,
-        onDisappear: () => {
-          this.menuOpen = false;
-        }
-      })
+    .bindSheet(this.menuOpen, this.modelMenuOverlay(), {
+      height: SheetSize.MEDIUM,
+      dragBar: true,
+      // 关掉系统自带的「×」：面板自己右上角已有「完成」，两者会重叠（D-119 追加）。
+      showClose: false,
+      backgroundColor: this.colors().bg,
+      onDisappear: () => {
+        this.menuOpen = false;
+      }
+    })
     }
     .hideTitleBar(true)
     .backgroundColor(this.colors().bg)

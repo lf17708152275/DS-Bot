@@ -2788,6 +2788,8 @@ export struct ChatPageInternal {
     .bindSheet(this.modelMenuOpen, this.modelMenuOverlay(), {
       height: SheetSize.MEDIUM,
       dragBar: true,
+      // 关掉系统自带的「×」：面板自己右上角已有「完成」，两者会重叠（D-119 追加）。
+      showClose: false,
       backgroundColor: this.app.colors().bg,
       onDisappear: () => {
         this.modelMenuOpen = false;

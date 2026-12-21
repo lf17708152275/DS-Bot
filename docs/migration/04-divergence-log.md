@@ -2444,4 +2444,8 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **残留**：面板底部「模型和服务商…」贴屏幕底部时，自动化点击 y≈2747 会误触系统手势区的「小艺对话」引导 —— 手工测试请点行的中上部；`SheetSize.MEDIUM` 是系统默认半屏比例（约 60%），如需 RN 的固定高度需换成显式 `height: '62%'` 之类再对拍。
 
+**追加（第三次走查，两处遮挡）**：
+1. **模型半屏面板「完成」与「×」重叠**：`bindSheet` 默认带系统关闭钮 `showClose: true`，与面板自己的「完成」叠在同一角落 → 两处 `bindSheet`（BotDetailsPage / ChatPage）都补 `showClose: false`。实测布局树只剩「完成」一个关闭控件。
+2. **记忆编辑弹窗输入框文字被圆角裁切**：`TextArea` / `TextInput` 即使 `backgroundColor(Transparent)` 仍保留 ArkUI **默认圆角**，文字渲染被圆角矩形裁剪（配合 `padding(0)` 首末字符直接缺失）→ 两个输入控件都加 `.borderRadius(0)`，留白改由自身 `padding`（左/右 `Space.lg`、上下 10）提供，并去掉外层 `margin`。实测「添加记忆」与「修改记忆」两种弹窗的中文/长串文本左右留白正常、首末字符完整（截图逐帧核对）。
+
 
