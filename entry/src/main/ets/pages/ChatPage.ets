@@ -580,6 +580,29 @@ export struct ChatPageInternal {
   }
 
   /**
+   * 换段发生在别处（Bot 详情「换到新的一段」/ 电脑端）：页面还停在旧段时**立即**补读，
+   * 不等 15s 轮询（RN 靠 `Chat.tsx:553-557` 的 `archived` effect 立刻 `latest()`，D-119）。
+   * 没有这条，点完「换到新的一段」返回后要等下一次轮询才清空，表现为「清得很缓慢」。
+   */
+  @Monitor('store.team')
+  onTeamSessionChanged(): void {
+    if (this.kind !== 'bot' || this.chatId.length === 0 || this.sessionId.length === 0) {
+      return;
+    }
+    const bot = findBot(this.store.team, this.chatId);
+    if (bot === undefined) {
+      return;
+    }
+    const botSid = bot.sessionId !== undefined ? bot.sessionId : '';
+    if (botSid.length === 0 || botSid === this.sessionId) {
+      return;
+    }
+    if (pageArchived(this.sessionId, botSid, bot.parts)) {
+      void this.refresh(this.generation);
+    }
+  }
+
+  /**
    * 打开 / 切换会话（RN `Chat.tsx:301-325` 的挂载 effect）：
    * 重置页面状态、重建 per-chat 的扫描器与稳定器、启动 15s 轮询链。
    */
@@ -2861,7 +2884,10 @@ export struct ChatPageInternal {
           .justifyContent(FlexAlign.Center)
           .padding(24)
         } else if (this.items.length === 0 && this.pendingItems.length === 0 &&
-          !this.streamActive && this.tailCards.length === 0) {
+          !this.streamActive && this.tailCards.length === 0 && !this.hasOlder()) {
+          // 真正的空会话（没有任何历史可翻）：整块空态。
+          // 注意：**新的一段**（`cursor` 非空）不能走这里 —— 否则「加载更早」入口被吞掉，
+          // 用户无法回看上一段（D-119 走查反馈）。
           Column({ space: Space.sm }) {
             Text($r('app.string.chat_empty'))
               .fontSize(FontSize.body)
@@ -2900,6 +2926,26 @@ export struct ChatPageInternal {
                 .onClick(() => {
                   this.loadOlder(true);
                 })
+              }
+            }
+            // 新的一段还没有消息：列表照常渲染（保住顶部「加载更早」），这里给一条空态提示
+            // —— RN 是绝对定位的 EmptyChat 叠在列表上，两者同时可见。
+            if (this.items.length === 0 && this.pendingItems.length === 0 && !this.streamActive
+              && this.tailCards.length === 0 && this.chatFailure() === undefined) {
+              ListItem() {
+                Column({ space: Space.xs }) {
+                  Text($r('app.string.chat_empty'))
+                    .fontSize(FontSize.body)
+                    .fontColor(this.app.colors().ink2)
+                    .textAlign(TextAlign.Center)
+                  Text('这是一段新的开始；往上翻可以继续看之前的内容')
+                    .fontSize(FontSize.caption)
+                    .fontColor(this.app.colors().sub)
+                    .textAlign(TextAlign.Center)
+                }
+                .width('100%')
+                .padding({ left: 24, right: 24, top: 56, bottom: 24 })
+                .justifyContent(FlexAlign.Center)
               }
             }
             LazyForEach(this.dataSource, (item: ChatItem, index: number) => {

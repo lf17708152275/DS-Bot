@@ -2451,4 +2451,6 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 3. **「换到新的一段」与上方页签间距过小**：RN 的换段卡带 `marginTop: 14`（`style={[styles.dropdown, { marginTop: 14 }]}`），本批重写时漏掉，实测页签底 → 卡片顶只有 ~2vp。补 `.margin({ top: 14 })` 后实测 16vp。
 4. **（顺带修掉）应用反复「退回桌面」的真实原因**：`EntryAbility.onWindowStageDestroy` 里 `mainWindow.off('avoidAreaChange', …)` 在窗口已被系统销毁时抛 `1300002 The window is not created or destroyed`，未捕获 → 整个进程 **jscrash**（`faultlogger/jscrash-*.log`，栈指向 `EntryAbility.ets:182`）。之前一度误判为模拟器 GC —— 排查「应用自己没了」必须同时看 **jscrash** 与 appfreeze。修法：`off()` 包 try/catch（窗口监听随窗口消亡，清不掉也无害），失败只记 warn。
+5. **「换到新的一段」后历史清空很慢**：`BotDetailsPage.startNewPart` 成功后只 `store.refresh()` + `pop()`，ChatPage 仍停在旧段，要等下一次 15s 轮询才切到新段（RN 靠 `Chat.tsx:553-557` 的 `archived` effect 立刻 `latest()`）。修法：ChatPage 增 `@Monitor('store.team')` → Bot 的 `sessionId` 与页面不一致且页面段已被归档（`pageArchived`）时**立即** `refresh(generation)`；实测点完 1 秒内即显示新段。
+6. **新的一段没有任何消息展示、也没有「加载更早」**：空态分支的条件只判 `items/pending/stream/tail` 全空就整块渲染空态，把 List 连同顶部「加载更早」入口一起吞掉（新段的 `cursor` 非空，本可回看上一段）。修法：空态分支加 `&& !hasOlder()`；列表内新增一条空态提示项（「还没有消息」+「这是一段新的开始；往上翻可以继续看之前的内容」），对齐 RN「EmptyChat 绝对定位叠在列表上、Load earlier 仍可见」。实测：新段空态 + 顶部「加载更早」并存，连续点两次分别读回上一段与更早一段。
 
