@@ -179,8 +179,17 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageDestroy(): void {
     if (this.mainWindow !== undefined) {
-      this.mainWindow.off('avoidAreaChange', this.avoidAreaHandler);
+      const win = this.mainWindow;
       this.mainWindow = undefined;
+      // 窗口可能已被系统销毁（如内存回收 / 快速 stop-start 竞态）：此时 off() 抛
+      // `1300002 The window is not created or destroyed`，未捕获会让整个进程 jscrash。
+      // 清理失败无所谓（监听随窗口消亡），关键是别把正常退场变成崩溃。
+      try {
+        win.off('avoidAreaChange', this.avoidAreaHandler);
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'window off failed: %{public}s',
+          error instanceof Error ? error.message : String(error));
+      }
     }
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageDestroy');
   }

@@ -2449,3 +2449,6 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 2. **记忆编辑弹窗输入框文字被圆角裁切**：`TextArea` / `TextInput` 即使 `backgroundColor(Transparent)` 仍保留 ArkUI **默认圆角**，文字渲染被圆角矩形裁剪（配合 `padding(0)` 首末字符直接缺失）→ 两个输入控件都加 `.borderRadius(0)`，留白改由自身 `padding`（左/右 `Space.lg`、上下 10）提供，并去掉外层 `margin`。实测「添加记忆」与「修改记忆」两种弹窗的中文/长串文本左右留白正常、首末字符完整（截图逐帧核对）。
 
 
+3. **「换到新的一段」与上方页签间距过小**：RN 的换段卡带 `marginTop: 14`（`style={[styles.dropdown, { marginTop: 14 }]}`），本批重写时漏掉，实测页签底 → 卡片顶只有 ~2vp。补 `.margin({ top: 14 })` 后实测 16vp。
+4. **（顺带修掉）应用反复「退回桌面」的真实原因**：`EntryAbility.onWindowStageDestroy` 里 `mainWindow.off('avoidAreaChange', …)` 在窗口已被系统销毁时抛 `1300002 The window is not created or destroyed`，未捕获 → 整个进程 **jscrash**（`faultlogger/jscrash-*.log`，栈指向 `EntryAbility.ets:182`）。之前一度误判为模拟器 GC —— 排查「应用自己没了」必须同时看 **jscrash** 与 appfreeze。修法：`off()` 包 try/catch（窗口监听随窗口消亡，清不掉也无害），失败只记 warn。
+

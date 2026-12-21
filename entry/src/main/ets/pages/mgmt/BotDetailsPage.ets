@@ -180,6 +180,8 @@ export struct BotDetailsPage {
   @Local avatarImage: string = '';
 
   private avatarRef: string = '';
+  /** 上次拉摘要时的 `team.revision`（去重：`@Monitor('store.team')` 每轮轮询都会触发）。 */
+  private summariesRevision: number = -1;
 
   aboutToAppear(): void {
     this.syncAvatar();
@@ -195,8 +197,14 @@ export struct BotDetailsPage {
     if (this.modelOpen) {
       this.loadEfforts();
     }
-    // RN 的三个摘要都挂在 `team?.revision` effect 上：team 变了就重拉（manage.tsx:373/398/427）。
-    void this.loadSummaries();
+    // RN 的三个摘要都挂在 `team?.revision` effect 上（manage.tsx:373/398/427）。注意 ArkUI 的
+    // `@Monitor('store.team')` 在**每次 state 轮询**都会触发（applyState 每轮换新 team 对象），
+    // 所以必须按 revision 去重，否则每 15s 白打 3 个 RPC（memory-view / run-stats / schedules）。
+    const revision = this.store.team !== undefined ? this.store.team.revision : -1;
+    if (revision !== this.summariesRevision) {
+      this.summariesRevision = revision;
+      void this.loadSummaries();
+    }
   }
 
   private colors(): Palette {
@@ -745,6 +753,8 @@ export struct BotDetailsPage {
     .borderRadius(12)
     .border({ width: 0.5, color: this.colors().line })
     .backgroundColor(this.colors().card)
+    // RN `styles.dropdown` + 调用处 `marginTop: 14`：与上方页签留出呼吸间距。
+    .margin({ top: 14 })
     .opacity(this.busy ? 0.6 : 1)
     .accessibilityText('换到新的一段')
     .onClick(() => {
@@ -1077,6 +1087,8 @@ export struct BotDetailsPage {
         }
       }
       this.syncAvatar();
+      // 首屏直接拉一次摘要，并记下当时的 revision（避免紧随其后的 @Monitor 重复拉）。
+      this.summariesRevision = this.store.team !== undefined ? this.store.team.revision : -1;
       void this.loadSummaries();
       this.loadEfforts();
     })
