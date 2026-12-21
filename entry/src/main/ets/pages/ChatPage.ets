@@ -187,6 +187,10 @@ class ChatWindowCache {
   cursor: Object | undefined = undefined;
   /** 翻页游标（RN history.cursor）：与最新页的 cursor 分开存（D-112）。 */
   olderCursor: Object | undefined = undefined;
+  /** 已取回但未露出的更早消息（D-119 分页加载）：随窗口一起缓存，切回来不丢批。 */
+  olderQueue: ChatItem[] = [];
+  /** 是否已翻到最顶上（D-119）：随窗口缓存，切回来不再重新落章游标。 */
+  olderExhausted: boolean = false;
   /** 历史 epoch 的 head（RN history.head）：变了就把 older 清空（D-112）。 */
   historyEpoch: string | number | undefined = undefined;
   sessionId: string = '';
@@ -196,6 +200,28 @@ class ChatWindowCache {
 
 /** B-05：16 页 LRU（上游 `createChatCache(limit = 16)`）。 */
 const CHAT_CACHE: ChatCache<ChatWindowCache> = new ChatCache<ChatWindowCache>(16);
+
+/**
+ * D-119：每次上滑露出的更早消息条数。host 一页可能是一整个 part，整页一次铺进
+ * LazyForEach 会重排几十上百行、主线程卡顿；按批露既保住手感，也让「上滑慢慢往前翻」
+ * 的节奏和 RN 的窗口化渲染（windowSize 11 / maxToRenderPerBatch 10）一致。
+ */
+const OLDER_CHUNK: number = 12;
+
+/** 一次「加载更早」最多连读几个空段（换段留下的空 part 会一页一页往后退）。 */
+const OLDER_HOP_LIMIT: number = 8;
+
+/** 游标是否原地不动（host 对同一个游标回了同一个游标 = 再读也没有新内容）。 */
+function sameCursor(a: Object | undefined, b: Object | undefined): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch (error) {
+    return false;
+  }
+}
 
 function loadChatWindow(key: string): ChatWindowCache | undefined {
   // 命中即提升为最近使用（LRU）。
@@ -388,6 +414,24 @@ export struct ChatPageInternal {
    * 于是同一批行被反复插进 `older` —— 表现为同一条消息渲染两遍。
    */
   private olderCursor: Object | undefined = undefined;
+  /**
+   * 是否已经翻到最顶上（D-119）。上游用 `cursor: null` 表示「读到底」，而 `undefined` 表示
+   * 「还没记过游标」；我们的 Parse 把 null 折叠成 undefined（ArkTS 的 `Object` 不收 null），
+   * 两种状态就混了 —— 刷新会把「已到底」重新落章成最新页游标，「加载更早」于是又开始循环
+   * 重读同一页。这里单独记一个「到底」的标记，刷新不再落章。
+   */
+  private olderExhausted: boolean = false;
+  /**
+   * 已从 host 取回、但还没露出的更早消息（D-119 分页加载）。
+   *
+   * host 一页可能是一整个 part（几十上百条），一次全铺进列表会卡住主线程 —— 走查反馈
+   * 「点了加载更早，消息出来很慢」。这里把整页先排队，每次上滑只露最近的一批
+   * （`OLDER_CHUNK`），露完再露更早的；队列空了才回落到「再发一次 RPC」。
+   * 顺序与时间一致（旧 → 新），露出时从**队尾**取（离当前可见消息最近的那批先露）。
+   */
+  @Local olderQueue: ChatItem[] = [];
+  /** 视口最上面那条 **消息行** 的下标（`onScrollIndex` 回填，露出更早消息时锚住视口用）。 */
+  private firstVisibleIndex: number = -1;
   /** 历史 epoch 的 head（RN `history.head`）：变了说明窗口作废，`older` 必须清空。 */
   private historyEpoch: string | number | undefined = undefined;
   @Local sessionId: string = '';
@@ -624,6 +668,11 @@ export struct ChatPageInternal {
     this.olderCursor = cached !== undefined
       ? (cached.olderCursor !== undefined ? cached.olderCursor : cached.cursor)
       : undefined;
+    this.olderQueue = cached !== undefined && cached.olderQueue !== undefined
+      ? cached.olderQueue.slice()
+      : [];
+    this.olderExhausted = cached !== undefined && cached.olderExhausted === true;
+    this.firstVisibleIndex = -1;
     this.historyEpoch = cached !== undefined ? cached.historyEpoch : undefined;
     this.pageRead = cached !== undefined ? cached.pageRead : 0;
     this.sessionId = cached !== undefined ? cached.sessionId : '';
@@ -832,9 +881,11 @@ export struct ChatPageInternal {
           && this.historyEpoch !== nextHead;
         if (headChanged) {
           this.older = [];
+          this.olderQueue = [];
           this.loadingOlder = false;
           this.olderCursor = next.cursor;
-        } else if (this.olderCursor === undefined) {
+          this.olderExhausted = false;
+        } else if (this.olderCursor === undefined && !this.olderExhausted) {
           // RN `refreshChatHistory` 只在没记过游标时落章：刷新不能覆盖翻页游标。
           this.olderCursor = next.cursor;
         }
@@ -960,6 +1011,8 @@ export struct ChatPageInternal {
     window.pageItems = this.pageItems;
     window.cursor = this.cursor;
     window.olderCursor = this.olderCursor;
+    window.olderQueue = this.olderQueue;
+    window.olderExhausted = this.olderExhausted;
     window.historyEpoch = this.historyEpoch;
     window.sessionId = this.sessionId;
     window.pageRead = this.pageRead;
@@ -1048,9 +1101,16 @@ export struct ChatPageInternal {
   /**
    * RN `Chat.tsx:343-363` 的 `loadMore`：向上翻到头再读一页更早的；
    * `older` 与最新页分开存，refresh 不冲掉它。
+   *
+   * D-119 分页加载（走查反馈「点了加载更早，消息出来很慢」）：host 一页往往是一整个
+   * part，一次全铺进 List 会让 LazyForEach 重排几十上百行、主线程卡住。所以：
+   * 1. 队列里还有已取回未露出的 → **只露一批**，不发 RPC（近即时）；
+   * 2. 队列空了才发一次 RPC，取回后**先露最近的一批**（紧挨当前可见内容的那批），
+   *    其余继续排队，用户继续上滑再露更早的；
+   * 3. 队列空且游标也空（`hasOlder()` 为假）→ 顶部「加载更早」消失，到此为止。
    */
   private async loadOlder(force: boolean = false): Promise<void> {
-    if (this.loadingOlder || this.olderCursor === undefined || this.chatId.length === 0) {
+    if (this.loadingOlder || this.chatId.length === 0) {
       return;
     }
     // v0.4.15（RN `Chat.tsx:1121`）：空的新段保持为空，自动滚到顶不把上一段填进来 ——
@@ -1058,24 +1118,111 @@ export struct ChatPageInternal {
     if (!force && this.pageItems.length === 0 && this.older.length === 0) {
       return;
     }
+    // 1. 队列先露一批：不发 RPC，出图即时。
+    if (this.olderQueue.length > 0) {
+      this.revealOlderChunk();
+      return;
+    }
+    if (this.olderCursor === undefined || this.olderExhausted) {
+      return;
+    }
     this.loadingOlder = true;
+    const chat = this.chatId;
     try {
       // D-112：只认翻页游标（`olderCursor`），它由 `loadOlder` 自己推进，
       // 刷新不会把它复位 —— 否则每轮都重读同一段，`older` 里叠出重复行。
-      const page = await this.readChat(this.kind, this.chatId, this.olderCursor);
-      if (page.items.length > 0) {
-        this.older = page.items.concat(this.older);
-        this.rebuildItems();
+      //
+      // 空段（换段后还没说话的 part）在 host 那边是一页空数组 + 游标退一段
+      // （`parts.js:partPage` 的 `index > 0 ? {part: index - 1} : null`）。只读一次会
+      // 「点了没反应」，得连点好几下才见到消息 —— 这里连着读到有内容或到顶为止
+      // （`OLDER_HOP_LIMIT` 兜底，避免病态数据下一直空转到超时）。
+      let hops = 0;
+      while (this.olderQueue.length === 0 && this.olderCursor !== undefined
+        && hops < OLDER_HOP_LIMIT && this.chatId === chat) {
+        const requested: Object | undefined = this.olderCursor;
+        const page: ChatPageModel = await this.readChat(this.kind, this.chatId, requested);
+        hops += 1;
+        this.olderCursor = page.cursor;
+        if (page.items.length > 0) {
+          // 取回的一页按时间序（旧 → 新）整页入队；露出从队尾取。
+          this.olderQueue = page.items.concat(this.olderQueue);
+          break;
+        }
+        if (this.olderCursor === undefined || sameCursor(requested, this.olderCursor)) {
+          break;
+        }
+      }
+      this.loadingOlder = false;
+      if (this.chatId !== chat) {
+        return;
+      }
+      if (this.olderQueue.length > 0) {
+        this.revealOlderChunk();
+      } else {
+        // 读到顶（或游标原地打转）：记「到底」，`hasOlder()` 随即为假、按钮消失；
+        // 刷新也不再把它落章回最新页游标（否则「加载更早」会反复冒出来）。
+        this.olderExhausted = true;
         this.saveWindow();
       }
-      this.olderCursor = page.cursor;
     } catch (failure) {
       // H-14：上翻失败不再静默吞掉，转成输入框上方的一行提示（行内兜底，不白屏）。
       this.fileError = failure instanceof Error ? failure.message : '加载更早消息失败';
       this.loadingOlder = false;
+    }
+  }
+
+  /**
+   * 从 `olderQueue` 队尾取一批（离当前可见消息最近的更早消息）插到 `older` 前面，
+   * 重建列表并把视口锚回原来那条消息（RN `maintainVisibleContentPosition`）。
+   */
+  private revealOlderChunk(): void {
+    const total = this.olderQueue.length;
+    if (total === 0) {
       return;
     }
-    this.loadingOlder = false;
+    const take = total > OLDER_CHUNK ? OLDER_CHUNK : total;
+    const from = total - take;
+    const chunk = this.olderQueue.slice(from);
+    this.olderQueue = this.olderQueue.slice(0, from);
+    const anchor = this.topVisibleKey();
+    this.older = chunk.concat(this.older);
+    this.rebuildItems();
+    this.saveWindow();
+    this.restoreAnchor(anchor);
+    // 内容还不足一屏（露完仍在列表底部）：接着露，别让用户对着半屏空白往上拖。
+    setTimeout(() => {
+      if (this.olderQueue.length > 0 && this.scroller.isAtEnd()) {
+        this.revealOlderChunk();
+      }
+    }, 48);
+  }
+
+  /** 当前视口最上面那条消息的行键（露出更早消息前后用来锚住视口）。 */
+  private topVisibleKey(): string {
+    const index = this.firstVisibleIndex;
+    const item = index >= 0 && index < this.rowKeys.length ? this.rowKeys[index] : '';
+    return item;
+  }
+
+  /**
+   * 把视口锚回 `key` 那一条（露出更早消息后内容整体下移，不锚会「跳」到老消息）。
+   * LazyForEach 的新数据要下一帧才就位，所以延一帧再滚。
+   */
+  private restoreAnchor(key: string): void {
+    if (key.length === 0) {
+      return;
+    }
+    setTimeout(() => {
+      const index = this.rowKeys.indexOf(key);
+      if (index < 0) {
+        return;
+      }
+      try {
+        this.scroller.scrollToIndex(index + this.topRowCount(), false, ScrollAlign.START);
+      } catch (error) {
+        // 行还在懒加载窗口外：这次不锚，用户继续上滑时再对。
+      }
+    }, 16);
   }
 
   private clearStickTimers(): void {
@@ -2039,9 +2186,18 @@ export struct ChatPageInternal {
     return ref;
   }
 
-  /** RN `Chat.tsx:1134` 的 `hasOlder`：最新页游标非空即可再往上读。 */
+  /**
+   * RN `Chat.tsx:1134` 的 `hasOlder`：还能往上读就不显示「已到顶」。
+   *
+   * D-119 分页：队列里还有已取回未露出的，或翻页游标还没走到底 —— 两者都算「有更早」。
+   * 上游把 `pageState.cursor` 换成翻页游标（`loadMore` 里 `cursor: next.cursor`），
+   * 所以「读到底」= 游标为 null；我们的翻页游标就是 `olderCursor`。
+   */
   private hasOlder(): boolean {
-    return this.cursor !== undefined;
+    if (this.olderQueue.length > 0) {
+      return true;
+    }
+    return this.olderCursor !== undefined && !this.olderExhausted;
   }
 
   /** 顶部「加载更早」行（RN `ListFooterComponent` 的 Pressable）：有更早且不在加载中才显示。 */
@@ -3059,6 +3215,9 @@ export struct ChatPageInternal {
             // 近底判定（RN `isNearEnd`：offset ≤ 80；onScrollIndex 近似，
             // 04 台账）：最后一行落在列表总长倒数第二行以内即视为贴底。
             this.nearEnd = last >= this.listChildCount() - 2;
+            // D-119：记下视口最上面那条消息行 —— 露出更早消息后靠它把视口锚回去。
+            const itemIndex = first - this.topRowCount();
+            this.firstVisibleIndex = itemIndex >= 0 && itemIndex < this.rowKeys.length ? itemIndex : -1;
           })
         }
 
