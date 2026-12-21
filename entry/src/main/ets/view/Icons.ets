@@ -271,6 +271,60 @@ export struct IconClose {
   }
 }
 
+/** 左箭头（RN `ChevronLeftIcon`，20×20 描边 1.6）：Bot 详情页头部返回钮。 */
+const CHEVRON_LEFT_PATH: string = 'M12.5 4.5L7 10l5.5 5.5';
+
+@ComponentV2
+export struct IconChevronLeft {
+  @Param markSize: number = 20;
+  @Param color: string = '#586071';
+
+  build() {
+    StrokeIcon({ cmds: CHEVRON_LEFT_PATH, markSize: this.markSize, color: this.color, viewBox: 20, strokeUnits: 1.6 })
+  }
+}
+
+/** 右箭头（RN `ChevronRightIcon`）：记忆摘要卡右侧。 */
+const CHEVRON_RIGHT_PATH: string = 'M7.5 4.5L13 10l-5.5 5.5';
+
+@ComponentV2
+export struct IconChevronRight {
+  @Param markSize: number = 20;
+  @Param color: string = '#586071';
+
+  build() {
+    StrokeIcon({ cmds: CHEVRON_RIGHT_PATH, markSize: this.markSize, color: this.color, viewBox: 20, strokeUnits: 1.6 })
+  }
+}
+
+/** 下箭头（RN model-menu 的 `ChevronDownIcon`，20×20 描边 1.8）：模型触发卡右侧。 */
+const CHEVRON_DOWN_PATH: string = 'M5.5 8l4.5 4.5L14.5 8';
+
+@ComponentV2
+export struct IconChevronDown {
+  @Param markSize: number = 14;
+  @Param color: string = '#586071';
+
+  build() {
+    StrokeIcon({ cmds: CHEVRON_DOWN_PATH, markSize: this.markSize, color: this.color, viewBox: 20, strokeUnits: 1.8 })
+  }
+}
+
+/** 齿轮（RN `GearIcon`，两条 path、20×20 描边 1.5）：Bot 详情页头部「编辑 Bot」钮。 */
+const GEAR_PATHS: string =
+  'M10 7.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z ' +
+    'M7.85 4.4l.29-1.87a7.7 7.7 0 0 1 3.72 0l.29 1.87a6 6 0 0 1 1.63.94l1.76-.69a7.7 7.7 0 0 1 1.86 3.23l-1.47 1.18a6 6 0 0 1 0 1.88l1.47 1.18a7.7 7.7 0 0 1-1.86 3.23l-1.76-.69a6 6 0 0 1-1.63.94l-.29 1.87a7.7 7.7 0 0 1-3.72 0l-.29-1.87a6 6 0 0 1-1.63-.94l-1.76.69a7.7 7.7 0 0 1-1.86-3.23l1.47-1.18a6 6 0 0 1 0-1.88L2.6 7.88a7.7 7.7 0 0 1 1.86-3.23l1.76.69a6 6 0 0 1 1.63-.94z';
+
+@ComponentV2
+export struct IconGear {
+  @Param markSize: number = 18;
+  @Param color: string = '#586071';
+
+  build() {
+    StrokeIcon({ cmds: GEAR_PATHS, markSize: this.markSize, color: this.color, viewBox: 20, strokeUnits: 1.5 })
+  }
+}
+
 /** 置顶图钉（RN `PinMarkIcon`，实心、整体顺时针 45°）。 */
 const PIN_PATHS: string =
   'M8 2.5h4a.9.9 0 0 1 0 1.8h-.4v4.1c0 1.4 1.1 2.6 2.6 3.1l.7.3v1.5H5.1v-1.5l.7-.3' +

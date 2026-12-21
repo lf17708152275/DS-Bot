@@ -2401,3 +2401,31 @@ activity 键消失 / botTails 键消失 / work 清空 / 未带字段保留 / 全
 
 **未覆盖**：主栈（Chat/BotDetails 等 `navStack` 路由页）不受影响——它们不是 sheet 根页；若后续新增 `openSheet` 路由，根页必须带 `.onBackPressed`（已在 08 清单 G 组提示）。
 
+### D-119：Bot 详情页按 RN v0.4.15 `manage.tsx:BotDetails` 1:1 重写
+
+**范围**：`pages/mgmt/BotDetailsPage.ets`（原为 v0.4.12 批的 MgmtCard/MgmtRow 风格「重写页」，与上游差异随批次累积：固定三档权限、无模型触发卡、无内联思考档位、用量读错端点、头部是「‹/编辑」文字钮、多了主成员/私密徽章等）。入口不变：会话页顶部标题胶囊/头像 → `BotDetails`。
+
+**对齐**（RN `manage.tsx:217-307` + `model-menu.tsx` 触发卡/EffortBar）：
+
+1. **头部**：两个 40×40 圆钮（hairline 描边、card 底）——左 `ChevronLeftIcon`(20/ink2) 返回、右 `GearIcon`(18/ink2) 进「编辑 Bot」；去掉居中标题与「编辑」文字钮。四个图标按上游 path 数据补进 `view/Icons.ets`（`IconChevronLeft/Right/Down` + `IconGear`，走 D-110 的 scalePathCommands+pathCenterShift 管线）。
+2. **身份区**：头像 64、ring=页面底色（RN `ring={p.main}`）；名字 18 + 角色 caption 用 `sub`（RN `p.ink3`）；**删除**鸿蒙自加的「主成员/私密」徽章（上游没有）。
+3. **页签**：Details/Browser 改居中、`minWidth 64`、高 32、radius 8（原为铺满整行）。
+4. **换段卡**：「开始新段」→ 上游 zh 词典的「**换到新的一段**」；dropdown 卡单行文字、无 chevron、busy 0.6。
+5. **模型块**：`DetailTitle`（caption/ink2/上18下8，非 Section 大写小标）+ 触发卡（模型名 w500 + `provider` 副标题 + `ChevronDownIcon`，minHeight 52 radius 12）；无模型时下方提示「选好模型，{name} 就能开工了。」；当前模型带档位时渲染**内联思考强度条**（`思考强度` + `默认` + 当前档 accent + `↺` 回默认 + 离散 Slider；松手提交 `update-bot {effort|null}`，失败打回预览并 bump reset —— 对齐 `EffortBar.commit/saveEffort`）。
+6. **权限**：弃用固定三档（D-010 遗留），改读 `team.permissions.options`（host 目录早已解析进状态，`Parse.ets:parsePermissionPreset`）——RN `PermissionPicker` 全语义：>3 档换两列（48% 宽、可两行）、`danger-full-access` 文字用 danger 色、选中 card 底 w500、禁用 0.45；`saved = bot.permission ?? defaultPreset`；`pickPreset` 语义（完全权限先 `confirmDanger`：「使用完全权限？/直接修改文件并运行命令，不再询问。」）；禁用态 = `hello.readOnly || team.readOnly`。
+7. **`team.readOnly` 补进状态**（RN `connection.ts:184`，原因串、null 折不写）：`RawTeam.readOnly` + `TeamState.readOnly?: string` + merge；此前只有 `hello.readOnly` 布尔。
+8. **工作文件夹**：DetailTitle「工作文件夹」（原「工作目录」）+ dropdown 卡（名 + `⌄`）。
+9. **指令**：无指令时显示上游同款英文原文 `Add instructions in Bot settings`（上游词典无 zh 词条，Android 上也是英文；D-119 残留登记）——原为自译「在成员设置里添加指令」。
+10. **记忆摘要**：dropdown 卡 = `{count} 条`/`还没有保存内容`/`加载中…` + 右侧「管理」+ `ChevronRightIcon`（原为「N 条记忆/还没有保存任何记忆/记忆读取失败」）；失败保持「加载中…」与 RN `.catch(() => {})` 一致。
+11. **用量摘要**：数据源从 `usage-summary.day` 改为 **`run-stats.tokenUsage` 四桶**（RN 同款）；新增 `RunTokenUsage` 模型 + parse；文案同格式 `{tokens} tok · 缓存命中 {hit}%`；为 0 整块隐藏。
+12. **定时任务摘要**：只取前 3 条（原全量）；空态文案改 RN zh「还没有定时任务，去添加」/「在设置的插件页启用「自动化任务」。」（原四因细分文案保留在 `SchedulesPage.statusHint`，本页用 RN 汇总语义）；标题 `定时任务` / `定时任务 · N`。
+13. **摘要刷新**：RN 三个摘要挂在 `team?.revision` effect 上 → `onTeamChanged` 里重拉 `loadSummaries()`。
+14. **工程手法**：可点击下拉卡收成文件内组件 `DetailDropdown`（`@BuilderParam` 尾随闭包）——@Builder 的函数参数在 build 里不可调用、@Builder 也不能链属性（00 台账同坑）；删掉死代码 `PERMISSION_OPTIONS`/`modelGroups`/`effortOptions`/`pickModel`/`modelLabel`/`effortLabel`（D-041 纪律）。
+
+**有意差异（🔵/残留）**：① 模型面板仍是 `ModelMenu` 全屏面板（J-04 既定，RN 为底部滑出 sheet）；② 本机 CLI agent 触发卡不画 `AgentMark` 徽标（本机 agent 图标库未移植）；③ 头像 `pokeable`（戳一戳/抚摸动效）不移植（依赖 LiveMark 动效能力，D-077 系）；④ 思考档位用 ArkUI `Slider`（离散停点、松手提交）近似 RN 自绘拖拽轨。
+
+**验证**：`arkts_check` 0 error；主包/ohosTest 包 BUILD SUCCESSFUL；`aa test` 196/196；模拟器实测页面结构逐段对齐（`details_v0415.png` + `ui layout`：圆钮×2 / 头像+名字+角色 / 页签 / 换段卡 / 模型触发卡（DeepSeek-V4.1-Flash · DeepSeek Account）/ 思考强度条（默认+High+滑杆）/ 权限四档两列 / 工作文件夹卡 / 英文指令链接 / 记忆…）。
+
+**未覆盖**：权限目录为空（`permissions=null`）时整块隐藏 —— 未在无目录的 host 上实测；完全权限确认弹窗真机点击路径待走查（逻辑与 MemoryPage 同款 `showAlertDialog`）。
+
+

@@ -652,6 +652,19 @@ export class ContextPressure {
 export class RunStats {
   sessionStats: SessionStats | undefined = undefined;
   contextPressure: ContextPressure | undefined = undefined;
+  /**
+   * v0.4.15（RN `manage.tsx:UsageSummary`）：`tokenUsage` 四桶 —— 输入（未缓存/缓存读/缓存写）+ 输出。
+   * host 未给（非本机 agent 等）时 undefined，用量摘要行整体隐藏。
+   */
+  tokenUsage: RunTokenUsage | undefined = undefined;
+}
+
+/** `run-stats.tokenUsage` 的四个桶（RN `UsageSummary` 的解构字段，v0.4.15）。 */
+export class RunTokenUsage {
+  uncachedInputTokens: number = 0;
+  cacheReadTokens: number = 0;
+  cacheWriteTokens: number = 0;
+  outputTokens: number = 0;
 }
 
 // ---------------------------------------------------------------- 网络应答（L2）
@@ -1289,6 +1302,12 @@ export class TeamState {
    * （merge 保留上一份）；电脑端给 `null` 时也不写，页面回退到固定预设。
    */
   permissions?: PermissionPreset;
+  /**
+   * v0.4.15（RN `connection.ts:184` `team.readOnly`）：主机只读的**原因串**；
+   * `undefined` = 本次没带（merge 保留），null 折成不写（RN 的 null 同样 falsy）。
+   * 与 `hello.readOnly`（布尔）并存：前者带原因、随 state 走，后者是握手期的布尔。
+   */
+  readOnly?: string;
   /** 附件大小上限（RN `connection.ts:214` `team.imageLimits`）；`undefined` = 没带，merge 保留。 */
   imageLimits?: ImageLimits;
 }

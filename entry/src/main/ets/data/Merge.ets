@@ -102,6 +102,7 @@ export function mergeTeamState(prev: TeamState | undefined, next: TeamState): Te
   merged.version = mergeBlock(prev.version, next.version);
   // 权限三档目录（RN `manage.tsx:233`）：没带就保留上一份，带了就整块替换。
   merged.permissions = mergeBlock(prev.permissions, next.permissions);
+  merged.readOnly = mergeBlock(prev.readOnly, next.readOnly);
   // 附件大小上限（RN `connection.ts:214` `team.imageLimits`）：没带保留，带了整块替换。
   merged.imageLimits = mergeBlock(prev.imageLimits, next.imageLimits);
 

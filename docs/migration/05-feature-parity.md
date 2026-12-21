@@ -22,7 +22,7 @@
 | 安卓版本号来源 | `ds-bot/package.json` 的 `version` | `mobile/app.config.js` 读取它，不读 `mobile/package.json` 的 `0.1.0` |
 | 安卓 versionCode 算法 | `((major*1000+minor)*1000+patch)*100 + (pre ?? 99)` | `0.4.7` → `400799`；预发布 `0.4.0-rc.1` → `400000 + 1` |
 | 鸿蒙版本号 | **`0.4.15` / `401599`** | 2026-12-21 对齐 v0.4.15（D-113）；`AppScope/app.json5` |
-| 鸿蒙代码水位 | 149 个 `.ets` / 67597 行（非空行）/ 28 条路由 / 196 个单测（49 文件） | 2026-12-21 v0.4.15 批 + D-117/D-118 实测 |
+| 鸿蒙代码水位 | 149 个 `.ets` / 67899 行（非空行）/ 28 条路由 / 196 个单测（49 文件） | 2026-12-21 v0.4.15 批 + D-117~D-119 实测 |
 
 ### 1.1 基线历史（只追加，不覆盖）
 
@@ -223,7 +223,7 @@ git show HEAD:ds-bot/package.json | grep '"version"'
 | F-04 | 图片头像与回退链 | `team/photos.ts`、`avatar-photo.ts` | `view/Avatar.ets` | 🟡 | 首字母/色块可用；**`avatars:'ref'` 未走 `image` 取图**（L1-20） | 0.4.7 | v2.8 |
 | F-05 | 新建 Bot | `screens/manage.tsx:NewBot` | `pages/mgmt/BotNewPage.ets` | ✅ | 走查；名字/形象/颜色/模型/指令 | 0.4.7 | v3.0 |
 | F-06 | 编辑 Bot | `manage.tsx:BotEdit` | `pages/mgmt/BotEditPage.ets` | ✅ | 走查；分组顺序已对齐 | 0.4.7 | v2.8 |
-| F-07 | Bot 详情 | `manage.tsx:BotDetails` | `pages/mgmt/BotDetailsPage.ets` | ✅ | 走查；模型/档位菜单在页内 | 0.4.7 | v2.8 |
+| F-07 | Bot 详情 | `manage.tsx:BotDetails` | `pages/mgmt/BotDetailsPage.ets` | ✅ | 走查；模型/档位菜单在页内。**D-119（v0.4.15）**：按上游 1:1 重写 —— 圆钮头部（返回/齿轮）、host 权限目录四档（`team.permissions.options` + confirmDanger + `team.readOnly` 补进状态）、模型触发卡 + 内联思考强度滑杆、换段卡（换到新的一段）、工作文件夹下拉卡、记忆/用量/定时任务摘要（用量改读 `run-stats.tokenUsage`，前 3 条任务）；`arkts_check` 0 错 + 196 用例 + 模拟器逐段对齐 | 0.4.7 | v2.8 / D-119 |
 | F-08 | 删除/复制/设主 Bot | `manage.tsx` | `BotDetailsPage`、`BotEditPage` | ✅ | 端点全有调用点；逐链路真机待补 | 0.4.7 | v2.8 |
 | F-09 | 新建群聊 | `manage.tsx:NewGroup` | `pages/mgmt/GroupNewPage.ets` | ✅ | 走查；成员圆形勾选 | 0.4.7 | v3.0 |
 | F-10 | 群详情 | `manage.tsx:GroupDetails` | `pages/mgmt/GroupDetailsPage.ets` | ✅ | 走查；空公告居中、成员行无箭头 | 0.4.7 | v2.8 |

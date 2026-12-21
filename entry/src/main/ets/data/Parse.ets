@@ -15,7 +15,7 @@ import {
   FolderCrumb, FolderEntry, FolderList, FolderListEntry, FoldersInfo, Hello, ImageBlob, ImageLimits, Inbox, InboxCounts, InboxItem,
   LearningEdit, LearningProposal, MailAttachment, MailRequest, MemoryAskView, MemoryEntryView, MemoryPlaceView,
   MemorySummaryView, MemoryView, ModelRef, NoticeEntry, NoticesPage, Question,
-  QuestionOption, PermissionOption, PermissionPreset, Room, RunStats, SecretRequest, SecretView, SessionStats, ShownView, SideChat, StageUploadAck, TextFile,
+  QuestionOption, PermissionOption, PermissionPreset, Room, RunStats, RunTokenUsage, SecretRequest, SecretView, SessionStats, ShownView, SideChat, StageUploadAck, TextFile,
   ScheduleTaskView, SchedulesView, UpdateCheck, UpdateInfo,
   ProviderItemView, ProviderModelView, ProviderOptionView, ProvidersView,
   UsageModelRef, UsageModelTotals, UsageOwner, UsageRow, UsageSummary, UsageTotals, UsageView, WaitingState, WorkBot,
@@ -65,6 +65,8 @@ interface RawTeam {
   prefs?: Object;
   /** 权限三档目录（`channel.js:480`；电脑端没有预设时给 `null`）。 */
   permissions?: Object;
+  /** v0.4.15（RN `connection.ts:184`）：主机只读原因串（null = 非只读）。 */
+  readOnly?: string;
   /** 附件大小上限（RN `connection.ts:214` 的 `team.imageLimits`）。 */
   imageLimits?: Object;
 }
@@ -1195,6 +1197,17 @@ export function parseRunStats(raw: Object): RunStats {
     parsed.pressureTokens = readNum(at(p, 'pressureTokens'));
     parsed.contextWindow = readNum(at(p, 'contextWindow'));
     stats.contextPressure = parsed;
+  }
+  // v0.4.15（RN `manage.tsx:UsageSummary`）：tokenUsage 四桶；缺失 = host 没给，摘要行隐藏。
+  const tokenUsage = at(r, 'tokenUsage');
+  if (tokenUsage !== undefined && isRecord(tokenUsage)) {
+    const t = asRecord(tokenUsage);
+    const usage = new RunTokenUsage();
+    usage.uncachedInputTokens = readNum(at(t, 'uncachedInputTokens'));
+    usage.cacheReadTokens = readNum(at(t, 'cacheReadTokens'));
+    usage.cacheWriteTokens = readNum(at(t, 'cacheWriteTokens'));
+    usage.outputTokens = readNum(at(t, 'outputTokens'));
+    stats.tokenUsage = usage;
   }
   return stats;
 }
@@ -2346,6 +2359,11 @@ export function parseTeamState(raw: Object): TeamState | undefined {
   // 权限三档目录：`null` / 缺失都不写（页面回退固定预设，merge 保留上一份）。
   if (data.permissions !== undefined && data.permissions !== null && isRecord(data.permissions as Object)) {
     state.permissions = parsePermissionPreset(data.permissions as Object);
+  }
+  // v0.4.15（RN `connection.ts:184`）：只读原因串；null / 缺省 / 非字符串 → 不写（merge 保留）。
+  const readOnlyRaw = data.readOnly;
+  if (typeof readOnlyRaw === 'string') {
+    state.readOnly = readOnlyRaw as string;
   }
   // 附件大小上限（RN `connection.ts:214` `team.imageLimits`）：缺失不写（merge 保留）。
   if (data.imageLimits !== undefined && isRecord(data.imageLimits as Object)) {

@@ -1,33 +1,31 @@
-﻿// 成员详情页 —— RN `mobile/src/screens/manage.tsx:214-285` 的 `BotDetails` 重写。
+﻿// 成员详情页 —— RN `mobile/src/screens/manage.tsx:217-307` 的 `BotDetails`（v0.4.15）1:1 重写（D-119）。
 //
-// 这是「重写」不是转译：RN 用 ScrollView + 一组 DetailTitle/Pressable 拼的桌面端详情抽屉，
-// 这里换成 ArkUI 声明式结构（Column + Scroll + MgmtUI 卡片），区块顺序与语义保持一致。
+// 桌面端详情抽屉（details-drawer.js）的移植：头部两个圆钮（返回 / 齿轮进「编辑 Bot」），
+// 内容 = 头像 → 名字/角色 → Details|Browser 页签 → 换段 → 模型（触发卡 + 内联思考档位滑杆）
+// → 权限（host 目录）→ 工作文件夹 → 指令 → 记忆摘要 → 用量摘要 → 定时任务摘要。
 //
-// 端点：`update-bot` / `set-main` / `bot-capability` / `delete-bot` / `memory-view` /
-// `usage-summary` / `schedules` / `efforts`（全部走 `store.mgmt.*`，见 data/api/MgmtApi.ets）。
+// 端点：`update-bot` / `new-part` / `memory-view` / `run-stats` / `schedules` / `efforts`。
 //
-// 与 RN 的已知差异（详见 docs/migration/06-batch2-bots.md）：
-//   1. `team.permissions.options` 未进鸿蒙侧 TeamState → 权限预设改用 DSH 的三个固定预设；
-//   2. `run-stats` 的 `tokenUsage` 未进 `RunStats` → 用量行改读 `usage-summary` 的当日合计；
-//   3. `bot-capability` 的能力库来自 `team.capabilities`；状态来自 `capabilityStatusesByBot`；
-//   4. 模型选择用页内展开面板代替 RN 的底部 Sheet（ArkUI 侧没有跨页 Sheet 容器）；
-//   5. 思考档位用分段控件代替 RN 的滑杆：模型没点名默认档时段首多一档「默认」，
-//      选它发 `effort: null`（`roster.js:954` 的判空是 `null || ''`，发空串不算回默认）。
+// 与 RN 的已知差异（详见 docs/migration/04 D-119 残留）：
+//   1. RN 的模型面板是底部滑出的 Modal sheet；鸿蒙沿用既有 `ModelMenu` 全屏面板（J-04 既定适配）；
+//   2. RN 触发卡对本机 CLI agent 显示 AgentMark 徽标；鸿蒙不画（本机 agent 图标库未移植）；
+//   3. RN 头像 `pokeable`（戳一戳/抚摸动效）不移植 —— 依赖 LiveMark 动效能力（D-077 系）；
+//   4. 思考档位滑杆用 ArkUI `Slider`（离散停点、松手提交）近似 RN 的自绘拖拽轨；
+//   5. `Add instructions in Bot settings` 上游词典无 zh 词条，Android 上同样显示英文原文，这里保持一致。
 
 import { AppState } from '../../common/AppState';
 import { TeamStore } from '../../data/TeamStore';
 import { ApiError } from '../../data/api/Rpc';
 import {
-  Bot, EffortChoice, EffortsView, MemoryView, ModelRef, SchedulesView,
-  UsageSummary, UsageTotals
+  Bot, EffortChoice, EffortsView, MemoryView, ModelRef, PermissionOption,
+  RunStats, SchedulesView, ScheduleTaskView
 } from '../../data/Models';
-import { FontSize, Palette, Radius, Space } from '../../common/Theme';
+import { effortStops, EffortStop, Reasoning, ReasonItem } from '../../data/ModelPicker';
+import { FontSize, Palette, Space } from '../../common/Theme';
 import { AvatarView, storedShape, storedColor } from '../../view/Avatar';
 import { lookColor, lookShape } from '../../common/Characters';
 import { botMarkState } from '../../data/WorkMarks';
-import {
-  MgmtCard, MgmtDivider, MgmtRow, MgmtSectionTitle, MgmtSegmented, SegOption
-} from '../../view/MgmtUI';
+import { IconChevronDown, IconChevronLeft, IconChevronRight, IconGear } from '../../view/Icons';
 import { ModelMenu } from '../../view/ModelMenu';
 
 /** 路由参数（ADR-5 的 `BotRouteParam{botId}`）。放本页避免为一个参数改 data 层。 */
@@ -74,29 +72,12 @@ export class BotBrowserRouteParam {
   botId: string = '';
 }
 
-/** DSH 的三个权限预设（RN `PRESET_LABELS`，`team.permissions.options` 未进 state）。 */
-const PERMISSION_OPTIONS: SegOption[] = [
-  new SegOption('read-only', '只读'),
-  new SegOption('workspace-write', '工作区'),
-  new SegOption('danger-full-access', '完全访问')
-];
-
-/** 模型分组的展示单元。 */
-class ModelGroup {
-  key: string = '';
-  label: string = '';
-  models: ModelRef[] = [];
-}
-
 function refProvider(ref: string): string {
   const cut = ref.indexOf('/');
   return cut > 0 ? ref.substring(0, cut) : ref;
 }
 
 function folderNameOf(path: string): string {
-  if (path.length === 0) {
-    return '';
-  }
   let p = path;
   while (p.length > 1 && (p.charAt(p.length - 1) === '/' || p.charAt(p.length - 1) === '\\')) {
     p = p.substring(0, p.length - 1);
@@ -108,6 +89,7 @@ function folderNameOf(path: string): string {
   return name.length > 0 ? name : p;
 }
 
+/** RN `manage.tsx` 的 `formatTokens`：`1.2M` / `34.5K` / 整数。 */
 function formatTokens(count: number): string {
   if (count >= 1000000) {
     return (count / 1000000).toFixed(1) + 'M';
@@ -116,6 +98,56 @@ function formatTokens(count: number): string {
     return (count / 1000).toFixed(1) + 'K';
   }
   return String(count);
+}
+
+/** RN `PRESET_LABELS`（`manage.tsx:310`）：目录项没有更好名字时的兜底译名。 */
+const PRESET_LABELS: Map<string, string> = new Map<string, string>([
+  ['read-only', '仅可查看'],
+  ['workspace-write', '工作区内修改'],
+  ['danger-full-access', '完全权限'],
+  ['review', '替我审批']
+]);
+
+function presetLabel(option: PermissionOption): string {
+  const known = PRESET_LABELS.get(option.value);
+  return known !== undefined ? known : (option.name.length > 0 ? option.name : option.value);
+}
+
+/**
+ * RN `styles.dropdown`：可点击的单行下拉卡（minHeight 48、radius.card=12、hairline 描边、
+ * paddingH 14）。收成组件是因为 @Builder 的函数参数在 build 里不可调用、也不能链属性
+ * （00 台账 D-037 同坑）；内容走 `@BuilderParam` 尾随闭包。
+ */
+@ComponentV2
+struct DetailDropdown {
+  @Param app: AppState = AppState.instance;
+  @Param minHeight: number = 48;
+  @Param vPad: number = 0;
+  @Param a11y: string = '';
+  @Param onCardClick: () => void = () => undefined;
+  @BuilderParam content: () => void;
+
+  build() {
+    Row({ space: 8 }) {
+      Column() {
+        this.content()
+      }
+      .alignItems(HorizontalAlign.Start)
+      .flexGrow(1)
+      .constraintSize({ minWidth: 0 })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ minHeight: this.minHeight })
+    .borderRadius(12)
+    .border({ width: 0.5, color: this.app.colors().line })
+    .backgroundColor(this.app.colors().card)
+    .padding({ left: 14, right: 14, top: this.vPad, bottom: this.vPad })
+    .accessibilityText(this.a11y)
+    .onClick(() => {
+      this.onCardClick();
+    })
+  }
 }
 
 @ComponentV2
@@ -128,18 +160,27 @@ export struct BotDetailsPage {
   @Local botId: string = '';
   @Local errorText: string = '';
   @Local busy: boolean = false;
+  /** 权限乐观草稿：写入后等 state 回来（`onTeamChanged` 里比对清除，沿用 J-05 手法）。 */
   @Local permissionDraft: string = '';
-  @Local memoryLabel: string = '读取中…';
+  /** 记忆摘要行（RN `MemorySummary`：加载中… / 还没有保存内容 / N 条）。 */
+  @Local memoryLabel: string = '加载中…';
+  /** 用量摘要行（RN `UsageSummary`：`{tokens} tok · 缓存命中 {hit}%`；空 = 整块隐藏）。 */
   @Local usageLine: string = '';
+  /** 活跃定时任务标题（RN `ScheduleSummary` 只显示前 3 条）。 */
   @Local scheduleTitles: string[] = [];
-  /** 「没有任务」那行的文案；`available: false` 分四成因，见 `emptyScheduleLabel()`。 */
-  @Local scheduleEmptyLabel: string = '还没有计划任务，添加一个';
+  /** 「没有任务」那行的文案（RN：available=false → 启用提示；否则「还没有定时任务，去添加」）。 */
+  @Local scheduleEmptyLabel: string = '还没有定时任务，去添加';
   @Local modelOpen: boolean = false;
   /** 模型菜单（T028）全屏面板开关。 */
   @Local menuOpen: boolean = false;
   @Local efforts: EffortChoice[] = [];
-  /** 模型自己点名的默认档位（`efforts.defaultEffort`）；空 = 模型没指定，哨兵档顶上。 */
+  /** 模型自己点名的默认档位（`efforts.defaultEffort`）；空 = 模型没指定。 */
   @Local defaultEffortId: string = '';
+  /** 内联思考档位的预览档（RN `EffortBar.picked`；`pickedSet=false` = 跟随模型默认）。 */
+  @Local effortPicked: string = '';
+  @Local effortPickedSet: boolean = false;
+  /** 档位保存失败后把预览打回当前值（RN `effortReset`）。 */
+  @Local effortReset: number = 0;
   @Local avatarImage: string = '';
 
   private avatarRef: string = '';
@@ -158,6 +199,8 @@ export struct BotDetailsPage {
     if (this.modelOpen) {
       this.loadEfforts();
     }
+    // RN 的三个摘要都挂在 `team?.revision` effect 上：team 变了就重拉（manage.tsx:373/398/427）。
+    void this.loadSummaries();
   }
 
   private colors(): Palette {
@@ -165,7 +208,11 @@ export struct BotDetailsPage {
   }
 
   private isReadOnly(): boolean {
-    return this.store.hello !== undefined && this.store.hello.readOnly;
+    if (this.store.hello !== undefined && this.store.hello.readOnly) {
+      return true;
+    }
+    const team = this.store.team;
+    return team !== undefined && team.readOnly !== undefined && team.readOnly.length > 0;
   }
 
   @Builder
@@ -204,19 +251,26 @@ export struct BotDetailsPage {
     return bot === undefined ? new Bot() : bot;
   }
 
-  private isMain(bot: Bot): boolean {
-    if (bot.main === true) {
-      return true;
-    }
-    const team = this.store.team;
-    if (team === undefined || team.mainBotIds === undefined) {
-      return false;
-    }
-    return team.mainBotIds.indexOf(bot.id) >= 0;
-  }
-
   private sessionIdOf(bot: Bot): string {
     return bot.sessionId !== undefined ? bot.sessionId : '';
+  }
+
+  /** 当前模型条目（RN `modelOf(bot, allModels)`）：按 bot.model / appliedModel 查 team.models。 */
+  private modelItemOf(bot: Bot): ModelRef | undefined {
+    const ref = this.modelRefOf(bot);
+    if (ref.length === 0) {
+      return undefined;
+    }
+    const team = this.store.team;
+    if (team === undefined || team.models === undefined) {
+      return undefined;
+    }
+    for (let i = 0; i < team.models.length; i += 1) {
+      if (team.models[i].ref === ref) {
+        return team.models[i];
+      }
+    }
+    return undefined;
   }
 
   private syncAvatar(): void {
@@ -269,7 +323,7 @@ export struct BotDetailsPage {
     }
   }
 
-  // ------------------------------------------------------------ 摘要数据
+  // ------------------------------------------------------------ 三个摘要（RN revision effect）
 
   private async loadSummaries(): Promise<void> {
     const bot = this.botOrUndefined();
@@ -277,91 +331,60 @@ export struct BotDetailsPage {
       return;
     }
     const botId = bot.id;
+    // 记忆（RN MemorySummary：加载中… / 还没有保存内容 / N 条；失败保持「加载中…」）。
     try {
-      // `store.mgmt.memoryView` 已返回解析好的 `MemoryView`（内部调 `parseMemoryView`）。
-      // **不要再包一层 parse**：`sizes`/`limits`/`keys` 是 `Map`，二次 parse 的
-      // `readNumMap`/`readStrMap` 走 `Object.keys` 拿不到 Map 的键，会静默变成空 map。
       const view: MemoryView = await this.store.mgmt.memoryView(botId, '');
       const count = view.entries.length;
       if (this.botId !== botId) {
         return;
       }
-      if (count === 0) {
-        this.memoryLabel = '还没有保存任何记忆';
-      } else {
-        this.memoryLabel = String(count) + ' 条记忆';
-      }
+      this.memoryLabel = count === 0 ? '还没有保存内容' : count + ' 条';
     } catch (err) {
-      if (this.botId === botId) {
-        this.memoryLabel = '记忆读取失败';
-      }
+      // RN `.catch(() => {})`：计数保持 null → 「加载中…」。
     }
+    // 用量（RN UsageSummary：读 `run-stats.tokenUsage` 四桶；为 0 时整块隐藏）。
     try {
-      const summary: UsageSummary = await this.store.mgmt.usageSummary(botId);
-      const day = summary.day;
+      const stats: RunStats = await this.store.mgmt.runStats(botId);
+      if (this.botId !== botId) {
+        return;
+      }
       let text = '';
-      if (day !== undefined) {
-        const totals: UsageTotals = day;
-        const input = totals.input + totals.cacheRead + totals.cacheWrite;
-        const all = input + totals.output;
+      const usage = stats.tokenUsage;
+      if (usage !== undefined) {
+        const input = usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+        const all = input + usage.outputTokens;
         if (all > 0) {
-          const hit = input > 0 ? Math.round(totals.cacheRead / input * 100) : 0;
+          const hit = input > 0 ? Math.round(usage.cacheReadTokens / input * 100) : 0;
           text = formatTokens(all) + ' tok · 缓存命中 ' + String(hit) + '%';
         }
       }
-      if (this.botId === botId) {
-        this.usageLine = text;
-      }
+      this.usageLine = text;
     } catch (err) {
       if (this.botId === botId) {
         this.usageLine = '';
       }
     }
+    // 定时任务（RN ScheduleSummary：available=false → 启用提示；否则空态文案；活跃任务取前 3 条）。
     try {
-      // 同上：`schedules` 已返回 `SchedulesView`，不再二次 parse。
       const view: SchedulesView = await this.store.mgmt.schedules();
+      if (this.botId !== botId) {
+        return;
+      }
       const titles: string[] = [];
       for (let i = 0; i < view.tasks.length; i += 1) {
-        const task = view.tasks[i];
+        const task: ScheduleTaskView = view.tasks[i];
         if (task.botId !== botId || task.status !== 'active') {
           continue;
         }
         titles.push(task.title);
       }
-      if (this.botId === botId) {
-        this.scheduleEmptyLabel = this.emptyScheduleLabel(view);
-        this.scheduleTitles = titles;
-      }
+      this.scheduleTitles = titles.slice(0, 3);
+      this.scheduleEmptyLabel = view.available ? '还没有定时任务，去添加' : '在设置的插件页启用「自动化任务」。';
     } catch (err) {
       if (this.botId === botId) {
         this.scheduleTitles = [];
       }
     }
-  }
-
-  /**
-   * 本行「没有任务」时说什么。`available: false` 有四种互不相同的原因
-   * （`schedules.js:376` / `:413-421`），逐句分开，顺序与 `SchedulesPage.statusHint()` 一致：
-   * 需重启（`restartRequired`）> 插件报错（`error`）> 插件被关（`reason:'disabled'`）
-   * > 加载中（`pending`）> 兜底。绝不能在有原因时说「还没有计划任务」——那是两句话互相打脸。
-   */
-  private emptyScheduleLabel(view: SchedulesView): string {
-    if (view.restartRequired) {
-      return '电脑端刚更新过 DSH，重启后才会恢复';
-    }
-    if (view.error.length > 0) {
-      return '电脑端计划任务插件报错：' + view.error;
-    }
-    if (view.reason === 'disabled') {
-      return '电脑端把「自动化任务」插件关掉了';
-    }
-    if (view.pending) {
-      return '电脑端插件正在加载，稍后再看';
-    }
-    if (!view.available) {
-      return '电脑端的自动化任务插件没打开';
-    }
-    return '还没有计划任务，添加一个';
   }
 
   private async loadEfforts(): Promise<void> {
@@ -385,116 +408,197 @@ export struct BotDetailsPage {
     }
   }
 
-  // ------------------------------------------------------------ 模型 / 能力
+  // ------------------------------------------------------------ 模型
 
   private modelRefOf(bot: Bot): string {
     return bot.model.length > 0 ? bot.model : bot.appliedModel;
   }
 
-  private modelNameOf(modelRef: string): string {
-    const team = this.store.team;
-    if (team !== undefined && team.models !== undefined) {
-      for (let i = 0; i < team.models.length; i += 1) {
-        if (team.models[i].ref === modelRef) {
-          return team.models[i].name;
-        }
-      }
+  private modelNameOf(bot: Bot): string {
+    const item = this.modelItemOf(bot);
+    if (item !== undefined) {
+      return item.name;
     }
-    const cut = modelRef.indexOf('/');
-    return cut >= 0 ? modelRef.substring(cut + 1) : modelRef;
+    const ref = this.modelRefOf(bot);
+    const cut = ref.indexOf('/');
+    return ref.length === 0 ? '' : (cut >= 0 ? ref.substring(cut + 1) : ref);
   }
 
-  private modelProviderOf(modelRef: string): string {
-    const team = this.store.team;
-    if (team !== undefined && team.models !== undefined) {
-      for (let i = 0; i < team.models.length; i += 1) {
-        const model = team.models[i];
-        if (model.ref === modelRef) {
-          return model.providerName.length > 0 ? model.providerName : refProvider(modelRef);
-        }
-      }
+  private modelProviderOf(bot: Bot): string {
+    const item = this.modelItemOf(bot);
+    if (item !== undefined) {
+      return item.providerName.length > 0 ? item.providerName : (item.provider.length > 0 ? item.provider : refProvider(item.ref));
     }
-    return refProvider(modelRef);
+    const ref = this.modelRefOf(bot);
+    return ref.length === 0 ? '' : refProvider(ref);
   }
 
-  private modelLabel(bot: Bot): string {
-    const modelRef = this.modelRefOf(bot);
-    if (modelRef.length === 0) {
-      return '未选择模型';
+  /** 触发卡的副标题（RN `[model.provider, level].filter(Boolean).join(' · ')`）。 */
+  private modelCaptionOf(bot: Bot): string {
+    const provider = this.modelProviderOf(bot);
+    if (provider.length === 0) {
+      return '';
     }
-    return this.modelNameOf(modelRef) + ' · ' + this.modelProviderOf(modelRef);
+    return provider;
   }
 
-  private effortNameOf(id: string): string {
+  private reasoningOf(bot: Bot): Reasoning {
+    const reasoning = new Reasoning();
     for (let i = 0; i < this.efforts.length; i += 1) {
-      if (this.efforts[i].id === id) {
-        return this.efforts[i].name;
-      }
+      const item = new ReasonItem();
+      item.id = this.efforts[i].id;
+      item.name = this.efforts[i].name;
+      reasoning.efforts.push(item);
     }
-    return id;
+    reasoning.defaultEffort = this.defaultEffortId;
+    return reasoning;
   }
 
-  /**
-   * 档位行右侧的值（对齐 RN `model-menu.tsx` 的 `effortLabel`）：没选档时说模型默认档；
-   * 模型也没点名默认档时说「默认」。
-   */
-  private effortLabel(bot: Bot): string {
-    if (bot.effort.length > 0) {
-      return this.effortNameOf(bot.effort);
-    }
-    if (this.defaultEffortId.length > 0) {
-      return this.effortNameOf(this.defaultEffortId);
-    }
-    return '默认';
+  private effortStopsOf(bot: Bot): EffortStop[] {
+    return effortStops(this.reasoningOf(bot));
   }
 
-  private modelGroups(): ModelGroup[] {
-    const team = this.store.team;
-    if (team === undefined || team.models === undefined) {
-      return [];
-    }
-    const groups: ModelGroup[] = [];
-    for (let i = 0; i < team.models.length; i += 1) {
-      const model = team.models[i];
-      const key = model.provider.length > 0 ? model.provider : refProvider(model.ref);
-      let group: ModelGroup | undefined = undefined;
-      for (let g = 0; g < groups.length; g += 1) {
-        if (groups[g].key === key) {
-          group = groups[g];
-          break;
-        }
-      }
-      if (group === undefined) {
-        group = new ModelGroup();
-        group.key = key;
-        group.label = model.providerName.length > 0 ? model.providerName : key;
-        groups.push(group);
-      }
-      group.models.push(model);
-    }
-    return groups;
-  }
-
-  /**
-   * 档位选项（RN `model-menu.tsx` 的 `effortStops`）：模型**没**点名默认档时，档首多一档
-   * 「默认」（id 为空串），选它就发 `effort: null` 回默认；点名了就不再插哨兵，
-   * 免得把模型的默认档挤成第二档。
-   */
-  private effortOptions(): SegOption[] {
-    const options: SegOption[] = [];
-    let hasDefault = false;
+  /** RN `hasDefault`：模型点名的默认档确实在档位表里。 */
+  private hasNamedDefault(): boolean {
     for (let i = 0; i < this.efforts.length; i += 1) {
       if (this.efforts[i].id === this.defaultEffortId && this.defaultEffortId.length > 0) {
-        hasDefault = true;
+        return true;
       }
     }
-    if (!hasDefault) {
-      options.push(new SegOption('', '默认'));
+    return false;
+  }
+
+  /** 当前档的展示名（RN `stops[activeIndex].label`）：预览档 → 模型默认档 → 哨兵「默认」。 */
+  private effortStopLabelOf(bot: Bot): string {
+    const stops = this.effortStopsOf(bot);
+    if (stops.length === 0) {
+      return '';
     }
-    for (let i = 0; i < this.efforts.length; i += 1) {
-      options.push(new SegOption(this.efforts[i].id, this.efforts[i].name));
+    const activeEffort = this.effortPickedSet ? this.effortPicked
+      : (this.hasNamedDefault() ? this.defaultEffortId : '');
+    for (let i = 0; i < stops.length; i += 1) {
+      if (stops[i].effort === activeEffort) {
+        return stops[i].label;
+      }
     }
-    return options;
+    return stops[0].label;
+  }
+
+  private effortActiveIndexOf(bot: Bot): number {
+    const stops = this.effortStopsOf(bot);
+    const activeEffort = this.effortPickedSet ? this.effortPicked
+      : (this.hasNamedDefault() ? this.defaultEffortId : '');
+    for (let i = 0; i < stops.length; i += 1) {
+      if (stops[i].effort === activeEffort) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * 换思考档位（RN `EffortBar.commit` → `saveEffort`）。哨兵空串 = 回默认：必须发 `null`
+   * （电脑端判空是 `effort === null || effort === ''`，`roster.js:954`）。失败把预览打回当前值。
+   */
+  private pickEffort(id: string): void {
+    const bot = this.botOrUndefined();
+    if (bot === undefined) {
+      return;
+    }
+    const toDefault = id.length === 0;
+    if (toDefault && bot.effort.length === 0) {
+      return;
+    }
+    if (!toDefault && bot.effort === id) {
+      return;
+    }
+    const next: string | null = toDefault ? null : id;
+    this.runWrite(async (): Promise<void> => {
+      await this.store.mgmt.updateBot(bot.id, { effort: next });
+    }).then((): void => {
+      // 失败（errorText 非空）→ 打回当前值并 bump reset（RN `setEffortReset(n => n + 1)`）。
+      if (this.errorText.length > 0) {
+        this.effortPicked = bot.effort;
+        this.effortPickedSet = bot.effort.length > 0;
+        this.effortReset += 1;
+      }
+    });
+  }
+
+  // ------------------------------------------------------------ 权限（RN PermissionPicker + pickPreset）
+
+  private permissionSavedOf(bot: Bot): string {
+    if (this.permissionDraft.length > 0) {
+      return this.permissionDraft;
+    }
+    if (bot.permission !== undefined && bot.permission.length > 0) {
+      return bot.permission;
+    }
+    const team = this.store.team;
+    return team !== undefined && team.permissions !== undefined ? team.permissions.defaultPreset : '';
+  }
+
+  private pickPermission(value: string): void {
+    const bot = this.botOrUndefined();
+    if (bot === undefined || value === this.permissionSavedOf(bot)) {
+      return;
+    }
+    if (this.isReadOnly()) {
+      return;
+    }
+    // RN `pickPreset`：完全权限先确认（confirmDanger），其余直接写。
+    if (value === 'danger-full-access') {
+      this.getUIContext().showAlertDialog({
+        title: '使用完全权限？',
+        message: '直接修改文件并运行命令，不再询问。',
+        autoCancel: true,
+        alignment: DialogAlignment.Center,
+        primaryButton: {
+          value: '取消',
+          action: () => {
+          }
+        },
+        secondaryButton: {
+          value: '完全权限',
+          fontColor: this.app.colors().danger,
+          action: () => {
+            this.writePermission(value);
+          }
+        }
+      });
+      return;
+    }
+    this.writePermission(value);
+  }
+
+  private writePermission(value: string): void {
+    const bot = this.botOrUndefined();
+    if (bot === undefined) {
+      return;
+    }
+    this.permissionDraft = value;
+    this.runWrite(async (): Promise<void> => {
+      await this.store.mgmt.updateBot(bot.id, { permission: value });
+    });
+  }
+
+  // ------------------------------------------------------------ 换段
+
+  /**
+   * v0.4.15（RN `manage.tsx:264-270`）：Bot 详情的「换到新的一段」—— 发 `new-part`
+   * （`manual: true, clean: true`），成功后补读团队并返回列表。
+   * RN 用 `canCallEndpoint('new-part', Platform.OS)` 门控：原生恒真，只有浏览器端隐藏。
+   */
+  private startNewPart(): void {
+    const bot = this.botOrUndefined();
+    if (bot === undefined) {
+      return;
+    }
+    this.runWrite(async (): Promise<void> => {
+      await this.store.chat.newPart(bot.id, this.sessionIdOf(bot));
+      this.store.refresh();
+      this.nav.pop();
+    });
   }
 
   // ------------------------------------------------------------ 导航
@@ -544,122 +648,70 @@ export struct BotDetailsPage {
     this.nav.pushPathByName('BotBrowser', param);
   }
 
-  // ------------------------------------------------------------ 写操作
+  // ------------------------------------------------------------ 视图（对齐 RN v0.4.15 manage.tsx:244-306）
 
-  private pickModel(ref: string): void {
-    const bot = this.botOrUndefined();
-    if (bot === undefined || ref === this.modelRefOf(bot)) {
-      this.modelOpen = false;
-      return;
+  /** RN `RoundButton`：40×40 圆钮（hairline 描边、card 底）。 */
+  @Builder
+  roundButton(isBack: boolean, onTap: () => void) {
+    Column() {
+      if (isBack) {
+        IconChevronLeft({ markSize: 20, color: this.colors().ink2 })
+      } else {
+        IconGear({ markSize: 18, color: this.colors().ink2 })
+      }
     }
-    this.runWrite(async (): Promise<void> => {
-      await this.store.mgmt.updateBot(bot.id, { model: ref });
-    });
-    this.loadEfforts();
+    .width(40)
+    .height(40)
+    .borderRadius(20)
+    .border({ width: 0.5, color: this.colors().line })
+    .backgroundColor(this.colors().card)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .accessibilityText(isBack ? '返回' : '编辑 Bot')
+    .onClick(() => {
+      onTap();
+    })
   }
 
-  /**
-   * 换思考档位。哨兵档（`id` 空串）= 回默认：必须发 `null`
-   * （电脑端判空是 `effort === null || effort === ''`，`roster.js:954`；发空串也行但语义弱）。
-   */
-  private pickEffort(id: string): void {
-    const bot = this.botOrUndefined();
-    if (bot === undefined) {
-      return;
-    }
-    const toDefault = id.length === 0;
-    if (toDefault && bot.effort.length === 0) {
-      return;
-    }
-    if (!toDefault && bot.effort === id) {
-      return;
-    }
-    const next: string | null = toDefault ? null : id;
-    this.runWrite(async (): Promise<void> => {
-      await this.store.mgmt.updateBot(bot.id, { effort: next });
-    });
-  }
-
-  /**
-   * v0.4.15（RN `manage.tsx:266-270`）：Bot 详情的「开始新段」—— 发 `new-part`
-   * （`manual: true, clean: true`），成功后补读团队并返回列表。
-   * RN 用 `canCallEndpoint('new-part', Platform.OS)` 门控：原生恒真，只有浏览器端隐藏。
-   */
-  private startNewPart(): void {
-    const bot = this.botOrUndefined();
-    if (bot === undefined) {
-      return;
-    }
-    this.runWrite(async (): Promise<void> => {
-      await this.store.chat.newPart(bot.id, this.sessionIdOf(bot));
-      this.store.refresh();
-      this.nav.pop();
-    });
-  }
-
-  private pickPermission(value: string): void {
-    const bot = this.botOrUndefined();
-    if (bot === undefined) {
-      return;
-    }
-    this.permissionDraft = value;
-    this.runWrite(async (): Promise<void> => {
-      await this.store.mgmt.updateBot(bot.id, { permission: value });
-    });
-  }
-
-  // ------------------------------------------------------------ 视图
-
+  /** RN `detailTop`：返回圆钮 + 弹性留白 + 齿轮圆钮（无居中标题）。 */
   @Builder
   header() {
-    Row() {
-      Text('‹')
-        .fontSize(28)
-        .fontColor(this.colors().ink2)
-        .width(40)
-        .height(40)
-        .textAlign(TextAlign.Center)
-        .accessibilityText('返回')
-        .onClick(() => {
-          this.nav.pop();
-        })
-
-      Text(this.botOrEmpty().name)
-        .fontSize(17)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.colors().ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
-
-      Text('编辑')
-        .fontSize(FontSize.body)
-        .fontColor(this.colors().accent)
-        .width(52)
-        .height(40)
-        .textAlign(TextAlign.Center)
-        .accessibilityText('编辑成员')
-        .onClick(() => {
-          this.openBotEdit();
-        })
+    Row({ space: 8 }) {
+      this.roundButton(true, (): void => {
+        this.nav.pop();
+      })
+      Blank()
+      this.roundButton(false, (): void => {
+        this.openBotEdit();
+      })
     }
     .width('100%')
-    .height(52)
-    .padding({ left: Space.sm, right: Space.sm })
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: 12, right: 12, top: 8, bottom: 4 })
+  }
+
+  /** RN `DetailTitle`：caption 墨二级、上 18 下 8（不是 Section 的大写小标）。 */
+  @Builder
+  detailTitle(label: string) {
+    Text(label)
+      .fontSize(FontSize.caption)
+      .fontColor(this.colors().ink2)
+      .width('100%')
+      .textAlign(TextAlign.Start)
+      .margin({ top: 18, bottom: 8 })
   }
 
   @Builder
   identity(bot: Bot) {
     Column() {
-      // RN `manage.tsx:247`：详情页头像有状态动效但**不戴角标**（badge={false}）。
+      // RN `manage.tsx:253`：详情页头像 64、ring=页面底色、戴状态动效但不戴角标（badge={false}）。
       AvatarView({ palette: this.colors(), name: bot.name, image: this.avatarImage,
         avatarSize: 64, tint: bot.color !== undefined ? bot.color : '',
         shape: lookShape(bot.id, storedShape(bot.avatar)),
         color: lookColor(bot.id, storedColor(bot.color)),
         dark: this.app.isDark(),
         state: botMarkState(this.store.team, bot), badge: false,
-        ring: this.colors().card, live: true })
+        ring: this.colors().bg, live: true })
       Text(bot.name)
         .fontSize(18)
         .fontWeight(FontWeight.Medium)
@@ -670,185 +722,243 @@ export struct BotDetailsPage {
       if (bot.role !== undefined && bot.role.length > 0) {
         Text(bot.role)
           .fontSize(FontSize.caption)
-          .fontColor(this.colors().ink2)
+          .fontColor(this.colors().sub)
           .margin({ top: 2 })
       }
-      Row({ space: Space.xs }) {
-        if (this.isMain(bot)) {
-          Text('主成员')
-            .fontSize(11)
-            .fontColor(this.colors().accent)
-            .backgroundColor(this.colors().hover)
-            .borderRadius(Radius.sm)
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-        }
-        if (bot.isPrivate) {
-          Text('私密')
-            .fontSize(11)
-            .fontColor(this.colors().ink2)
-            .backgroundColor(this.colors().hover)
-            .borderRadius(Radius.sm)
-            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-        }
-      }
-      .margin({ top: 8 })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
-    .margin({ bottom: Space.md })
   }
 
   @Builder
   tabs(bot: Bot) {
+    // RN `styles.tabs`：alignSelf center（不铺满）、radius 10、padding 2、marginTop 14。
     Row() {
       Text('详情')
-        .fontSize(FontSize.caption)
+        .fontSize(FontSize.small)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.colors().ink)
         .textAlign(TextAlign.Center)
-        .layoutWeight(1)
-        .padding({ top: 6, bottom: 6 })
+        .constraintSize({ minWidth: 64 })
+        .height(32)
+        .padding({ left: 12, right: 12 })
         .backgroundColor(this.colors().card)
-        .borderRadius(Radius.sm)
+        .borderRadius(8)
 
       Text('浏览器')
-        .fontSize(FontSize.caption)
+        .fontSize(FontSize.small)
         .fontColor(this.colors().ink2)
         .textAlign(TextAlign.Center)
-        .layoutWeight(1)
-        .padding({ top: 6, bottom: 6 })
-        .borderRadius(Radius.sm)
+        .constraintSize({ minWidth: 64 })
+        .height(32)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(8)
         .accessibilityText('打开浏览器面板')
         .onClick(() => {
           this.openBrowser(bot);
         })
     }
-    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(10)
     .padding(2)
     .backgroundColor(this.colors().hover)
-    .borderRadius(Radius.sm + 2)
-    .margin({ top: Space.sm })
+    .margin({ top: 14 })
   }
 
+  /** RN 「Start a new part」：dropdown 卡 + 单行文字（无 chevron），busy 0.6。 */
   @Builder
-  modelSection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: '模型' })
-    MgmtCard() {
-      Column() {
-        MgmtRow({ app: this.app, label: '当前模型', hint: this.effortLabel(bot),
-          value: this.modelLabel(bot), showChevron: true, disabled: this.isReadOnly(), onTap: () => {
-            this.menuOpen = true;
-          } })
-        MgmtDivider({ app: this.app })
-        MgmtRow({ app: this.app, label: '模型与供应商…', showChevron: true, onTap: () => {
-          this.nav.pushPathByName('SetProviders', new Object());
-        } })
-      }
-      .width('100%')
-    }
-  }
-
-  @Builder
-  permissionSection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: '权限' })
-    MgmtCard() {
-      Column() {
-        MgmtSegmented({ app: this.app, options: PERMISSION_OPTIONS,
-          value: this.permissionDraft.length > 0 ? this.permissionDraft : bot.permission,
-          onPick: (id: string) => {
-            this.pickPermission(id);
-          } })
-        Text('完全访问会放开文件系统与命令执行，请谨慎选择')
-          .fontSize(FontSize.caption)
-          .fontColor(this.colors().ink2)
-          .width('100%')
-          .padding({ left: Space.lg, right: Space.lg, bottom: Space.sm })
-      }
-      .width('100%')
-    }
-  }
-
-  @Builder
-  folderSection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: '工作目录' })
-    MgmtCard() {
-      MgmtRow({ app: this.app, label: '工作目录',
-        value: bot.workDir.length > 0 ? folderNameOf(bot.workDir) : '团队工作区',
-        showChevron: true, onTap: () => {
-          this.openFolder(bot);
-        } })
-    }
-  }
-
-  @Builder
-  instructionsSection(bot: Bot) {
-    if (bot.instructions.length > 0) {
-      Text(bot.instructions)
-        .fontSize(FontSize.caption)
-        .fontColor(this.colors().ink2)
-        .maxLines(5)
+  newPartCard() {
+    Column() {
+      Text('换到新的一段')
+        .fontSize(FontSize.body)
+        .fontColor(this.colors().ink)
+        .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .margin({ top: Space.md })
-    } else {
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Start)
+    .constraintSize({ minHeight: 48 })
+    .borderRadius(12)
+    .border({ width: 0.5, color: this.colors().line })
+    .backgroundColor(this.colors().card)
+    .padding({ left: 14, right: 14 })
+    .opacity(this.busy ? 0.6 : 1)
+    .accessibilityText('换到新的一段')
+    .onClick(() => {
+      if (!this.busy) {
+        this.startNewPart();
+      }
+    })
+  }
+
+  /** RN 模型触发卡（model-menu.tsx `styles.trigger`）：模型名 + provider·档位副标题 + 下箭头。 */
+  @Builder
+  modelTrigger(bot: Bot) {
+    Row({ space: 10 }) {
       Column() {
-        MgmtCard() {
-          MgmtRow({ app: this.app, label: '在成员设置里添加指令', showChevron: true, onTap: () => {
-            this.openBotEdit();
-          } })
+        Text(this.modelNameOf(bot).length > 0 ? this.modelNameOf(bot) : '选择模型')
+          .fontSize(FontSize.body)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors().ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.modelRefOf(bot).length > 0) {
+          Text(this.modelCaptionOf(bot))
+            .fontSize(FontSize.caption)
+            .fontColor(this.colors().sub)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
+      .alignItems(HorizontalAlign.Start)
+      .flexGrow(1)
+      .constraintSize({ minWidth: 0 })
+
+      IconChevronDown({ markSize: 14, color: this.colors().sub })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ minHeight: 52 })
+    .borderRadius(12)
+    .border({ width: 0.5, color: this.colors().line })
+    .backgroundColor(this.colors().card)
+    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+    .accessibilityText('模型')
+    .onClick(() => {
+      this.menuOpen = true;
+    })
+  }
+
+  /** RN `EffortBar`（inlineEffort 卡）：标题行 + 离散滑杆；松手提交、失败打回。 */
+  @Builder
+  effortBar(bot: Bot) {
+    Column({ space: 6 }) {
+      Row() {
+        Text('思考强度')
+          .fontSize(FontSize.caption)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.colors().sub)
+        Blank()
+        Row({ space: 6 }) {
+          if (!this.effortPickedSet && this.hasNamedDefault()) {
+            Text('默认')
+              .fontSize(FontSize.caption)
+              .fontColor(this.colors().sub)
+          }
+          Text(this.effortStopLabelOf(bot))
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.colors().accent)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 180 })
+          if (this.effortPickedSet || !this.hasNamedDefault()) {
+            Text('↺')
+              .fontSize(13)
+              .fontColor(this.colors().ink2)
+              .width(28)
+              .height(28)
+              .textAlign(TextAlign.Center)
+              .borderRadius(14)
+              .backgroundColor(this.colors().hover)
+              .opacity(this.effortPickedSet ? 1 : 0.35)
+              .accessibilityText('默认')
+              .onClick(() => {
+                if (this.effortPickedSet) {
+                  this.effortPickedSet = false;
+                  this.effortPicked = '';
+                  this.pickEffort('');
+                }
+              })
+          }
+        }
+        .alignItems(VerticalAlign.Center)
+      }
       .width('100%')
-      .margin({ top: Space.md })
-    }
-  }
+      .alignItems(VerticalAlign.Center)
+      .constraintSize({ minHeight: 28 })
 
-  @Builder
-  memorySection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: '记忆' })
-    MgmtCard() {
-      MgmtRow({ app: this.app, label: '记忆', value: this.memoryLabel, showChevron: true, onTap: () => {
-        this.openMemory(bot);
-      } })
-    }
-  }
-
-  @Builder
-  usageSection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: '用量' })
-    MgmtCard() {
-      MgmtRow({ app: this.app, label: bot.name, value: this.usageLine, showChevron: true, onTap: () => {
-        this.openUsage(bot);
-      } })
-    }
-  }
-
-  @Builder
-  scheduleSection(bot: Bot) {
-    MgmtSectionTitle({ app: this.app, label: this.scheduleTitles.length === 0 ? '计划任务'
-      : '计划任务 · ' + String(this.scheduleTitles.length) })
-    MgmtCard() {
-      Column() {
-        if (this.scheduleTitles.length === 0) {
-          MgmtRow({ app: this.app, label: this.scheduleEmptyLabel, showChevron: true, onTap: () => {
-            this.openSchedules(bot);
-          } })
-        } else {
-          ForEach(this.scheduleTitles, (title: string, index: number) => {
-            Column() {
-              if (index > 0) {
-                MgmtDivider({ app: this.app })
-              }
-              MgmtRow({ app: this.app, label: title, showChevron: true, onTap: () => {
-                this.openSchedules(bot);
-              } })
+      if (this.effortStopsOf(bot).length > 1) {
+        Slider({ value: this.effortActiveIndexOf(bot), min: 0, max: this.effortStopsOf(bot).length - 1, step: 1 })
+          .selectedColor(this.colors().accent)
+          .trackColor(this.colors().hover)
+          .blockColor(Color.White)
+          .trackThickness(20)
+          .trackBorderRadius(10)
+          .blockSize({ width: 18, height: 18 })
+          .showSteps(true)
+          .width('100%')
+          .enabled(!this.isReadOnly())
+          .onChange((value: number, mode: SliderChangeMode) => {
+            const stops = this.effortStopsOf(bot);
+            if (stops.length === 0) {
+              return;
             }
-            .width('100%')
-          }, (title: string, index: number) => 'task:' + String(index) + ':' + title)
-        }
+            const index = Math.max(0, Math.min(stops.length - 1, Math.round(value)));
+            if (mode === SliderChangeMode.End) {
+              this.effortPicked = stops[index].effort;
+              this.effortPickedSet = true;
+              this.pickEffort(stops[index].effort);
+            }
+          })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+    .opacity(this.isReadOnly() ? 0.55 : 1)
+  }
+
+  /** RN `PermissionPicker`：轨道 radius 10 padding 2 bg hover；>3 档换两列（48% 宽）。 */
+  @Builder
+  permissionPicker(options: PermissionOption[], saved: string, disabled: boolean) {
+    if (options.length > 3) {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+        ForEach(options, (option: PermissionOption) => {
+          this.permissionSegment(option, saved, disabled, true)
+        }, (option: PermissionOption) => option.value)
       }
       .width('100%')
+      .borderRadius(10)
+      .padding(2)
+      .backgroundColor(this.colors().hover)
+      .opacity(disabled ? 0.45 : 1)
+    } else {
+      Row() {
+        ForEach(options, (option: PermissionOption) => {
+          this.permissionSegment(option, saved, disabled, false)
+        }, (option: PermissionOption) => option.value)
+      }
+      .width('100%')
+      .borderRadius(10)
+      .padding(2)
+      .backgroundColor(this.colors().hover)
+      .opacity(disabled ? 0.45 : 1)
     }
+  }
+
+  @Builder
+  permissionSegment(option: PermissionOption, saved: string, disabled: boolean, wrapped: boolean) {
+    Text(presetLabel(option))
+      .fontSize(FontSize.small)
+      .lineHeight(18)
+      .fontColor(option.value === 'danger-full-access' ? this.colors().danger
+        : (option.value === saved ? this.colors().ink : this.colors().ink2))
+      .fontWeight(option.value === saved ? FontWeight.Medium : FontWeight.Normal)
+      .maxLines(wrapped ? 2 : 1)
+      .textAlign(TextAlign.Center)
+      .constraintSize({ minWidth: wrapped ? 0 : 44, minHeight: 36 })
+      .flexGrow(wrapped ? 0 : 1)
+      .width(wrapped ? '48%' : '100%')
+      .padding({ left: 6, right: 6, top: 6, bottom: 6 })
+      .borderRadius(8)
+      .backgroundColor(option.value === saved ? this.colors().card : Color.Transparent)
+      .onClick(() => {
+        if (!disabled && option.value !== saved) {
+          this.pickPermission(option.value);
+        }
+      })
   }
 
   @Builder
@@ -856,35 +966,153 @@ export struct BotDetailsPage {
     Column() {
       this.identity(bot)
       this.tabs(bot)
-      // v0.4.15（RN `manage.tsx:264-270`）：开始新段入口（`new-part`，manual + clean）。
-      Column() {
-        MgmtCard() {
-          MgmtRow({ app: this.app, label: '开始新段', showChevron: true,
-            disabled: this.busy || this.isReadOnly(), onTap: () => {
-              this.startNewPart();
-            } })
-        }
-      }
-      .width('100%')
-      .margin({ top: 14 })
+      this.newPartCard()
       if (this.errorText.length > 0) {
         Text(this.errorText)
-          .fontSize(FontSize.caption)
+          .fontSize(FontSize.small)
           .fontColor(this.colors().danger)
           .width('100%')
-          .margin({ top: Space.sm })
+          .margin({ top: 10 })
       }
-      this.modelSection(bot)
-      this.permissionSection(bot)
-      this.folderSection(bot)
-      this.instructionsSection(bot)
+      // 模型：DetailTitle + 触发卡 + （模型有档位时）内联思考强度滑杆。
+      this.detailTitle('模型')
+      this.modelTrigger(bot)
+      if (this.modelRefOf(bot).length === 0) {
+        Text('选好模型，' + bot.name + ' 就能开工了。')
+          .fontSize(FontSize.small)
+          .fontColor(this.colors().sub)
+          .width('100%')
+          .margin({ top: 6 })
+      }
+      if (this.effortStopsOf(bot).length > 0) {
+        Column() {
+          this.effortBar(bot)
+        }
+        .width('100%')
+        .borderRadius(12)
+        .border({ width: 0.5, color: this.colors().line })
+        .backgroundColor(this.colors().card)
+        .margin({ top: 8 })
+      }
+      // 权限：host 目录非空才出（RN `permissions?.options && options.length > 0`）。
+      if (this.store.team !== undefined && this.store.team.permissions !== undefined
+        && this.store.team.permissions.options.length > 0) {
+        this.detailTitle('权限')
+        Column() {
+          this.permissionPicker(this.store.team.permissions.options,
+            this.permissionSavedOf(bot), this.isReadOnly())
+        }
+        .width('100%')
+        .padding({ left: Space.lg, right: Space.lg })
+      }
+      // 工作文件夹。
+      this.detailTitle('工作文件夹')
+      DetailDropdown({
+        app: this.app,
+        a11y: '工作文件夹',
+        onCardClick: (): void => {
+          this.openFolder(bot);
+        }
+      }) {
+        Text(bot.workDir.length > 0 ? folderNameOf(bot.workDir) : '团队工作区')
+          .fontSize(FontSize.body)
+          .fontColor(this.colors().ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexGrow(1)
+        Text('⌄')
+          .fontSize(12)
+          .fontColor(this.colors().sub)
+      }
+      // 指令：有 → 5 行截断的正文；没有 → 居中的「去设置里添加」链接。
+      if (bot.instructions.length > 0) {
+        Text(bot.instructions)
+          .fontSize(FontSize.small)
+          .fontColor(this.colors().ink2)
+          .maxLines(5)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 14 })
+      } else {
+        Text('Add instructions in Bot settings')
+          .fontSize(FontSize.small)
+          .fontColor(this.colors().sub)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: 14, bottom: 14 })
+          .onClick(() => {
+            this.openBotEdit();
+          })
+      }
+      // 记忆摘要（team.memory === false 时整块隐藏）。
       if (this.store.team === undefined || this.store.team.memory !== false) {
-        this.memorySection(bot)
+        this.detailTitle('记忆')
+        DetailDropdown({
+          app: this.app,
+          a11y: '管理' + bot.name + '的记忆',
+          onCardClick: (): void => {
+            this.openMemory(bot);
+          }
+        }) {
+          Text(this.memoryLabel)
+            .fontSize(FontSize.body)
+            .fontColor(this.colors().ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexGrow(1)
+          Text('管理')
+            .fontSize(FontSize.small)
+            .fontColor(this.colors().sub)
+          IconChevronRight({ markSize: 20, color: this.colors().sub })
+        }
       }
+      // 用量摘要（RN：text 为空整块隐藏）。
       if (this.usageLine.length > 0) {
-        this.usageSection(bot)
+        this.detailTitle('用量')
+        Row() {
+          Text(bot.name)
+            .fontSize(FontSize.small)
+            .fontColor(this.colors().ink2)
+          Text(this.usageLine)
+            .fontSize(FontSize.small)
+            .fontColor(this.colors().ink)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.SpaceBetween)
+        .alignItems(VerticalAlign.Center)
+        .constraintSize({ minHeight: 32 })
+        .onClick(() => {
+          this.openUsage(bot);
+        })
       }
-      this.scheduleSection(bot)
+      // 定时任务摘要（活跃任务前 3 条；空态一行提示）。
+      this.detailTitle(this.scheduleTitles.length === 0 ? '定时任务'
+        : '定时任务 · ' + String(this.scheduleTitles.length))
+      if (this.scheduleTitles.length === 0) {
+        Text(this.scheduleEmptyLabel)
+          .fontSize(FontSize.small)
+          .fontColor(this.colors().sub)
+          .width('100%')
+          .constraintSize({ minHeight: 32 })
+          .align(Alignment.Start)
+          .onClick(() => {
+            this.openSchedules(bot);
+          })
+      } else {
+        ForEach(this.scheduleTitles, (title: string) => {
+          Text(title)
+            .fontSize(FontSize.small)
+            .fontColor(this.colors().ink)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .constraintSize({ minHeight: 36 })
+            .align(Alignment.Start)
+            .onClick(() => {
+              this.openSchedules(bot);
+            })
+        }, (title: string) => title)
+      }
       Column().height(40)
     }
     .width('100%')
@@ -914,7 +1142,7 @@ export struct BotDetailsPage {
               this.body(this.botOrEmpty())
             }
             .width('100%')
-            .padding({ left: Space.lg, right: Space.lg, top: Space.xs })
+            .padding({ left: 18, right: 18, top: 4 })
           }
           .layoutWeight(1)
           .width('100%')
@@ -933,7 +1161,6 @@ export struct BotDetailsPage {
         }
       })
     }
-    .title(this.botOrEmpty().name.length > 0 ? this.botOrEmpty().name : '成员')
     .hideTitleBar(true)
     .backgroundColor(this.colors().bg)
     .onReady((context: NavDestinationContext) => {
@@ -947,7 +1174,7 @@ export struct BotDetailsPage {
         }
       }
       this.syncAvatar();
-      this.loadSummaries();
+      void this.loadSummaries();
       this.loadEfforts();
     })
   }
