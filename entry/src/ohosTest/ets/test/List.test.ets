@@ -28,6 +28,7 @@ import errorGuardTest from './ErrorGuard.test';
 import chatRowDedupeTest from './ChatRowDedupe.test';
 import newPartParityTest from './NewPartParity.test';
 import connectorRulesParityTest from './ConnectorRulesParity.test';
+import streamingParityTest from './StreamingParity.test';
 
 export default function testsuite() {
   linkCryptoTest();
@@ -60,4 +61,5 @@ export default function testsuite() {
   chatRowDedupeTest();
   newPartParityTest();
   connectorRulesParityTest();
+  streamingParityTest();
 }

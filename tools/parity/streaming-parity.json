@@ -1,0 +1,443 @@
+{
+  "rnRoot": "E:/ai/ds-bot/DS-Bot",
+  "generatedBy": "tools/parity/gen-streaming-parity.mjs",
+  "sessionId": "s-1",
+  "cases": [
+    {
+      "name": "plainTurn",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "Hel"
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "lo"
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "end",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        "Hel",
+        "Hello",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        1,
+        2,
+        2
+      ],
+      "expectedActiveCalls": [
+        0,
+        1,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "twoAttemptsJoin",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a2",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "A"
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a2",
+          "phase": "",
+          "text": "B"
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "end",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a2",
+          "phase": "end",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        "",
+        "A",
+        "A\n\nB",
+        "B",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        false,
+        true,
+        true,
+        true,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        0,
+        1,
+        2,
+        3,
+        3
+      ],
+      "expectedActiveCalls": [
+        0,
+        0,
+        1,
+        1,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "helloResetsPartial",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "x"
+        },
+        {
+          "event": "hello",
+          "sessionId": "s-1",
+          "attemptId": "",
+          "phase": "",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        "x",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        true,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        1,
+        1
+      ],
+      "expectedActiveCalls": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "emptyStartEndNotifiesNobody",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "end",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        0
+      ],
+      "expectedActiveCalls": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "wrongSessionIgnored",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-other",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-other",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "nope"
+        }
+      ],
+      "expectedText": [
+        "",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        0
+      ],
+      "expectedActiveCalls": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "missingAttemptIgnored",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "",
+          "phase": "",
+          "text": "nope"
+        }
+      ],
+      "expectedText": [
+        ""
+      ],
+      "expectedActive": [
+        false
+      ],
+      "expectedTextCalls": [
+        0
+      ],
+      "expectedActiveCalls": [
+        0
+      ]
+    },
+    {
+      "name": "unknownPhaseIgnored",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "weird",
+          "text": ""
+        },
+        {
+          "event": "revision",
+          "sessionId": "",
+          "attemptId": "",
+          "phase": "",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        "",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        false,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        0,
+        0
+      ],
+      "expectedActiveCalls": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "clearWhileActive",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "abc"
+        },
+        {
+          "event": "clear",
+          "sessionId": "",
+          "attemptId": "",
+          "phase": "",
+          "text": ""
+        }
+      ],
+      "expectedText": [
+        "",
+        "abc",
+        ""
+      ],
+      "expectedActive": [
+        false,
+        true,
+        false
+      ],
+      "expectedTextCalls": [
+        0,
+        1,
+        1
+      ],
+      "expectedActiveCalls": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "endThenNewAttemptSameSession",
+      "steps": [
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "",
+          "text": "one"
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a1",
+          "phase": "end",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a2",
+          "phase": "start",
+          "text": ""
+        },
+        {
+          "event": "stream",
+          "sessionId": "s-1",
+          "attemptId": "a2",
+          "phase": "",
+          "text": "two"
+        }
+      ],
+      "expectedText": [
+        "",
+        "one",
+        "",
+        "",
+        "two"
+      ],
+      "expectedActive": [
+        false,
+        true,
+        false,
+        false,
+        true
+      ],
+      "expectedTextCalls": [
+        0,
+        1,
+        1,
+        1,
+        2
+      ],
+      "expectedActiveCalls": [
+        0,
+        1,
+        2,
+        2,
+        3
+      ]
+    }
+  ]
+}
