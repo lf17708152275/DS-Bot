@@ -32,18 +32,21 @@ import { util } from '@kit.ArkTS';
 import { Photo } from '../data/Models';
 import { asRecord, at } from '../data/Parse';
 import { BinaryAnswer, RawBinaryCaller, RawCaller } from '../data/api/Rpc';
+import { byTier } from '../common/DeviceTier';
 import { utf8Decode } from '../link/Crypto';
 
 // ---------------------------------------------------------------- 常量
 
 /** 同时在途的图片请求上限（预览/原图/Markdown 共用一个闸门）。 */
 const MAX_CONCURRENT_FETCHES: number = 3;
-const PREVIEW_BUDGET_BYTES: number = 16 * 1024 * 1024;
-const PREVIEW_MAX_ENTRIES: number = 120;
-const ORIGINAL_BUDGET_BYTES: number = 24 * 1024 * 1024;
-const ORIGINAL_MAX_ENTRIES: number = 8;
-const MD_BUDGET_BYTES: number = 16 * 1024 * 1024;
-const MD_MAX_ENTRIES: number = 64;
+// 预算按设备档位取（common/DeviceTier）：base64 字符串全在 ArkTS 堆里，低端机照抄高档预算
+// 会让堆直接翻倍。高档 = 1:1 复刻时的原始值（16/120、24/8、16/64）。
+const PREVIEW_BUDGET_BYTES: number = byTier(6, 10, 16) * 1024 * 1024;
+const PREVIEW_MAX_ENTRIES: number = byTier(60, 90, 120);
+const ORIGINAL_BUDGET_BYTES: number = byTier(8, 14, 24) * 1024 * 1024;
+const ORIGINAL_MAX_ENTRIES: number = byTier(4, 6, 8);
+const MD_BUDGET_BYTES: number = byTier(6, 10, 16) * 1024 * 1024;
+const MD_MAX_ENTRIES: number = byTier(32, 48, 64);
 
 const base64Helper: util.Base64Helper = new util.Base64Helper();
 

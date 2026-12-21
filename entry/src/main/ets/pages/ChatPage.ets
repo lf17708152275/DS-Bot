@@ -77,6 +77,7 @@ import { lookColor, lookShape } from '../common/Characters';
 import { pendingCountOf, questionsForChat, viewsForChat, computerAsksForChat,
   isComputerHandoff } from '../data/Pending';
 import { enterMode, sendsOnEnter } from '../common/EnterKey';
+import { byTier } from '../common/DeviceTier';
 import { SideRouteParam } from './SidePage';
 import { MemoryRouteParam, ScheduleRouteParam } from './mgmt/BotDetailsPage';
 import { ComposerContext, LocalSlashAction } from '../data/ComposerPicker';
@@ -432,6 +433,8 @@ export struct ChatPageInternal {
   @Local olderQueue: ChatItem[] = [];
   /** 视口最上面那条 **消息行** 的下标（`onScrollIndex` 回填，露出更早消息时锚住视口用）。 */
   private firstVisibleIndex: number = -1;
+  /** 列表屏外预渲染行数（按设备档位，见 `common/DeviceTier`）。 */
+  private listCacheCount: number = byTier(1, 2, 3);
   /** 历史 epoch 的 head（RN `history.head`）：变了说明窗口作废，`older` 必须清空。 */
   private historyEpoch: string | number | undefined = undefined;
   @Local sessionId: string = '';
@@ -3197,7 +3200,9 @@ export struct ChatPageInternal {
               }
             }
           }
-          .cachedCount(5)
+          // 屏外预渲染行数按设备档位取（原来硬编码 5）：聊天行是带 Markdown/图的复杂行，
+          // 5 行常驻在低端机上是白占的堆；低档留 1 行只为回滚时不闪白。
+          .cachedCount(this.listCacheCount)
           .layoutWeight(1)
           .width('100%')
           .clip(true)
