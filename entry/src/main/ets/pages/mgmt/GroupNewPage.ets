@@ -284,6 +284,12 @@ export struct GroupNewPage {
     .onReady((context: NavDestinationContext) => {
       this.nav = context.pathStack;
     })
+    // Navigation 会先于外层 Index 消费系统返回（与 SettingsHomePage 同坑）：sheet 根页自己接住，
+    // 否则系统返回只弹走本页、覆盖层不关，留下空白 Navigation（整页白屏）。
+    .onBackPressed((): boolean => {
+      this.cancel();
+      return true;
+    })
   }
 }
 

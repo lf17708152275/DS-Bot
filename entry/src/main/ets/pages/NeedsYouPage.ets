@@ -1448,6 +1448,16 @@ export struct NeedsYouPage {
     .onReady((context: NavDestinationContext) => {
       this.stack = context.pathStack;
     })
+    // Navigation 会先于外层 Index 消费系统返回（与 SettingsHomePage 同坑）：根页必须自己接住。
+    // 否则系统返回会把本页弹走，覆盖层留下一个没有路由内容的空白 Navigation —— 整页白屏。
+    .onBackPressed((): boolean => {
+      if (this.stack.size() > 1) {
+        this.stack.pop();
+      } else {
+        this.close();
+      }
+      return true;
+    })
   }
 }
 

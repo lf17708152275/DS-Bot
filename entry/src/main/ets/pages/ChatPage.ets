@@ -99,6 +99,8 @@ import {
 import { cardFailureReasonText } from '../data/FailureReasonText';
 /** RN `Chat.tsx:46`：feed 事件驱动刷新，轮询只兜底丢掉的事件。 */
 const POLL_MS: number = 15000;
+/** 流式气泡增长时的贴底节流（RN `autoscrollToTopThreshold` 的滚动是逐帧的，这里按 80ms 合并）。 */
+const STREAM_FOLLOW_MS: number = 80;
 
 /**
  * 回车键最终语义：手机偏好（三态 `app.enterToSend`）+ 电脑端偏好
@@ -485,6 +487,10 @@ export struct ChatPageInternal {
   private unsubscribeOutbox: (() => void) | undefined = undefined;
   private unsubscribeStreamText: (() => void) | undefined = undefined;
   private unsubscribeStreamActive: (() => void) | undefined = undefined;
+  /** 流式跟随：这段流开始时用户在底部附近，且之后没有往上翻（见 `followStream`）。 */
+  private streamPinned: boolean = false;
+  /** 流式跟随的节流定时器（-1 = 没有挂起的滚动）。 */
+  private streamFollowTimer: number = -1;
 
   aboutToAppear(): void {
     this.wasOnline = this.store.online;
@@ -529,10 +535,20 @@ export struct ChatPageInternal {
       this.unsubscribeStreamActive();
       this.unsubscribeStreamActive = undefined;
     }
+    this.clearStreamFollow();
     this.stabilizer.dispose();
     // T023：卸载擦净敏感草稿（RN `Chat.tsx:380-383` 的 cleanup wipeAll）。
     this.wipeRegistry.wipeAll();
     AppState.instance.activeChatId = '';
+  }
+
+  /** 撤掉挂起的流式跟随滚动（卸载 / 换会话）。 */
+  private clearStreamFollow(): void {
+    if (this.streamFollowTimer >= 0) {
+      clearTimeout(this.streamFollowTimer);
+      this.streamFollowTimer = -1;
+    }
+    this.streamPinned = false;
   }
 
   @Monitor('kind', 'chatId')
@@ -599,6 +615,7 @@ export struct ChatPageInternal {
     this.pageArchivedFlag = false;
     this.loadingOlder = false;
     this.drafts = new Map<string, Object>();
+    this.clearStreamFollow();
     // T023：换会话先擦净敏感草稿再重建登记器（RN `Chat.tsx:376-380` 的
     // `useMemo([chatKey])` 前置 wipe + 重建）。
     this.wipeRegistry.wipeAll();
@@ -1162,16 +1179,52 @@ export struct ChatPageInternal {
     this.streamStore = store;
     this.streamText = store.getSnapshot();
     this.streamActive = store.getActive();
+    this.streamPinned = false;
     this.unsubscribeStreamText = store.subscribeText(() => {
       if (this.streamStore !== undefined) {
         this.streamText = this.streamStore.getSnapshot();
+        // 流式气泡在长高：钉在底部时跟着滚（RN `autoscrollToTopThreshold`）。
+        this.followStream();
       }
     });
     this.unsubscribeStreamActive = store.subscribeActive(() => {
       if (this.streamStore !== undefined) {
-        this.streamActive = this.streamStore.getActive();
+        const active = this.streamStore.getActive();
+        if (active && !this.streamActive) {
+          // 新的一段流开始：此刻用户在底部附近才跟随，上翻阅读时不打扰。
+          this.streamPinned = this.nearEnd || this.stickBottom;
+        }
+        this.streamActive = active;
+        // 流结束时 store 只通知 active 通道、文本通道不响（RN 靠行被移除兜底）：
+        // 这里把文本快照一起同步，否则上一段的流式气泡会一直挂着，和落盘行叠成两份。
+        this.streamText = this.streamStore.getSnapshot();
+        if (!active) {
+          this.streamPinned = false;
+        }
       }
     });
+  }
+
+  /** 流式行是否渲染（RN `buildChatRows(…, streamActive)` + `StreamingRow` 的 `text === '' → null`）。 */
+  private streamRowVisible(): boolean {
+    return this.streamActive && this.streamText.length > 0;
+  }
+
+  /**
+   * 流式气泡增长时把列表钉在底部（RN `maintainVisibleContentPosition.autoscrollToTopThreshold: 60`）：
+   * 只在 `streamPinned`（流开始时用户就在底部，且之后没往上翻）时跟随；
+   * 80ms 节流 —— token 速率可能很高，不必每个 token 都滚一次。
+   */
+  private followStream(): void {
+    if (this.streamFollowTimer >= 0) {
+      return;
+    }
+    this.streamFollowTimer = setTimeout(() => {
+      this.streamFollowTimer = -1;
+      if (this.streamRowVisible() && this.streamPinned) {
+        this.scroller.scrollEdge(Edge.Bottom);
+      }
+    }, STREAM_FOLLOW_MS);
   }
 
   /** 流式打字气泡的临时行（RN `StreamingRow` 的 `{ kind: 'bot', text }`）。 */
@@ -1992,7 +2045,7 @@ export struct ChatPageInternal {
   /** 列表子项总数（`onScrollIndex` 的近底判定用）。 */
   private listChildCount(): number {
     return this.items.length + this.pendingItems.length + this.tailCards.length +
-      this.topRowCount() + (this.streamText.length > 0 ? 1 : 0);
+      this.topRowCount() + (this.streamRowVisible() ? 1 : 0);
   }
 
   /** 内联视图卡提交 / 关闭成功（RN `Chat.tsx:901-904`）：补读团队与会话。 */
@@ -2844,7 +2897,7 @@ export struct ChatPageInternal {
           .justifyContent(FlexAlign.Center)
           .padding(24)
         } else if (this.items.length === 0 && this.pendingItems.length === 0 &&
-          this.streamText.length === 0 && this.tailCards.length === 0) {
+          !this.streamActive && this.tailCards.length === 0) {
           Column({ space: Space.sm }) {
             Text($r('app.string.chat_empty'))
               .fontSize(FontSize.body)
@@ -2921,8 +2974,9 @@ export struct ChatPageInternal {
                   } })
               }
             }, (entry: Outgoing) => entry.item.localId ?? `${entry.item.time ?? 0}`)
-            // 流式打字气泡：接缝行（RN `StreamingRow`），正式消息落盘后由真实气泡顶替。
-            if (this.streamText.length > 0) {
+            // 流式打字气泡：接缝行（RN `StreamingRow`），只在流进行中渲染；
+            // 正式消息落盘后由真实气泡顶替（流结束即撤，不会和落盘行叠成两份）。
+            if (this.streamRowVisible()) {
               ListItem() {
                 ChatBubble({ item: this.streamBubble(), palette: this.app.colors(), lang: this.app.lang,
                   sessionId: this.sessionIdOf(),
@@ -2984,6 +3038,12 @@ export struct ChatPageInternal {
           .edgeEffect(EdgeEffect.Spring)
           .onReachStart(() => {
             this.loadOlder();
+          })
+          // 用户往上翻（内容向下移动）就停止流式跟随；程序自己的贴底滚动是正向偏移，不会误停。
+          .onScroll((_xOffset: number, yOffset: number) => {
+            if (yOffset < -12) {
+              this.streamPinned = false;
+            }
           })
           .onScrollIndex((first: number, last: number) => {
             // 近底判定（RN `isNearEnd`：offset ≤ 80；onScrollIndex 近似，
